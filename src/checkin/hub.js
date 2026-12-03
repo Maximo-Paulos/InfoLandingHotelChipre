@@ -1,57 +1,74 @@
-// La pantalla «Reservas» de recepción: cuentas puras (sin pantalla ni red) que reparten lo que manda la base en las pestañas de arriba y arman el cartel de «qué falta llegar».
-//   datos: la respuesta de recepcion_proximas → { hoy, dias, reservas (las reservas anotadas), estadias (todas las reservas con actividad en esos días) }
+// La pantalla «Reservas»: cuentas puras (sin pantalla ni red) que reparten lo que manda la base en las pestañas de arriba y arman el cartel de «qué falta llegar».
+//   datos: la respuesta de recepcion_proximas → { hoy, dias, reservas (las reservas anotadas), estadias (todas las reservas con actividad o todavía alojadas) }
+// El ESTADO de una reserva y el cierre del registro son cosas distintas:
+//   · estado: pendiente de llegar (anotada) · en estadía (hay huéspedes adentro y nadie marcó la salida) · salió (salida efectiva tildada) · eliminada.
+//   · registro de huéspedes (solo en estadía): «falta cerrar» (faltan huéspedes y nadie cerró) · completo · cerrado (cierre ADMINISTRATIVO: ya no se espera a los que faltan).
+//     Cerrar el registro NO es la salida: la reserva sigue en estadía hasta que se marque «Ya salió».
 import { filtrarProximas, normalizar, numeroTexto } from './proximas.js';
 
-// Las pestañas, en este orden: lo urgente primero.
-export const PESTANAS = [
-  { id: 'faltan', texto: 'Faltan llegar' },
-  { id: 'cerrar', texto: 'Falta cerrar' },
-  { id: 'cerradas', texto: 'Cerradas' },
+// Las pestañas. El dueño: lo que viene, lo que falta llegar, lo que está alojado y el historial único, más duplicados y eliminadas. Recepción: lo operativo (falta llegar, en estadía y próximas).
+export const PESTANAS_DUENO = [
   { id: 'proximas', texto: 'Próximas' },
+  { id: 'faltan', texto: 'Falta llegar' },
+  { id: 'estadia', texto: 'En estadía' },
   { id: 'historial', texto: 'Historial' },
   { id: 'repetidas', texto: 'Repetidas' }, // las que parecen la misma reserva cargada dos veces; el dueño las unifica
-  { id: 'eliminadas', texto: 'Eliminadas', soloDueno: true } // solo el dueño: lo que se eliminó, para restaurarlo
+  { id: 'eliminadas', texto: 'Eliminadas' } // lo que se eliminó, para restaurarlo
 ];
+export const PESTANAS_RECEPCION = [
+  { id: 'faltan', texto: 'Falta llegar' },
+  { id: 'estadia', texto: 'En estadía' },
+  { id: 'proximas', texto: 'Próximas' }
+];
+export const PESTANAS = PESTANAS_DUENO;
+export const pestanasPara = (dueno) => (dueno ? PESTANAS_DUENO : PESTANAS_RECEPCION);
 
 const masReciente = (x, y) => String(y.ultima ?? '').localeCompare(String(x.ultima ?? ''));
+// En estadía: primero las que salen antes (la salida desconocida va al final, la más reciente primero).
+const porSalida = (x, y) => (x.salida && y.salida ? String(x.salida).localeCompare(String(y.salida)) || masReciente(x, y) : x.salida ? -1 : y.salida ? 1 : masReciente(x, y));
+
+// Qué se le avisa a recepción de una reserva en estadía (todo por separado):
+//   faltaCerrar: el registro de huéspedes está abierto (faltan huéspedes y nadie lo cerró) · registroCerrado: cierre administrativo · salidaAtrasada: la salida calculada ya pasó y nadie marcó que salieron
+//   salidaDesconocida: reserva vieja sin noches ni salida conocida · salidaFuente: 'noches' | 'conocida' | null
+export function indicadoresEstadia(e) {
+  const hoyDias = e.salida && e.dias_salida != null ? e.dias_salida : null;
+  return {
+    faltaCerrar: e.registro === 'abierto',
+    registroCerrado: e.registro === 'cerrado',
+    salidaDesconocida: !e.salida,
+    salidaFuente: e.salida_fuente ?? null,
+    diasParaSalida: hoyDias
+  };
+}
 
 // Reparte las reservas en las pestañas (aplicando el buscador, si hay algo escrito):
-//   faltan    → todavía no llegó nadie: las anotadas de hoy o atrasadas que no empezaron el check-in, y las que tienen el código dado y no entró nadie (sin ingresos)
-//   cerrar    → ingresó al menos un huésped y faltan otros: falta cerrarla (con el que falta, o a mano si no va a venir)
-//   cerradas  → ya están: entraron todos (completa) o se cerró a mano con menos de los esperados (cerrada)
 //   proximas  → las anotadas que llegan de mañana en adelante
-//   historial → las que ya llegaron (con al menos un huésped), por día de llegada, de la más reciente a la más vieja
+//   faltan    → todavía no llegó nadie: las anotadas de hoy o atrasadas que no empezaron el check-in, y las que tienen el código dado y no entró nadie (sin ingresos)
+//   enEstadia → hay huéspedes adentro y nadie marcó la salida (con el indicador «falta cerrar» si el registro de huéspedes está abierto)
 //   repetidas → parejas de reservas que parecen la misma (ver `repetidas`)
 //   eliminadas → (solo le llega al dueño) lo eliminado en los últimos 60 días: reservas anuladas y anotadas canceladas, para restaurarlas
+// El historial completo, con filtros, lo pide el dueño a la base (admin_reservas_historial): no sale de acá.
 export function clasificarHub(datos, consulta = '') {
+  const hoy = datos?.hoy;
   const anotadas = filtrarProximas((datos?.reservas ?? []).filter((a) => a.estado === 'anotada'), consulta);
-  const estadias = filtrarProximas(datos?.estadias ?? [], consulta);
+  const estadias = filtrarProximas(datos?.estadias ?? [], consulta).map((e) => ({ ...e, dias_salida: e.salida && hoy ? diasEntre(hoy, String(e.salida).slice(0, 10)) : null }));
   const atrasadas = anotadas.filter((a) => a.dias_para < 0);
-  const hoy = anotadas.filter((a) => a.dias_para === 0);
-  const sinIngresos = estadias.filter((e) => e.estado === 'sin_ingresos').sort(masReciente);
-  const cerrar = estadias.filter((e) => e.estado === 'faltan').sort(masReciente);
-  const cerradas = estadias.filter((e) => e.estado === 'completa' || e.estado === 'cerrada').sort(masReciente);
+  const hoyL = anotadas.filter((a) => a.dias_para === 0);
+  const sinIngresos = estadias.filter((e) => Number(e.con_checkin) === 0).sort(masReciente);
+  const enEstadia = estadias.filter((e) => Number(e.con_checkin) > 0 && !e.salio_en).sort(porSalida);
   const proximas = anotadas.filter((a) => a.dias_para > 0);
-  const dias = [];
-  for (const e of estadias.filter((x) => Number(x.con_checkin) > 0).sort(masReciente)) {
-    let d = dias.find((x) => x.fecha === e.llegada);
-    if (!d) { d = { fecha: e.llegada, dias: e.dias_para, items: [], huespedes: 0 }; dias.push(d); }
-    d.items.push(e);
-    d.huespedes += Number(e.con_checkin);
-  }
-  dias.sort((x, y) => y.fecha.localeCompare(x.fecha));
   const eliminadas = filtrarProximas(datos?.eliminadas ?? [], consulta);
   const todasRepetidas = repetidas(datos);
   const repes = consulta.trim() === '' ? todasRepetidas : todasRepetidas.filter((p) => filtrarProximas([p.a, p.b], consulta).length > 0);
   return {
-    faltan: { atrasadas, hoy, sinIngresos }, cerrar, cerradas, proximas, historial: dias, eliminadas, repetidas: repes,
-    conteo: { faltan: atrasadas.length + hoy.length + sinIngresos.length, cerrar: cerrar.length, cerradas: cerradas.length, proximas: proximas.length, historial: dias.reduce((s, d) => s + d.items.length, 0), repetidas: repes.length, eliminadas: eliminadas.length }
+    faltan: { atrasadas, hoy: hoyL, sinIngresos }, enEstadia, proximas, eliminadas, repetidas: repes,
+    conteo: { faltan: atrasadas.length + hoyL.length + sinIngresos.length, estadia: enEstadia.length, proximas: proximas.length, repetidas: repes.length, eliminadas: eliminadas.length }
   };
 }
 
 // El cartel de arriba, para que recepción sepa si tiene que estar atento a alguna llegada o si ya se puede quedar tranquilo. Siempre sobre TODO (no cambia con el buscador).
 //   estado: 'esperando' (falta llegar alguien, hoy o de días anteriores) | 'tranquilo' (ya llegaron todas las de hoy)
-//   faltan: cuántas reservas faltan llegar · hoy / atrasadas / sinIngresos: de dónde salen · cerrar: cuántas tienen huéspedes sin llegar o sin cerrar · manana: cuántas llegan mañana
+//   faltan: cuántas reservas faltan llegar · hoy / atrasadas / sinIngresos: de dónde salen · faltaCerrar: cuántas en estadía tienen el registro de huéspedes por cerrar · manana: cuántas llegan mañana
 //   quienes: los primeros nombres de las que faltan llegar (hasta 4), para saber a quién esperar
 export function controlLlegadas(datos) {
   const c = clasificarHub(datos, '');
@@ -61,7 +78,7 @@ export function controlLlegadas(datos) {
   return {
     estado: faltan > 0 ? 'esperando' : 'tranquilo',
     faltan, hoy: hoy.length, atrasadas: atrasadas.length, sinIngresos: sinIngresos.length,
-    cerrar: c.cerrar.length, manana: c.proximas.filter((a) => a.dias_para === 1).length,
+    faltaCerrar: c.enEstadia.filter((e) => e.registro === 'abierto').length, manana: c.proximas.filter((a) => a.dias_para === 1).length,
     quienes: [...hoy, ...atrasadas, ...sinIngresos].slice(0, 4).map(nombre)
   };
 }
@@ -69,11 +86,12 @@ export function controlLlegadas(datos) {
 // Cuántos días hay de una fecha a otra (YYYY-MM-DD): positivo si `hasta` es después de `desde`.
 export const diasEntre = (desde, hasta) => Math.round((Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 864e5);
 
-// Lo que dice una reserva cerrada o completa: «Ingresaron los 3» / «Cerrada con 1 de 2 · por Recepción».
+// Lo que dice del registro de huéspedes una reserva en estadía: «Ingresaron los 3» · «Faltan 1 de 3 (falta cerrar)» · «Registro cerrado con 1 de 2 · por Recepción» (cierre administrativo: NO es la salida).
 export const cierreTexto = (e) => {
   const con = Number(e.con_checkin) || 0;
   const esp = Number(e.esperados) || 0;
-  if (e.estado === 'cerrada') return `Cerrada con ${con} de ${esp}${e.cerrada_por ? ` · por ${e.cerrada_por}` : ''}`;
+  if (e.registro === 'cerrado' || e.estado === 'cerrada') return `Registro cerrado con ${con} de ${esp}${e.cerrada_por ? ` · por ${e.cerrada_por}` : ''}`;
+  if (e.registro === 'abierto' || e.estado === 'faltan') return `Ingresaron ${con} de ${esp} (falta cerrar)`;
   return con === 1 ? 'Ingresó 1 huésped' : `Ingresaron los ${con}`;
 };
 

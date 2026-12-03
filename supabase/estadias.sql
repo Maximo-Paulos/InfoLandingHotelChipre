@@ -2492,7 +2492,7 @@ returns json language sql stable security definer set search_path = '' as $$
     'llegada_prevista', a.fecha_ingreso, 'alta', e.creado, 'alta_por', e.cargado_por, 'ingreso_real', g.primero_real, 'ingreso_a_mano', g.primero_mano,
     'salio_en', e.salio_en, 'salio_por', e.salio_por, 'cerrada_en', e.cerrada_en, 'cerrada_por', e.cerrada_por,
     'salida', private.estadia_salida(e.id), 'salida_fuente', private.estadia_salida_fuente(e.id), 'noches', e.noches, 'noches_extra', private.estadia_noches_extra(e.id),
-    'monto', e.monto, 'moneda', e.moneda, 'pago_hotel', e.pago_hotel, 'fecha_cobro', e.fecha_cobro, 'canal', ca.nombre, 'canal_cobra', ca.cobra, 'categoria', cg.nombre,
+    'monto', e.monto, 'moneda', e.moneda, 'pago_hotel', e.pago_hotel, 'fecha_cobro', e.fecha_cobro, 'medio_pago', (select m.nombre from private.medios_pago m where m.id = e.medio_pago_id), 'canal', ca.nombre, 'canal_cobra', ca.cobra, 'categoria', cg.nombre,
     'extensiones', (select count(*)::int from private.estadia_extensiones x where x.estadia_id = e.id and x.anulada_en is null),
     'saldo_extensiones', (select coalesce(sum(x.monto - private.extension_cobrado(x.id)), 0) from private.estadia_extensiones x where x.estadia_id = e.id and x.anulada_en is null and x.cobertura = 'cobro'),
     'anulada_en', e.anulada_en, 'anulada_por', e.anulada_por, 'unificada_con', e.unificada_con, 'completado_en', e.completado_en, 'completado_por', e.completado_por)
@@ -2512,7 +2512,7 @@ returns json language sql stable security definer set search_path = '' as $$
     'con_checkin', 0, 'a_mano', 0, 'esperados', a.huespedes_esperados, 'ingresaron', '[]'::json,
     'llegada_prevista', a.fecha_ingreso, 'alta', a.creado, 'alta_por', a.cargado_por, 'ingreso_real', null, 'ingreso_a_mano', null, 'salio_en', null, 'salio_por', null, 'cerrada_en', null, 'cerrada_por', null,
     'salida', a.fecha_ingreso + a.noches, 'salida_fuente', 'prevista', 'noches', a.noches, 'noches_extra', 0,
-    'monto', null, 'moneda', null, 'pago_hotel', null, 'fecha_cobro', null, 'canal', ca.nombre, 'canal_cobra', ca.cobra, 'categoria', cg.nombre,
+    'monto', null, 'moneda', null, 'pago_hotel', null, 'fecha_cobro', null, 'medio_pago', null, 'canal', ca.nombre, 'canal_cobra', ca.cobra, 'categoria', cg.nombre,
     'extensiones', 0, 'saldo_extensiones', 0, 'anulada_en', a.cancelada_en, 'anulada_por', a.cancelada_por, 'unificada_con', a.unificada_con, 'completado_en', null, 'completado_por', null)
     from private.reservas_anotadas a
     join private.catalogo ca on ca.id = a.canal_id

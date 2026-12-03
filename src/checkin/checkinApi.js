@@ -75,9 +75,23 @@ export const pushPrueba = (clave, endpoint) => rpc('push_prueba', { p_clave: cla
 export const adminPushConfig = (clave, nombre = null, checkinRecepcion = null) => rpc('admin_push_config', { p_clave: clave, p_nombre: nombre, p_checkin_recepcion: checkinRecepcion });
 // Salidas: las reservas con gente adentro y cuándo salen (llegada + noches), con sus extensiones. Recepción ve los días que fija el dueño; el dueño, 60 días para cada lado.
 export const recepcionSalidas = (clave) => rpc('recepcion_salidas', { p_clave: clave });
-// Extiende una estadía: suma `noches` y `monto` (lo cobrado por esas noches, con el precio por noche que sea: puede ser distinto del de la reserva) al total. Recepción y dueño.
-export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null) =>
-  rpc('recepcion_estadia_extender', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null });
+// Extiende una estadía: suma `noches` y corre la salida. NO toca el pago original de la reserva: la plata de la extensión son COBROS propios de la extensión.
+//   monto: lo que cuesta la extensión (con el precio por noche que sea: puede ser distinto del de la reserva) · opciones: { cobertura: 'cobro' | 'cubierta' (a $0, ya cubierta), cobrar: true (registrar enseguida
+//   el cobro) | false (queda pendiente), cobradoEn: fecha/hora real del cobro (solo el dueño; recepción solo «ahora») }. En obra social (canal sin cobro) la base la deja como «factura aparte» y no genera cobros.
+export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null, { cobertura = 'cobro', cobrar = true, cobradoEn = null } = {}) =>
+  rpc('recepcion_estadia_extender', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null, p_cobertura: cobertura, p_cobrar: cobrar, p_cobrado_en: cobradoEn });
+// Registra un cobro de una extensión (varios por extensión: de a partes, otro día, otro medio). Recepción solo «ahora»; el dueño puede indicar la fecha/hora real (ISO) de un cobro de antes.
+export const recepcionExtensionCobrar = (clave, extension, monto, medioPago, cobradoEn = null, nota = null) =>
+  rpc('recepcion_extension_cobrar', { p_clave: clave, p_extension: extension, p_monto: monto, p_medio_pago: medioPago, p_cobrado_en: cobradoEn, p_nota: nota || null });
+// Anula un cobro de una extensión (o lo vuelve a poner): solo el dueño. No se borra.
+export const adminCobroAnular = (clave, id, anular = true) => rpc('admin_cobro_anular', { p_clave: clave, p_id: id, p_anular: anular });
+// El dueño completa el dato conocido de una reserva vieja sin noches: las noches O la fecha de salida (una sola). Queda en el registro de movimientos con su nombre.
+export const adminEstadiaCompletar = (clave, id, { noches = null, salida = null } = {}) => rpc('admin_estadia_completar', { p_clave: clave, p_id: id, p_noches: noches, p_salida: salida });
+// La cronología de una reserva (cada cosa por separado, con fecha/hora y actor cuando constan). tipo: 'e' (armada) | 'a' (anotada).
+export const recepcionCronologia = (clave, tipo, id) => rpc('recepcion_cronologia', { p_clave: clave, p_tipo: tipo, p_id: id });
+// El historial único del dueño, con filtros: estados (lista), fechaTipo ('alta' | 'llegada' | 'ingreso' | 'salida') con desde/hasta, buscar, registroAbierto (solo los que falta cerrar).
+export const adminReservasHistorial = (clave, { estados = [], fechaTipo = 'alta', desde = null, hasta = null, buscar = '', registroAbierto = false, limite = 50, desplazar = 0 } = {}) =>
+  rpc('admin_reservas_historial', { p_clave: clave, p_estados: estados.length ? estados : null, p_fecha_tipo: fechaTipo, p_desde: desde || null, p_hasta: hasta || null, p_buscar: buscar.trim() || null, p_registro_abierto: !!registroAbierto, p_limite: limite, p_desplazar: desplazar });
 // Tilda (o destilda) que los huéspedes de una reserva ya salieron.
 export const recepcionSalidaMarcar = (clave, id, salio = true) => rpc('recepcion_salida_marcar', { p_clave: clave, p_id: id, p_salio: salio });
 // Deshace una extensión (o la vuelve a poner): solo el dueño. No se borra.
@@ -162,6 +176,10 @@ export const MENSAJES = {
   misma_reserva: 'Elegiste la misma reserva dos veces.',
   demasiados_huespedes: 'Una reserva puede tener hasta 12 huéspedes. Con esos ya se pasa.',
   ya_salio: 'Esa reserva ya está marcada como salida. Si se queda, destildá «Ya salió» y extendela.',
+  salida_desconocida: 'No se sabe cuándo sale esa reserva (es una reserva vieja sin noches). El dueño puede completar la salida que conoce.',
+  excede_saldo: 'Ese cobro es más de lo que falta cobrar de la extensión.',
+  extension_sin_cobro: 'Esa extensión no se cobra acá (ya está cubierta o se factura aparte).',
+  ya_tiene_salida: 'Esa reserva ya tiene la salida cargada: no se pisa.',
   sin_noches: 'Esa reserva no tiene cargadas las noches: corregila primero (cuántas noches se queda).',
   no_se_puede_deshacer: 'No se puede deshacer: la reserva se corrigió a mano y ya no alcanza para restarle esta extensión. Corregí la reserva.',
   no_es_manual: 'Ese huésped hizo su propio check-in: se corrige desde «Huéspedes», no desde acá.'

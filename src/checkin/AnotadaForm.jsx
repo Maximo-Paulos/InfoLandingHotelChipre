@@ -5,7 +5,7 @@ import { enfocarPrimerError } from './util.js';
 
 // El formulario con el que el dueño anota una reserva por adelantado (o la corrige): a nombre de quién, cuándo llega, habitación, categoría, cuántos son, los
 // precios (efectivo, transferencia y, si quiere, dólares), la seña que ya pagó y una nota. Abajo se ve cuánto queda por cobrar de cada manera.
-//   inicial: la reserva anotada (null = nueva) · cotizaciones: la lista del dólar oficial (o null) · canales / categorias: las listas del dueño
+//   inicial: la reserva anotada (null = nueva) · repetir: arranca con los datos de otra reserva pero se guarda como una NUEVA · cotizaciones: la lista del dólar oficial (o null) · canales / categorias: las listas del dueño
 //   ingresoInicial: la fecha de ingreso con la que arranca una reserva nueva (recepción: hoy, para el que llega de la calle; el dueño la elige)
 //   onGuardar({ titular, ingreso, habitacion, noches, categoria, canal, huespedes, efectivo, transferencia, usd, sena, fechaSena, nota }) -> { ok, mensaje?, campos? }
 const MENSAJES = {
@@ -25,7 +25,7 @@ const MENSAJES = {
 };
 const texto = (x) => (x == null ? '' : String(Number(x)).replace('.', ','));
 
-export default function AnotadaForm({ inicial = null, ingresoInicial = '', canales = [], categorias = [], cotizaciones = null, onGuardar, alCancelar }) {
+export default function AnotadaForm({ inicial = null, repetir = false, ingresoInicial = '', canales = [], categorias = [], cotizaciones = null, onGuardar, alCancelar }) {
   const id = useId();
   const opcionesCanal = inicial?.canal_id != null && !canales.some((c) => c.id === inicial.canal_id) ? [...canales, { id: inicial.canal_id, nombre: `${inicial.canal} (ya no se ofrece)`, cobra: inicial.canal_cobra !== false }] : canales;
   const opcionesCat = inicial?.categoria_id != null && !categorias.some((c) => c.id === inicial.categoria_id) ? [...categorias, { id: inicial.categoria_id, nombre: `${inicial.categoria} (ya no se ofrece)` }] : categorias;
@@ -115,7 +115,7 @@ export default function AnotadaForm({ inicial = null, ingresoInicial = '', canal
 
   return (
     <form onSubmit={enviar} noValidate ref={form} className="reserva-form">
-      {campo('titular', 'A nombre de', <input {...p('titular', { maxLength: 60, placeholder: 'Ej. Juan Pérez', autoFocus: !inicial })} />, 'La persona que hizo la reserva: así la identifica recepción.')}
+      {campo('titular', 'A nombre de', <input {...p('titular', { maxLength: 60, placeholder: 'Ej. Juan Pérez', autoFocus: !inicial || repetir })} />, 'La persona que hizo la reserva: así la identifica recepción.')}
       {campo('ingreso', 'Fecha de ingreso', <input {...p('ingreso', { type: 'date' })} />)}
       <div className="fila-monto">
         {campo('habitacion', 'Habitación', <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107' })} />)}
@@ -140,7 +140,7 @@ export default function AnotadaForm({ inicial = null, ingresoInicial = '', canal
       {campo('nota', 'Nota para recepción', <textarea {...p('nota', { rows: 3, maxLength: 500, placeholder: 'Ej. Llega a las 18 h, pide cama extra' })} />, 'Opcional: horario de llegada, pedidos, lo que tenga que saber recepción.')}
       {aviso && <p className="ed-error" role="alert">{aviso}</p>}
       <div className="btns modal-pie">
-        <button type="submit" className="btn" disabled={enviando}>{enviando ? 'Guardando…' : inicial ? 'Guardar cambios' : 'Anotar reserva'}</button>
+        <button type="submit" className="btn" disabled={enviando}>{enviando ? 'Guardando…' : inicial && !repetir ? 'Guardar cambios' : 'Anotar reserva'}</button>
         <button type="button" className="btn claro" onClick={alCancelar} disabled={enviando}>Cancelar</button>
       </div>
     </form>

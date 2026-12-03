@@ -137,6 +137,39 @@ const conMontos = (r, cotizaciones) => {
   return { ...r, sinCobro: false, usd: p?.total ?? null, usdHotel: p?.hotel ?? null, usdSena: p?.sena ?? null };
 };
 
+// LO QUE DEJARON LAS EXTENSIONES DE ESTADÍA en un período. Cada COBRO de una extensión es un movimiento propio, con SU día y SU medio de pago (el pago original de la reserva no se toca ni se mezcla):
+//   · ingresos: los cobros fechados dentro del período; si estaban en pesos, se pasan a dólar con la cotización de SU día (si no hay cotización de ese día, se cuentan aparte: sinCotizacion).
+//   · promedio por extensión: lo cobrado ÷ las extensiones que tuvieron algún cobro en el período + las que se hicieron «a $0, ya cubiertas» en el período (entran con $0).
+//   · factura aparte (obra social: el canal no cobra) NO genera cobros ni entra en ingresos ni en el promedio: se devuelve aparte, con sus noches, para conciliar la factura.
+//   datos: { cobros: [{ id, extension_id, fecha, monto, moneda, medio_pago, cargado_por, … }], extensiones: [{ id, fecha, noches, cobertura, … }] } · rango: { desde, hasta }
+export function resumenExtensiones(datos, cotizaciones, { desde, hasta }) {
+  const cobros = (datos?.cobros ?? []).filter((c) => c.fecha >= desde && c.fecha <= hasta);
+  const exts = (datos?.extensiones ?? []).filter((x) => x.fecha >= desde && x.fecha <= hasta);
+  const conUsd = cobros.map((c) => {
+    const v = c.moneda === 'USD' ? 1 : ventaEn(cotizaciones, c.fecha);
+    return { ...c, usd: v ? Number(c.monto) / v : null };
+  });
+  const ok = conUsd.filter((c) => c.usd != null);
+  const cubiertas = exts.filter((x) => x.cobertura === 'cubierta');
+  const aparte = exts.filter((x) => x.cobertura === 'factura_aparte');
+  const conCobro = exts.filter((x) => x.cobertura === 'cobro');
+  const cuentan = new Set(cobros.map((c) => c.extension_id)).size + cubiertas.length;
+  const ingresosUsd = suma(ok.map((c) => c.usd));
+  return {
+    cobros: conUsd,
+    ingresosUsd,
+    nCobros: cobros.length,
+    sinCotizacion: conUsd.length - ok.length,
+    extensiones: exts.length,
+    cuentan,
+    promedioUsd: cuentan ? ingresosUsd / cuentan : null,
+    cubiertas: cubiertas.length,
+    noches: suma(exts.map((x) => Number(x.noches) || 0)),
+    pendientes: conCobro.filter((x) => Number(x.cobrado) < Number(x.monto)).length,
+    facturaAparte: { extensiones: aparte.length, noches: suma(aparte.map((x) => Number(x.noches) || 0)), filas: aparte }
+  };
+}
+
 // Agrupa reservas (ya con sus montos) por habitación, categoría o canal. n = todas las reservas; la tarifa y el ingreso salen solo de las que cobran.
 function resumenGrupos(items, clave, vacio = null) {
   const mapa = new Map();
@@ -234,8 +267,11 @@ export function calcular(datos, cotizaciones, rango, anterior = null) {
   const porCategoria = resumenGrupos(conUsd, (r) => r.categoria, 'Sin categoría');
   const porCanal = resumenGrupos(conUsd, (r) => r.canal, 'Sin canal');
   // Medios de pago y equipo: lo que se pagó / cobró EN EL HOTEL (las señas se cobraron antes, por otro lado). Lo sin cobro (obra social) no entra.
-  const medios = agrupar(cobrables, (r) => r.medio_pago, (r) => r.usdHotel).sort((a, b) => b.usd - a.usd || b.n - a.n);
-  const equipo = agrupar(cobrables, (r) => r.cargado_por, (r) => r.usdHotel).sort((a, b) => b.usd - a.usd || b.n - a.n);
+  // (los cobros de las extensiones suman en SU medio de pago y a quien los cobró, con su propia cotización)
+  const extensiones = resumenExtensiones(datos, cotizaciones, rango);
+  const movimientos = [...cobrables, ...extensiones.cobros.map((c) => ({ medio_pago: c.medio_pago, cargado_por: c.cargado_por, usdHotel: c.usd }))];
+  const medios = agrupar(movimientos, (r) => r.medio_pago, (r) => r.usdHotel).sort((a, b) => b.usd - a.usd || b.n - a.n);
+  const equipo = agrupar(movimientos, (r) => r.cargado_por, (r) => r.usdHotel).sort((a, b) => b.usd - a.usd || b.n - a.n);
   const conSena = cobrables.filter((r) => Number(r.pago_hotel ?? r.monto) < Number(r.monto));
   const conSenaOk = conSena.filter((r) => r.usd != null);
 
@@ -254,8 +290,9 @@ export function calcular(datos, cotizaciones, rango, anterior = null) {
   const pct = (a, b) => (b ? (a / b) * 100 : null);
   const obra = conUsd.filter((r) => r.sinCobro);
   return {
-    vacio: reservas.length === 0 && huespedes.length === 0,
-    corte, serie, actual, previo,
+    vacio: reservas.length === 0 && huespedes.length === 0 && extensiones.nCobros === 0 && extensiones.extensiones === 0,
+    corte, serie, actual, previo, extensiones,
+    ingresosTotalUsd: actual.ingresosUsd + extensiones.ingresosUsd, // reservas (cobro original) + cobros de extensiones
     sinCotizacion: cobrables.length - cobradas.length,
     reservasConSena: conSena.length,
     pctConSena: pct(conSena.length, cobrables.length),
@@ -285,6 +322,9 @@ export function calcular(datos, cotizaciones, rango, anterior = null) {
 //   anularon: se devuelven aparte (sinHuespedes / anuladas) para que el dueño las vea, y nunca entran en los totales.
 export function caja(datos, rango) {
   const { reservas } = recortar({ reservas: datos.reservas, huespedes: [] }, rango);
+  // Cobros de extensiones: cada uno con SU día, SU medio y SU moneda (el pago original de la reserva queda como está). Extensiones sin cobro: a $0 ya cubiertas y factura aparte (a conciliar).
+  const cobrosExt = (datos.cobros ?? []).filter((c) => c.fecha >= rango.desde && c.fecha <= rango.hasta);
+  const extsRango = (datos.extensiones ?? []).filter((x) => x.fecha >= rango.desde && x.fecha <= rango.hasta);
   const pendientes = (datos.pendientes ?? []).filter((r) => r.fecha_cobro >= rango.desde && r.fecha_cobro <= rango.hasta)
     .sort((a, b) => (a.creado < b.creado ? 1 : a.creado > b.creado ? -1 : b.id - a.id));
   const orden = [...reservas].sort((a, b) => (a.fecha_cobro < b.fecha_cobro ? 1 : a.fecha_cobro > b.fecha_cobro ? -1 : b.id - a.id));
@@ -308,17 +348,38 @@ export function caja(datos, rango) {
       medios.set(claveMedio, md);
     }
     let dia = dias[dias.length - 1];
-    if (!dia || dia.fecha !== r.fecha_cobro) { dia = { fecha: r.fecha_cobro, filas: [], hotel: {} }; dias.push(dia); }
+    if (!dia || dia.fecha !== r.fecha_cobro) { dia = { fecha: r.fecha_cobro, filas: [], hotel: {}, cobros: [] }; dias.push(dia); }
     dia.filas.push(fila);
     if (!sinCobro) dia.hotel[r.moneda] = (dia.hotel[r.moneda] ?? 0) + hotel;
   }
+  // Cada cobro de extensión entra en su día, en su medio de pago y en su moneda (entró plata ese día, aunque la reserva sea de otro).
+  for (const c of cobrosExt) {
+    const monto = Number(c.monto);
+    const m = monedas.get(c.moneda) ?? { moneda: c.moneda, facturado: 0, hotel: 0, sena: 0, reservas: 0 };
+    m.hotel += monto; m.extensiones = (m.extensiones ?? 0) + monto; m.cobrosExt = (m.cobrosExt ?? 0) + 1;
+    monedas.set(c.moneda, m);
+    const claveMedio = `${c.moneda}|${c.medio_pago}`;
+    const md = medios.get(claveMedio) ?? { moneda: c.moneda, medio: c.medio_pago, monto: 0, n: 0 };
+    md.monto += monto; md.n += 1; md.extension = (md.extension ?? 0) + monto;
+    medios.set(claveMedio, md);
+    let dia = dias.find((d) => d.fecha === c.fecha);
+    if (!dia) { dia = { fecha: c.fecha, filas: [], hotel: {}, cobros: [] }; dias.push(dia); }
+    dia.cobros.push(c);
+    dia.hotel[c.moneda] = (dia.hotel[c.moneda] ?? 0) + monto;
+  }
+  dias.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0));
+  for (const d of dias) d.cobros.sort((a, b) => (a.cobrado_en < b.cobrado_en ? -1 : a.cobrado_en > b.cobrado_en ? 1 : a.id - b.id));
+  const aparte = extsRango.filter((x) => x.cobertura === 'factura_aparte');
   const porMoneda = (x, y) => (x.moneda === y.moneda ? 0 : x.moneda === 'ARS' ? -1 : 1);
   return {
     monedas: [...monedas.values()].sort(porMoneda),
     medios: [...medios.values()].sort((x, y) => porMoneda(x, y) || y.monto - x.monto),
     dias,
     reservas: reservas.length,
-    sinCobro: { reservas: aFacturar.length, noches: suma(aFacturar.map((f) => f.noches ?? 0)), filas: aFacturar },
+    cobrosExtension: cobrosExt.length,
+    extensiones: { cubiertas: extsRango.filter((x) => x.cobertura === 'cubierta').length, pendientes: extsRango.filter((x) => x.cobertura === 'cobro' && Number(x.cobrado) < Number(x.monto)).length },
+    sinCobro: { reservas: aFacturar.length, noches: suma(aFacturar.map((f) => f.noches ?? 0)), filas: aFacturar,
+                extensiones: aparte.length, nochesExtensiones: suma(aparte.map((x) => Number(x.noches) || 0)), extensionesFilas: aparte },
     sinHuespedes: pendientes.filter((r) => !r.anulada_en),
     anuladas: pendientes.filter((r) => r.anulada_en)
   };

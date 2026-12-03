@@ -274,6 +274,37 @@ const pag2 = await hist({ p_limite: 5, p_desplazar: 5 });
 ok(pag1.reservas.length === 5 && pag1.hay_mas === true && pag2.reservas.length > 0 && !pag2.reservas.some((x) => pag1.reservas.some((y) => y.clave === x.clave)) && pag1.total === (await hist()).reservas.length, 'se pagina de a tandas sin repetir ni saltear');
 ok((await hist({}, rec)).ok === false && (await hist({}, 'mala')).ok === false && (await hist({}, '')).ok === false, 'recepción NO puede pedir el historial (solo el dueño), ni sin clave ni con una mala');
 
+// Cerrar el registro de huéspedes NO es la salida física: la reserva sigue «en estadía» (con registro «cerrado») hasta que se tilda la salida.
+const cierre = await estadia({ ingreso: hoy, noches: 3, titular: 'Registro cerrado, sigue alojado' });
+await back.sql(`update private.estadias set huespedes_esperados = 3 where id = $1`, [cierre.id]);
+const cerr6 = await llamar('recepcion_estadia_cerrar', { p_clave: rec, p_id: cierre.id });
+const fCierre = (await hist()).reservas.find((x) => x.id === cierre.id);
+ok(cerr6.ok === true && fCierre.cerrada_en && fCierre.registro === 'cerrado' && fCierre.estado === 'en_estadia' && fCierre.salio_en === null, 'cerrar el registro de huéspedes no la saca de «en estadía»: sigue alojada, sin salida efectiva');
+ok(!(await hist({ p_estados: ['salio'] })).reservas.some((x) => x.id === cierre.id) && (await hist({ p_estados: ['en_estadia'] })).reservas.some((x) => x.id === cierre.id), 'y el filtro «salieron» no la incluye, el de «en estadía» sí');
+
+// La cronología que se arma para recepción NUNCA lleva lo del dueño, aunque se la pidan directo a la base (defensa en profundidad: la API ya responde «no_existe» a recepción).
+const elim = await estadia({ ingreso: hoy, noches: 2, titular: 'Eliminada para el filtro' });
+await llamar('admin_reserva_anular', { p_clave: dueno, p_id: elim.id, p_anular: true });
+const cronoDb = async (id, dueno_) => JSON.parse(JSON.stringify((await back.sql(`select private.cronologia_json($1, null, $2) j`, [id, dueno_]))[0].j));
+const tDueno = (await cronoDb(elim.id, true)).map((e) => e.tipo);
+const tRecep = (await cronoDb(elim.id, false)).map((e) => e.tipo);
+ok(tDueno.includes('eliminada') && !tRecep.includes('eliminada'), 'la cronología armada para recepción no incluye «Reserva eliminada», la del dueño sí');
+
+// Un cobro de extensión nunca puede pasar el saldo (ni al cobrarlo ni al volver a poner uno anulado).
+const sal = await estadia({ ingreso: hoy, noches: 2, titular: 'Saldo justo' });
+const extSal = await extender(sal.id, 1, 50000, { p_medio_pago: null, p_cobrar: false, p_cobertura: 'cobro' });
+const idExt = (await back.sql(`select id from private.estadia_extensiones where estadia_id = $1 order by id desc limit 1`, [sal.id]))[0].id;
+const cobrarSal = (monto, medioId = EFECTIVO) => llamar('recepcion_extension_cobrar', { p_clave: rec, p_extension: idExt, p_monto: monto, p_medio_pago: medioId, p_cobrado_en: null, p_nota: null });
+const c1 = await cobrarSal(30000);
+const cPasa = await cobrarSal(30000);
+ok(c1.ok === true && cPasa.ok === false && cPasa.error === 'excede_saldo', 'cobrar de más de lo que falta se rechaza («excede_saldo»), también con varios cobros chicos');
+ok(num((await back.sql(`select coalesce(sum(monto),0) m from private.estadia_cobros where extension_id = $1 and anulado_en is null`, [idExt]))[0].m) === 30000, '(y no quedó guardado el cobro rechazado)');
+const anul = await llamar('admin_cobro_anular', { p_clave: dueno, p_id: c1.id, p_anular: true });
+const c2 = await cobrarSal(50000);
+const vuelve = await llamar('admin_cobro_anular', { p_clave: dueno, p_id: c1.id, p_anular: false });
+ok(anul.ok === true && c2.ok === true && vuelve.ok === false && vuelve.error === 'excede_saldo', 'volver a poner un cobro anulado que haría pasar el saldo también se rechaza');
+ok(num((await back.sql(`select coalesce(sum(monto),0) m from private.estadia_cobros where extension_id = $1 and anulado_en is null`, [idExt]))[0].m) === 50000, '(y lo cobrado vigente nunca supera el total de la extensión)');
+
 console.log('\n== 7. Permisos y visibilidad por rol (servidor)');
 const r7 = await llamar('recepcion_proximas', { p_clave: rec });
 ok(Array.isArray(r7.eliminadas) && r7.eliminadas.length === 0 && (await llamar('recepcion_proximas', { p_clave: dueno })).eliminadas.length > 0, 'recepción no recibe las reservas eliminadas; el dueño sí');

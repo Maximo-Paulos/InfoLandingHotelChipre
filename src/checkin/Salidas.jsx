@@ -5,6 +5,9 @@ import { numeroTexto } from './proximas.js';
 import { cobroLinea, nochesTexto, plata } from './ReservaForm.jsx';
 import { SECCIONES, clasificarSalidas, extensionesTexto, resumenSalidas } from './salidas.js';
 import { fechaHora } from './util.js';
+import { COBERTURA } from './cronologia.js';
+
+const ESTADO_COBRO = { pendiente: 'pendiente de cobro', parcial: 'cobrada en parte', cobrada: 'cobrada', cubierta: 'a $0, ya cubierta', factura_aparte: 'factura aparte (sin cobro)' };
 
 const CADA_MS = 15000;
 const personas = (n) => `${n} ${n === 1 ? 'huésped' : 'huéspedes'}`;
@@ -13,10 +16,14 @@ const reservas = (n) => `${n} ${n === 1 ? 'reserva' : 'reservas'}`;
 // La pantalla «Salidas»: quién se va y cuándo (llegada + noches), para que recepción tenga el orden del día.
 //   · Arriba, un cartel: cuántas reservas salen hoy (y de qué habitaciones) o si hay atrasadas (tenían que salir y nadie marcó que salieron).
 //   · Un buscador y las salidas por día: Atrasadas · Hoy · Mañana · Pasado mañana · Más adelante · Ya salieron.
-//   · Cada reserva: «Extender estadía» (se quedan más noches, con el precio por noche que sea) y «Ya salió». Las extensiones se ven con su precio y quién las hizo; deshacerlas es solo del dueño.
-//   clave: la sesión · version: sube cuando algo cambió y la lista se vuelve a pedir · salir(): si la sesión ya no vale · dueno: puede deshacer extensiones
-//   onExtender(salida) · onMarcar(salida, salio) · onDeshacer(extension, salida, anular) (solo el dueño) · trabajando: el id de la reserva a la que se le está haciendo algo
-export default function Salidas({ clave, version = 0, salir, dueno = false, trabajando = null, onExtender, onMarcar, onDeshacer }) {
+//   · Cada reserva: «Extender estadía» (se quedan más noches, con el precio por noche que sea) y «Ya salió». El cobro ORIGINAL se muestra aparte; cada extensión tiene sus noches, su cobertura
+//     (cobro · a $0 ya cubierta · factura aparte) y sus propios cobros (monto, medio, fecha/hora real, quién). Registrar un cobro lo puede hacer recepción («ahora») o el dueño; anular, deshacer
+//     una extensión y completar una salida desconocida son solo del dueño.
+//   · «Sin fecha de salida»: reservas viejas sin noches y sin salida conocida. Se muestran (no se inventa la fecha) y el dueño puede completar el dato que conozca.
+//   clave: la sesión · version: sube cuando algo cambió y la lista se vuelve a pedir · salir(): si la sesión ya no vale · dueno: puede deshacer/anular/completar
+//   onExtender(salida) · onMarcar(salida, salio) · onDeshacer(extension, salida, anular) · onCobrar(salida, extension) · onAnularCobro(cobro, salida, anular) · onCompletar(salida) · onCronologia({ tipo: 'e', id })
+//   trabajando: el id de la reserva a la que se le está haciendo algo
+export default function Salidas({ clave, version = 0, salir, dueno = false, trabajando = null, onExtender, onMarcar, onDeshacer, onCobrar, onAnularCobro, onCompletar, onCronologia }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
@@ -53,16 +60,20 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
   const c = useMemo(() => clasificarSalidas(datos, buscar), [datos, buscar]);
   const k = useMemo(() => resumenSalidas(datos), [datos]);
   const buscando = buscar.trim() !== '';
-  const hayAlgo = (datos?.salidas?.length ?? 0) > 0;
+  const hayAlgo = (datos?.salidas?.length ?? 0) > 0 || (datos?.sin_fecha?.length ?? 0) > 0;
   const total = SECCIONES.reduce((t, x) => t + c.conteo[x.id], 0);
 
   const tarjeta = (s) => {
     const ocupado = trabajando === s.id;
     const salio = !!s.salio_en;
+    const sinFecha = !s.salida;
     const ext = s.extensiones ?? [];
     const resumenExt = extensionesTexto(s, plata);
-    const clase = salio ? 'salio' : s.dias_para < 0 ? 'atrasada' : s.dias_para === 0 ? 'hoy' : '';
+    const clase = salio ? 'salio' : sinFecha ? 'sin-fecha' : s.dias_para < 0 ? 'atrasada' : s.dias_para === 0 ? 'hoy' : '';
     const nombres = (s.ingresaron ?? []).join(', ');
+    const extra = Number(s.noches_extra) > 0 ? ' + extensiones' : '';
+    const fuente = s.salida_fuente === 'noches' ? `llegada ${s.llegada_fuente === 'alta' ? '(día del alta: no hay llegada anotada) ' : ''}+ noches${extra}` : s.salida_fuente === 'conocida' ? `fecha conocida (la completó ${s.completado_por ?? 'el dueño'})${extra}` : null;
+    const noSale = s.canal_cobra === false;
     return (
       <li key={s.id} className={`sal-card ${clase}`}>
         <div className="sal-datos">
@@ -72,34 +83,61 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
             {s.numero != null && <span className="pp-num">{numeroTexto(s)}</span>}
           </span>
           <span className={`sal-cuando ${clase}`}>
-            {salio ? `Salió${s.salio_por ? ` · lo marcó ${s.salio_por}` : ''}` : s.dias_para < 0 ? `Tenía que salir ${cuando(s.dias_para).toLowerCase()} (${fechaCorta(s.salida)})` : `Sale ${cuando(s.dias_para).toLowerCase()} · ${fechaCorta(s.salida)}`}
+            {salio ? `Salió${s.salio_por ? ` · lo marcó ${s.salio_por}` : ''}`
+              : sinFecha ? 'No se sabe cuándo sale (reserva vieja sin noches)'
+              : s.dias_para < 0 ? `Tenía que salir ${cuando(s.dias_para).toLowerCase()} (${fechaCorta(s.salida)})`
+              : `Sale ${cuando(s.dias_para).toLowerCase()} · ${fechaCorta(s.salida)}`}
           </span>
-          <span className="pp-det">{[`Llegó ${fechaCorta(s.llegada)}`, nochesTexto(s.noches), personas(s.con_checkin), s.categoria].filter(Boolean).join(' · ')}</span>
+          <span className="pp-det">{[s.llegada ? `Llegada ${fechaCorta(s.llegada)}${s.llegada_fuente === 'alta' ? ' (según el alta)' : ' (anotada)'}` : null, s.noches_total != null ? `${nochesTexto(s.noches_total)}${Number(s.noches_extra) > 0 ? ` (${s.noches} + ${s.noches_extra} de extensión)` : ''}` : 'noches sin cargar', personas(s.con_checkin), s.categoria].filter(Boolean).join(' · ')}</span>
+          {fuente && !sinFecha && <span className="pp-det sal-fuente">Salida calculada: {fuente}</span>}
           {s.titular && nombres && <span className="pp-nombres">{nombres}</span>}
-          <span className="pp-det">{cobroLinea(s)}</span>
+          <span className="pp-det sal-original"><b>Cobro original:</b> {cobroLinea(s)}</span>
           {resumenExt && <span className="sal-ext-resumen">{resumenExt}</span>}
           {ext.length > 0 && (
             <details className="sal-ext">
-              <summary>Ver extensiones ({ext.length})</summary>
+              <summary>Ver extensiones y cobros ({ext.length})</summary>
               <ul>
                 {ext.map((x) => (
                   <li key={x.id} className={x.anulada ? 'deshecha' : ''}>
                     <span>
-                      +{nochesTexto(x.noches)}{s.canal_cobra === false ? '' : ` · ${plata(x.monto, s.moneda)}${Number(x.noches) > 1 ? ` (${plata(x.precio_noche, s.moneda)} por noche)` : ''} · ${x.medio_pago}`}
-                      <small>{` · salía ${fechaCorta(String(x.salida_anterior).slice(0, 10))} · ${x.por}, ${fechaHora(x.creado)}${x.nota ? ` · «${x.nota}»` : ''}`}</small>
+                      <b>+{nochesTexto(x.noches)}</b>{` · ${COBERTURA[x.cobertura] ?? x.cobertura}`}
+                      {x.cobertura === 'cobro' && ` · ${plata(x.monto, s.moneda)}${Number(x.noches) > 1 ? ` (${plata(x.precio_noche, s.moneda)} por noche)` : ''}`}
+                      <small>{` · salía ${fechaCorta(String(x.salida_anterior).slice(0, 10))}, ahora ${fechaCorta(String(x.salida_nueva).slice(0, 10))} · ${x.por ?? 'quién: sin dato'}, ${fechaHora(x.creado)}${x.nota ? ` · «${x.nota}»` : ''}`}</small>
+                      {x.cobertura === 'cobro' && !x.anulada && <small className={`sal-estado-cobro ${x.estado_cobro}`}>{` · ${ESTADO_COBRO[x.estado_cobro]}${x.estado_cobro === 'parcial' || x.estado_cobro === 'pendiente' ? `: falta ${plata(x.saldo, s.moneda)}` : ''}`}</small>}
                       {x.anulada && <small className="sal-deshecha"> · DESHECHA{x.anulada_por ? ` por ${x.anulada_por}` : ''}</small>}
                     </span>
-                    {dueno && <button type="button" className="btn mini claro" onClick={() => onDeshacer(x, s, !x.anulada)} disabled={ocupado}>{x.anulada ? 'Volver a poner' : 'Deshacer'}</button>}
+                    {(x.cobros ?? []).length > 0 && (
+                      <ul className="sal-cobros" aria-label="Cobros de esta extensión">
+                        {x.cobros.map((c) => (
+                          <li key={c.id} className={c.anulado ? 'deshecha' : ''}>
+                            <span>
+                              {plata(c.monto, c.moneda)} · {c.medio_pago}
+                              <small>{` · ${fechaHora(c.cobrado_en)} · ${c.por ?? 'quién: sin dato'}${c.nota ? ` · «${c.nota}»` : ''}`}</small>
+                              {c.anulado && <small className="sal-deshecha"> · ANULADO{c.anulado_por ? ` por ${c.anulado_por}` : ''}</small>}
+                            </span>
+                            {dueno && !x.anulada && <button type="button" className="btn mini claro" onClick={() => onAnularCobro(c, s, !c.anulado)} disabled={ocupado}>{c.anulado ? 'Volver a poner' : 'Anular cobro'}</button>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <span className="sal-ext-acciones">
+                      {!x.anulada && x.cobertura === 'cobro' && Number(x.saldo) > 0 && <button type="button" className="btn mini" onClick={() => onCobrar(s, x)} disabled={ocupado}>Registrar cobro</button>}
+                      {dueno && <button type="button" className="btn mini claro" onClick={() => onDeshacer(x, s, !x.anulada)} disabled={ocupado}>{x.anulada ? 'Volver a poner' : 'Deshacer extensión'}</button>}
+                    </span>
                   </li>
                 ))}
               </ul>
             </details>
           )}
+          {noSale && ext.some((x) => !x.anulada) && <span className="pp-det sal-aparte">Obra social: las extensiones quedan como factura aparte, sin cobros en caja.</span>}
         </div>
         <div className="pp-acciones">
-          {!salio && <button type="button" className="btn mini" onClick={() => onExtender(s)} disabled={ocupado}>Extender estadía</button>}
+          {!salio && !sinFecha && <button type="button" className="btn mini" onClick={() => onExtender(s)} disabled={ocupado}>Extender estadía</button>}
+          {!salio && sinFecha && dueno && <button type="button" className="btn mini" onClick={() => onCompletar(s)} disabled={ocupado}>Completar salida</button>}
+          {!salio && sinFecha && !dueno && <small className="sal-solo-dueno">El dueño puede completar la salida.</small>}
           {!salio && <button type="button" className="btn mini claro" onClick={() => onMarcar(s, true)} disabled={ocupado}>{ocupado ? 'Un momento…' : 'Ya salió'}</button>}
           {salio && <button type="button" className="btn mini claro" onClick={() => onMarcar(s, false)} disabled={ocupado}>{ocupado ? 'Un momento…' : 'No salió'}</button>}
+          {onCronologia && <button type="button" className="btn mini claro" onClick={() => onCronologia({ tipo: 'e', id: s.id })}>Cronología</button>}
         </div>
       </li>
     );

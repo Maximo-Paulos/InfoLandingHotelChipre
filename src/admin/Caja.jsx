@@ -4,6 +4,7 @@ import { adminCatalogos, adminEstadiaEditar, adminMediosPago, adminReservaAnular
 import ReservaForm, { cobroLinea, detalleTexto, huespedesTexto, plata } from '../checkin/ReservaForm.jsx';
 import Icon from '../components/Icon.jsx';
 import { numeroTexto } from '../checkin/proximas.js';
+import { fechaHora } from '../checkin/util.js';
 import { caja } from './estadisticas.js';
 
 const POR_VEZ = 40;
@@ -73,15 +74,17 @@ export default function Caja({ datos, rango, clave, alGuardar }) {
     }
   };
 
-  if (!c.reservas && !c.sinHuespedes.length && !c.anuladas.length) return <div className="est-vacio"><p>No hay reservas en este período.</p></div>;
+  const hayExtensiones = c.cobrosExtension > 0 || c.sinCobro.extensiones > 0 || c.extensiones.cubiertas > 0;
+  if (!c.reservas && !c.sinHuespedes.length && !c.anuladas.length && !hayExtensiones) return <div className="est-vacio"><p>No hay reservas en este período.</p></div>;
 
   // Se muestran por día, de la más nueva a la más vieja; «Ver más» agrega de a tandas.
   let restan = visibles;
   const dias = [];
   for (const d of c.dias) {
-    if (restan <= 0) break;
-    dias.push({ ...d, filas: d.filas.slice(0, restan) });
+    const filas = restan > 0 ? d.filas.slice(0, restan) : [];
     restan -= d.filas.length;
+    if (!filas.length && !(d.cobros ?? []).length) { if (restan <= 0) break; continue; } // un día solo con cobros de extensión se ve igual
+    dias.push({ ...d, filas });
   }
   const hayMas = visibles < c.reservas;
 
@@ -120,6 +123,7 @@ export default function Caja({ datos, rango, clave, alGuardar }) {
               <h3>{NOMBRE_MONEDA[m.moneda] ?? m.moneda} <small>{m.reservas} {m.reservas === 1 ? 'reserva' : 'reservas'}</small></h3>
               <dl>
                 <div><dt>Entró en el hotel</dt><dd className="grande">{plata(m.hotel, m.moneda)}</dd></div>
+                {m.extensiones > 0 && <div className="caja-ext"><dt>…de ese total, cobros de extensiones ({m.cobrosExt})</dt><dd>{plata(m.extensiones, m.moneda)}</dd></div>}
                 <div><dt>Señas ya cobradas</dt><dd>{plata(m.sena, m.moneda)}</dd></div>
                 <div><dt>Facturado (valor total)</dt><dd>{plata(m.facturado, m.moneda)}</dd></div>
               </dl>
@@ -133,8 +137,25 @@ export default function Caja({ datos, rango, clave, alGuardar }) {
           <h3>Lo que entró en el hotel, por medio de pago</h3>
           <ul className="caja-medios">
             {c.medios.map((m) => (
-              <li key={`${m.moneda}|${m.medio}`}><span>{m.medio} <small>{m.n} {m.n === 1 ? 'cobro' : 'cobros'}</small></span><b>{plata(m.monto, m.moneda)}</b></li>
+              <li key={`${m.moneda}|${m.medio}`}><span>{m.medio} <small>{m.n} {m.n === 1 ? 'cobro' : 'cobros'}{m.extension ? ` · incluye ${plata(m.extension, m.moneda)} de extensiones` : ''}</small></span><b>{plata(m.monto, m.moneda)}</b></li>
             ))}
+          </ul>
+        </section>
+      )}
+
+      {(c.sinCobro.extensiones > 0 || c.extensiones.cubiertas > 0 || c.extensiones.pendientes > 0) && (
+        <section className="caja-card caja-concilia" aria-label="Extensiones sin cobro en caja">
+          <h3>Extensiones del período que no suman en caja</h3>
+          <ul>
+            {c.sinCobro.extensiones > 0 && (
+              <li><b>Factura aparte / Sin cobro:</b> {c.sinCobro.extensiones} {c.sinCobro.extensiones === 1 ? 'extensión' : 'extensiones'}, {c.sinCobro.nochesExtensiones} {c.sinCobro.nochesExtensiones === 1 ? 'noche' : 'noches'} para conciliar la factura. No generan cobros ni entran en el promedio de ingresos.
+                <ul className="caja-concilia-lista">
+                  {c.sinCobro.extensionesFilas.map((x) => <li key={x.id}>{`Hab. ${x.habitacion}${x.numero != null ? ` · N.º ${x.numero}` : ''}${x.titular ? ` · ${x.titular}` : ''} · +${x.noches} ${x.noches === 1 ? 'noche' : 'noches'} · ${x.canal ?? 'sin canal'} · ${ddmm(x.fecha)}`}</li>)}
+                </ul>
+              </li>
+            )}
+            {c.extensiones.cubiertas > 0 && <li><b>A $0, ya cubiertas:</b> {c.extensiones.cubiertas} {c.extensiones.cubiertas === 1 ? 'extensión' : 'extensiones'} (ya estaban pagas o incluidas). Cuentan como extensión con $0.</li>}
+            {c.extensiones.pendientes > 0 && <li><b>Con cobro pendiente:</b> {c.extensiones.pendientes} {c.extensiones.pendientes === 1 ? 'extensión' : 'extensiones'} con algo por cobrar. Se registran desde Salidas.</li>}
           </ul>
         </section>
       )}
@@ -149,7 +170,7 @@ export default function Caja({ datos, rango, clave, alGuardar }) {
           <section key={d.fecha} className="caja-dia" aria-label={diaTexto(d.fecha)}>
             <header>
               <b>{diaTexto(d.fecha)}</b>
-              <span>{Object.keys(d.hotel).length ? `En el hotel: ${Object.entries(d.hotel).map(([mo, n]) => plata(n, mo)).join(' · ')}` : 'Sin cobros'}</span>
+              <span>{Object.keys(d.hotel).length ? `En el hotel: ${Object.entries(d.hotel).map(([mo, n]) => plata(n, mo)).join(' · ')}` : 'Sin cobros'}{(d.cobros ?? []).length ? ` (incluye ${d.cobros.length} ${d.cobros.length === 1 ? 'cobro' : 'cobros'} de extensión)` : ''}</span>
             </header>
             <ul>
               {d.filas.map((f) => (
@@ -167,6 +188,17 @@ export default function Caja({ datos, rango, clave, alGuardar }) {
                   {f.esperados > f.huespedes && (
                     <div className="caja-acciones"><button type="button" className="btn mini claro" onClick={() => darCodigo(f)} disabled={trabajando === f.id}>Dar código a los que faltan</button></div>
                   )}
+                </li>
+              ))}
+              {(d.cobros ?? []).map((x) => (
+                <li key={`x${x.id}`} className="caja-cobro-ext">
+                  <span className="caja-fila" role="group" aria-label={`Cobro de extensión de la ${x.habitacion}`}>
+                    <span className="caja-hab">{x.habitacion}</span>
+                    <span className="caja-cuerpo">
+                      <b>{plata(x.monto, x.moneda)} · cobro de extensión</b>
+                      <small>{[x.numero != null ? `N.º ${x.numero}` : null, x.titular, `+${x.noches_extension} ${x.noches_extension === 1 ? 'noche' : 'noches'}`, x.medio_pago, fechaHora(x.cobrado_en), x.cargado_por ? `cobró ${x.cargado_por}` : 'cobró: sin dato'].filter(Boolean).join(' · ')}</small>
+                    </span>
+                  </span>
                 </li>
               ))}
             </ul>

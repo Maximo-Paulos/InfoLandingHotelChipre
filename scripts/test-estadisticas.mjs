@@ -134,6 +134,59 @@ const conSenaFila = c.dias.flatMap((d) => d.filas).find((f) => f.sena > 0);
 ok(conSenaFila && cerca(conSenaFila.total, conSenaFila.hotel + conSenaFila.sena) && conSenaFila.habitacion, 'cada fila trae habitación, total, lo pagado en el hotel y la seña');
 ok(caja(e, rangoDe('30', e.hoy)).reservas < c.reservas && caja({ reservas: [], huespedes: [] }, rango).monedas.length === 0, 'un período más corto trae menos, y sin datos no se rompe');
 
+console.log('\n== 6. Extensiones: cada cobro con SU día y SU medio; «$0 ya cubierta» vs «factura aparte»');
+// Datos sintéticos: pago original en efectivo el 1/3 (dólar a 1000); extensión de 2 noches cobrada por transferencia el 5/3 (dólar a 1250); otra extensión a $0 ya cubierta;
+// y una obra social (canal sin cobro) con 3 noches de extensión como factura aparte.
+const cotX = [{ fecha: '2026-03-01', venta: 1000 }, { fecha: '2026-03-05', venta: 1250 }];
+const base = { moneda: 'ARS', fecha_sena: null, esperados: 2, huespedes: 2, categoria: 'Doble', creado: '2026-03-01T15:00:00Z', anulada_en: null };
+const datosX = {
+  reservas: [
+    { ...base, id: 901, numero: 41, habitacion: '5', titular: 'Pérez', monto: '300000', pago_hotel: '300000', fecha_cobro: '2026-03-01', medio_pago: 'Efectivo', cargado_por: 'Ana', noches: 3, canal: 'Directo', canal_cobra: true },
+    { ...base, id: 902, numero: 42, habitacion: '6', titular: 'Gómez', monto: '0', pago_hotel: '0', fecha_cobro: '2026-03-01', medio_pago: 'Efectivo', cargado_por: 'Ana', noches: 2, canal: 'Obra social', canal_cobra: false }
+  ],
+  huespedes: [],
+  cobros: [{ id: 1, extension_id: 11, estadia_id: 901, numero: 41, habitacion: '5', titular: 'Pérez', monto: '125000', moneda: 'ARS', medio_pago: 'Transferencia', cobrado_en: '2026-03-05T15:00:00Z', fecha: '2026-03-05', cargado_por: 'Luz', noches_extension: 2 }],
+  extensiones: [
+    { id: 11, estadia_id: 901, numero: 41, habitacion: '5', noches: 2, monto: '125000', moneda: 'ARS', cobertura: 'cobro', fecha: '2026-03-04', cobrado: '125000', canal: 'Directo' },
+    { id: 12, estadia_id: 901, numero: 41, habitacion: '5', noches: 1, monto: '0', moneda: 'ARS', cobertura: 'cubierta', fecha: '2026-03-06', cobrado: '0', canal: 'Directo' },
+    { id: 13, estadia_id: 902, numero: 42, habitacion: '6', titular: 'Gómez', noches: 3, monto: '0', moneda: 'ARS', cobertura: 'factura_aparte', fecha: '2026-03-06', cobrado: '0', canal: 'Obra social' }
+  ]
+};
+const rX = { desde: '2026-03-01', hasta: '2026-03-10' };
+const cx = caja(datosX, rX);
+const arsX = cx.monedas.find((m) => m.moneda === 'ARS');
+ok(cerca(arsX.hotel, 425000) && cerca(arsX.extensiones, 125000) && arsX.reservas === 1, 'en caja: lo que entró = original en efectivo + cobro de la extensión; la extensión se muestra aparte y no suma una reserva más');
+const efec = cx.medios.find((m) => m.medio === 'Efectivo');
+const trans = cx.medios.find((m) => m.medio === 'Transferencia');
+ok(cerca(efec.monto, 300000) && !efec.extension && cerca(trans.monto, 125000) && cerca(trans.extension, 125000), 'cada movimiento va a SU medio de pago: el original sigue en efectivo, la extensión en transferencia');
+const d5 = cx.dias.find((d) => d.fecha === '2026-03-05');
+const d1 = cx.dias.find((d) => d.fecha === '2026-03-01');
+ok(d5 && d5.cobros.length === 1 && cerca(d5.hotel.ARS, 125000) && d5.filas.length === 0, 'el cobro de la extensión cae en SU día (5/3), aunque la reserva sea del 1/3');
+ok(d1 && d1.filas.length === 2 && cerca(d1.hotel.ARS, 300000) && d1.cobros.length === 0, 'y el 1/3 conserva solo el pago original (no se mueve ni se pisa)');
+ok(cx.dias.every((d, i) => i === 0 || cx.dias[i - 1].fecha > d.fecha), 'los días siguen del más nuevo al más viejo aunque haya uno solo con cobros de extensión');
+ok(cx.sinCobro.extensiones === 1 && cx.sinCobro.nochesExtensiones === 3 && cx.sinCobro.extensionesFilas[0].canal === 'Obra social' && cx.sinCobro.extensionesFilas[0].habitacion === '6', 'factura aparte: queda listada para conciliar (habitación, noches, canal)');
+ok(cx.extensiones.cubiertas === 1 && cx.cobrosExtension === 1, 'la extensión a $0 ya cubierta se cuenta aparte de la factura aparte');
+ok(!cx.medios.some((m) => cerca(m.monto, 0)) && !cx.dias.some((d) => d.cobros.some((x) => Number(x.monto) === 0)), 'ni la cubierta ni la factura aparte generan un cobro de $0');
+const cxAntes = caja(datosX, { desde: '2026-03-01', hasta: '2026-03-04' });
+ok(cerca(cxAntes.monedas.find((m) => m.moneda === 'ARS').hotel, 300000) && cxAntes.cobrosExtension === 0, 'un período que termina antes del cobro de la extensión cuenta solo el pago original');
+const cxSolo = caja(datosX, { desde: '2026-03-05', hasta: '2026-03-05' });
+ok(cxSolo.reservas === 0 && cerca(cxSolo.monedas.find((m) => m.moneda === 'ARS').hotel, 125000) && cxSolo.dias.length === 1, 'un período con solo ese día muestra el cobro de la extensión aunque no haya reservas ese día');
+
+const rx = calcular(datosX, cotX, rX);
+ok(cerca(rx.extensiones.ingresosUsd, 100) && rx.extensiones.nCobros === 1, 'estadísticas: los pesos del cobro de la extensión se pasan con el dólar de SU día (125000 / 1250 = 100)');
+ok(cerca(rx.actual.ingresosUsd, 300) && cerca(rx.ingresosTotalUsd, 400), 'el pago original se pasa con el dólar de SU día (300000 / 1000 = 300); el total con extensiones = 400');
+ok(rx.extensiones.cuentan === 2 && cerca(rx.extensiones.promedioUsd, 50) && rx.extensiones.cubiertas === 1, 'promedio por extensión: 100 entre 2 (la cobrada y la de $0 ya cubierta, que entra con $0) = 50');
+ok(rx.extensiones.facturaAparte.extensiones === 1 && rx.extensiones.facturaAparte.noches === 3 && !rx.extensiones.facturaAparte.filas.some((x) => x.cobertura !== 'factura_aparte'), 'factura aparte: se informa aparte, con sus noches, sin entrar en el promedio');
+ok(cerca(rx.actual.tarifaUsd, 300) && rx.actual.sinCobro === 1, 'el ticket promedio de las reservas no se ensucia con las extensiones ni con la obra social');
+ok(rx.medios.find((m) => m.texto === 'Transferencia')?.n === 1 && cerca(rx.medios.find((m) => m.texto === 'Transferencia').usd, 100) && cerca(rx.medios.find((m) => m.texto === 'Efectivo').usd, 300), 'medios de pago: el cobro de la extensión suma en transferencia (100), el original en efectivo (300)');
+ok(rx.equipo.find((m) => m.texto === 'Luz')?.n === 1, 'y a quien cobró la extensión (Luz) se le anota ese cobro');
+ok(!rx.vacio && calcular({ reservas: [], huespedes: [], cobros: datosX.cobros, extensiones: [] }, cotX, rX).vacio === false, 'un período con solo un cobro de extensión no se muestra como vacío');
+const sinCotX = calcular(datosX, [{ fecha: '2026-03-01', venta: 1000 }].filter(() => false), rX);
+ok(sinCotX.extensiones.sinCotizacion === 1 && sinCotX.extensiones.ingresosUsd === 0, 'pesos sin cotización de ese día: no se inventa el valor, se cuenta aparte');
+const rUsd = calcular({ ...datosX, cobros: [{ ...datosX.cobros[0], moneda: 'USD', monto: '80' }] }, null, rX);
+ok(cerca(rUsd.extensiones.ingresosUsd, 80) && rUsd.extensiones.sinCotizacion === 0, 'un cobro de extensión en dólares queda igual, haya o no cotización');
+ok(calcular({ reservas: datosX.reservas, huespedes: [] }, cotX, rX).extensiones.nCobros === 0, 'datos de antes (sin cobros ni extensiones) siguen andando');
+
 await back.cerrar();
 console.log(fallas ? `\n${fallas} fallas` : '\nTodo bien');
 process.exit(fallas ? 1 : 0);
