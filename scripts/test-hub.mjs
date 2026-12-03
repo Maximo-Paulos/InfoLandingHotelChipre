@@ -1,12 +1,14 @@
-// Las cuentas de la pantalla «Reservas» de recepción: qué reserva va en cada pestaña, el cartel de «qué falta llegar» y los textos. Sin pantalla ni red.
+// Las cuentas de la pantalla «Reservas»: qué reserva va en cada pestaña (dueño: Próximas, Falta llegar, En estadía, Historial, Repetidas, Eliminadas; recepción: lo operativo), el cartel de «qué falta llegar»
+// y los textos. Cerrar el registro de huéspedes NO es la salida. Sin pantalla ni red.
 //   node scripts/test-hub.mjs
-import { PESTANAS, candidatasDe, cierreTexto, clasificarHub, compararNombres, controlLlegadas, diasEntre, dudaTexto, motivosTexto, parecidaTexto, parecidas, repetidas } from '../src/checkin/hub.js';
+import { PESTANAS, PESTANAS_RECEPCION, candidatasDe, cierreTexto, clasificarHub, compararNombres, controlLlegadas, diasEntre, dudaTexto, indicadoresEstadia, motivosTexto, pestanasPara, parecidaTexto, parecidas, repetidas } from '../src/checkin/hub.js';
 
 let fallas = 0;
 const ok = (c, m) => { console.log(`${c ? 'OK    ' : 'FALLA '}${m}`); if (!c) fallas += 1; };
 const ids = (x) => x.map((a) => a.id);
 const A = (id, titular, dias, extra = {}) => ({ id, titular, habitacion: String(100 + id), estado: 'anotada', dias_para: dias, fecha_ingreso: `2026-11-${20 + dias}`, nota: null, canal: 'Directo', categoria: 'Doble', ingresaron: [], con_checkin: 0, esperados: 2, ...extra });
-const E = (id, titular, estado, con, esp, llegada, ultima, extra = {}) => ({ id, titular, habitacion: String(200 + id), estado, con_checkin: con, esperados: esp, llegada, dias_para: diasEntre('2026-11-20', llegada), ultima, ingresaron: Array.from({ length: con }, (_, i) => `Huésped${i + 1} Prueba`), nota: null, canal: 'Directo', categoria: 'Doble', ...extra });
+const E = (id, titular, estado, con, esp, llegada, ultima, extra = {}) => ({ id, titular, habitacion: String(200 + id), estado, con_checkin: con, esperados: esp, llegada, dias_para: diasEntre('2026-11-20', llegada), ultima,
+  registro: { sin_ingresos: null, faltan: 'abierto', completa: 'completo', cerrada: 'cerrado' }[estado], salida: `2026-11-${String(Number(llegada.slice(8)) + 3)}`, salida_fuente: 'noches', salio_en: null, ingresaron: Array.from({ length: con }, (_, i) => `Huésped${i + 1} Prueba`), nota: null, canal: 'Directo', categoria: 'Doble', ...extra });
 const datos = {
   hoy: '2026-11-20',
   reservas: [
@@ -25,40 +27,46 @@ const datos = {
 };
 
 console.log('\n== 1. Las pestañas');
-ok(PESTANAS.map((p) => p.texto).join() === 'Faltan llegar,Falta cerrar,Cerradas,Próximas,Historial,Repetidas,Eliminadas', 'son siete, en este orden: Faltan llegar, Falta cerrar, Cerradas, Próximas, Historial, Repetidas y Eliminadas');
-ok(PESTANAS.filter((p) => p.soloDueno).map((p) => p.id).join() === 'eliminadas', '«Eliminadas» es solo del dueño; las otras las ven todos');
+ok(PESTANAS.map((p) => p.texto).join() === 'Próximas,Falta llegar,En estadía,Historial,Repetidas,Eliminadas', 'el dueño tiene seis, en este orden: Próximas, Falta llegar, En estadía, Historial único, Repetidas y Eliminadas (ya no hay «Falta cerrar», «Cerradas» ni historial por día)');
+ok(pestanasPara(true).map((p) => p.id).join() === 'proximas,faltan,estadia,historial,repetidas,eliminadas' && pestanasPara(false).map((p) => p.id).join() === 'faltan,estadia,proximas', 'recepción tiene solo lo operativo: Falta llegar, En estadía y Próximas (sin historial, duplicados ni eliminadas)');
+ok(PESTANAS_RECEPCION.every((p) => PESTANAS.some((q) => q.id === p.id)), 'y todo lo de recepción existe también para el dueño');
 
 console.log('\n== 2. Qué va en cada una');
 const c = clasificarHub(datos);
-ok(JSON.stringify(ids(c.faltan.atrasadas)) === '[1]' && JSON.stringify(ids(c.faltan.hoy)) === '[2,3]', 'Faltan llegar: las atrasadas y las de hoy que no empezaron el check-in');
+ok(JSON.stringify(ids(c.faltan.atrasadas)) === '[1]' && JSON.stringify(ids(c.faltan.hoy)) === '[2,3]', 'Falta llegar: las atrasadas y las de hoy que no empezaron el check-in');
 ok(JSON.stringify(ids(c.faltan.sinIngresos)) === '[11,10]', 'y las que tienen el código dado y no entró nadie (la más reciente primero)');
 ok(!ids([...c.faltan.atrasadas, ...c.faltan.hoy, ...c.proximas]).includes(6) && !ids([...c.faltan.atrasadas, ...c.faltan.hoy, ...c.proximas]).includes(7), 'una anotada que ya empezó (está en las reservas) y una cancelada no se cuentan dos veces ni aparecen');
-ok(JSON.stringify(ids(c.cerrar)) === '[13,12]', 'Falta cerrar: ingresó al menos uno y faltan (la actividad más reciente primero)');
-ok(JSON.stringify(ids(c.cerradas)) === '[14,15,16]', 'Cerradas: las completas y la cerrada a mano, de la más reciente a la más vieja');
+ok(JSON.stringify(ids(c.enEstadia)) === '[16,13,15,12,14]', 'En estadía: todas las que tienen huéspedes adentro y nadie marcó la salida —también las completas y las de registro cerrado a mano, que ya no están en pestañas aparte—, las que salen antes primero');
 ok(JSON.stringify(ids(c.proximas)) === '[4,5]', 'Próximas: las anotadas de mañana en adelante, en orden de fecha');
-ok(c.conteo.faltan === 5 && c.conteo.cerrar === 2 && c.conteo.cerradas === 3 && c.conteo.proximas === 2, `las cantidades de cada pestaña: ${JSON.stringify(c.conteo)}`);
+ok(c.conteo.faltan === 5 && c.conteo.estadia === 5 && c.conteo.proximas === 2, `las cantidades de cada pestaña: ${JSON.stringify(c.conteo)}`);
+ok(!('cerrar' in c) && !('cerradas' in c) && !('historial' in c), 'y ya no hay «Falta cerrar», «Cerradas» ni historial por día: se superponían');
+const salio = { ...datos, estadias: datos.estadias.map((e) => (e.id === 14 ? { ...e, salio_en: '2026-11-20T10:00:00Z', salio_por: 'Recepción' } : e)) };
+ok(!ids(clasificarHub(salio).enEstadia).includes(14) && ids(clasificarHub(datos).enEstadia).includes(14), 'cuando se marca la salida efectiva, la reserva deja de estar «en estadía» (pasa al historial)');
+const cierre = clasificarHub({ ...datos, estadias: datos.estadias.map((e) => (e.id === 12 ? { ...e, estado: 'cerrada', registro: 'cerrado', cerrada_por: 'Recepción' } : e)) });
+ok(ids(cierre.enEstadia).includes(12), 'cerrar el registro de huéspedes NO la saca de «en estadía»: no es la salida física');
 
-console.log('\n== 3. Historial por día de llegada');
-ok(c.historial.map((d) => d.fecha).join() === '2026-11-20,2026-11-19,2026-11-17', 'los días van del más reciente al más viejo');
-ok(JSON.stringify(ids(c.historial[0].items)) === '[12,14]' && c.historial[0].huespedes === 3, 'el 20/11: 2 reservas que ya llegaron (la que está sin ingresos no cuenta), con 3 huéspedes');
-ok(JSON.stringify(ids(c.historial[1].items)) === '[13,15]' && c.historial[1].huespedes === 3, 'el 19/11: 2 reservas y 3 huéspedes');
-ok(c.historial[2].items.length === 1 && c.historial[2].huespedes === 3 && c.historial[2].dias === -3, 'el 17/11: 1 reserva, 3 huéspedes, hace 3 días');
-ok(c.conteo.historial === 5, 'en total 5 reservas ya llegadas');
-ok(!c.historial.some((d) => d.items.some((e) => e.con_checkin === 0)), 'las que no tienen ningún huésped no están en el historial');
+console.log('\n== 3. Indicadores de una reserva en estadía (cada cosa por separado)');
+const ind = (id) => indicadoresEstadia(clasificarHub(datos).enEstadia.find((e) => e.id === id));
+ok(ind(12).faltaCerrar === true && ind(12).registroCerrado === false && ind(14).faltaCerrar === false && ind(15).registroCerrado === true && ind(15).faltaCerrar === false, '«Falta cerrar» solo cuando el registro está abierto (faltan huéspedes); «registro cerrado» es otra cosa');
+ok(ind(14).salidaDesconocida === false && ind(14).salidaFuente === 'noches', 'la salida calculada trae su fuente');
+const desc = clasificarHub({ ...datos, estadias: [...datos.estadias, E(30, 'Vieja', 'completa', 1, 1, '2026-11-01', '2026-11-20T08:00:00Z', { salida: null, salida_fuente: null })] });
+const d30 = desc.enEstadia.find((e) => e.id === 30);
+ok(indicadoresEstadia(d30).salidaDesconocida === true && desc.enEstadia.at(-1).id === 30, 'una reserva vieja sin salida conocida figura con «salida desconocida» y va al final (no se inventa)');
+ok(clasificarHub({ ...datos, estadias: datos.estadias.map((e) => (e.id === 12 ? { ...e, dias_para: -5, salida: '2026-11-18' } : e)) }).enEstadia.find((e) => e.id === 12).dias_salida === -2, 'y la salida atrasada se ve en días (hace 2)');
 
 console.log('\n== 4. El buscador (también por quien ingresó)');
 const b = clasificarHub(datos, 'huesped1');
-ok(b.conteo.faltan === 0 && b.cerrar.length >= 1 && b.cerradas.length >= 1, '«huesped1» encuentra a las reservas donde ingresó alguien con ese nombre');
+ok(b.conteo.faltan === 0 && b.enEstadia.length >= 1, '«huesped1» encuentra a las reservas donde ingresó alguien con ese nombre');
 const b2 = clasificarHub(datos, 'atrasada');
-ok(JSON.stringify(ids(b2.faltan.atrasadas)) === '[1]' && b2.conteo.cerrar === 0 && b2.conteo.cerradas === 0, 'buscar por el nombre de una que falta llegar deja solo esa');
-ok(clasificarHub(datos, 'zzz').conteo.faltan === 0 && clasificarHub(datos, 'zzz').historial.length === 0, 'si no hay coincidencias no queda nada');
+ok(JSON.stringify(ids(b2.faltan.atrasadas)) === '[1]' && b2.conteo.estadia === 0, 'buscar por el nombre de una que falta llegar deja solo esa');
+ok(clasificarHub(datos, 'zzz').conteo.faltan === 0 && clasificarHub(datos, 'zzz').enEstadia.length === 0, 'si no hay coincidencias no queda nada');
 ok(clasificarHub(datos, '  ').conteo.faltan === c.conteo.faltan, 'sin nada escrito aparece todo');
-ok(clasificarHub({}, '').conteo.faltan === 0 && clasificarHub(null).historial.length === 0, 'sin datos todo en cero y no rompe');
+ok(clasificarHub({}, '').conteo.faltan === 0 && clasificarHub(null).enEstadia.length === 0, 'sin datos todo en cero y no rompe');
 
 console.log('\n== 5. El cartel «qué falta llegar»');
 const k = controlLlegadas(datos);
 ok(k.estado === 'esperando' && k.faltan === 5 && k.hoy === 2 && k.atrasadas === 1 && k.sinIngresos === 2, 'con reservas por llegar el cartel dice que hay que estar atento: 5 (2 hoy, 1 atrasada, 2 con el código dado)');
-ok(k.manana === 1 && k.cerrar === 2, 'y cuenta las de mañana (1) y las que falta cerrar (2)');
+ok(k.manana === 1 && k.faltaCerrar === 2, 'y cuenta las de mañana (1) y las que tienen el registro por cerrar (2)');
 ok(JSON.stringify(k.quienes) === JSON.stringify(['Hoy uno', 'Hoy dos', 'Atrasada', 'Reserva rápida · Hab. 211']), 'nombra a las primeras 4 para saber a quién esperar: las de hoy, las atrasadas y las que tienen el código dado (una reserva rápida se nombra por su habitación)');
 const todas = { ...datos, reservas: datos.reservas.filter((a) => a.dias_para > 0 || a.estado !== 'anotada'), estadias: datos.estadias.filter((e) => e.estado !== 'sin_ingresos') };
 const t = controlLlegadas(todas);
@@ -68,9 +76,10 @@ ok(controlLlegadas({ ...datos, estadias: [datos.estadias[1]], reservas: [] }).qu
 ok(JSON.stringify(controlLlegadas(datos)) === JSON.stringify(controlLlegadas(datos)), 'el cartel no depende del buscador (siempre mira todo)');
 
 console.log('\n== 6. Los textos');
-ok(cierreTexto({ estado: 'completa', con_checkin: 3, esperados: 3 }) === 'Ingresaron los 3' && cierreTexto({ estado: 'completa', con_checkin: 1, esperados: 1 }) === 'Ingresó 1 huésped', 'completa: «Ingresaron los 3» / «Ingresó 1 huésped»');
-ok(cierreTexto({ estado: 'cerrada', con_checkin: 1, esperados: 2, cerrada_por: 'Recepción' }) === 'Cerrada con 1 de 2 · por Recepción', 'cerrada a mano: «Cerrada con 1 de 2 · por Recepción»');
-ok(cierreTexto({ estado: 'cerrada', con_checkin: 1, esperados: 2 }) === 'Cerrada con 1 de 2', 'sin saber quién: «Cerrada con 1 de 2»');
+ok(cierreTexto({ estado: 'completa', registro: 'completo', con_checkin: 3, esperados: 3 }) === 'Ingresaron los 3' && cierreTexto({ estado: 'completa', registro: 'completo', con_checkin: 1, esperados: 1 }) === 'Ingresó 1 huésped', 'completo: «Ingresaron los 3» / «Ingresó 1 huésped»');
+ok(cierreTexto({ registro: 'cerrado', con_checkin: 1, esperados: 2, cerrada_por: 'Recepción' }) === 'Registro cerrado con 1 de 2 · por Recepción', 'registro cerrado a mano: «Registro cerrado con 1 de 2 · por Recepción» (cierre administrativo, no la salida)');
+ok(cierreTexto({ registro: 'cerrado', con_checkin: 1, esperados: 2 }) === 'Registro cerrado con 1 de 2', 'sin saber quién: «Registro cerrado con 1 de 2»');
+ok(cierreTexto({ registro: 'abierto', con_checkin: 1, esperados: 3 }) === 'Ingresaron 1 de 3 (falta cerrar)', 'abierto: «Ingresaron 1 de 3 (falta cerrar)»');
 ok(diasEntre('2026-11-20', '2026-11-22') === 2 && diasEntre('2026-11-20', '2026-11-17') === -3 && diasEntre('2026-02-28', '2026-03-01') === 1, 'los días entre dos fechas (también cruzando meses)');
 
 console.log('\n== 7. Los nombres: ¿es la misma persona?');
@@ -158,7 +167,7 @@ const conNumero = {
   ]
 };
 ok(ids(clasificarHub(conNumero, '41').faltan.hoy).join() === '1' && clasificarHub(conNumero, '41').conteo.proximas === 0, 'escribir «41» en el buscador encuentra la reserva N.º 41 (y solo esa)');
-ok(clasificarHub(conNumero, '43').conteo.cerradas === 1, '«43» encuentra la reserva armada N.º 43');
+ok(clasificarHub(conNumero, '43').conteo.estadia === 1, '«43» encuentra la reserva armada N.º 43 (en estadía)');
 ok(clasificarHub(conNumero).eliminadas.length === 2 && clasificarHub(conNumero).conteo.eliminadas === 2, 'las eliminadas (solo si la base se las manda al dueño) van en su pestaña, con su cantidad');
 ok(clasificarHub(conNumero, '45').eliminadas.map((x) => x.id).join() === '8' && clasificarHub(conNumero, '202').eliminadas.map((x) => x.id).join() === '7', 'y se buscan por número o por habitación');
 ok(clasificarHub(datos).eliminadas.length === 0 && clasificarHub(undefined).conteo.eliminadas === 0, 'si la base no manda eliminadas (recepción), la pestaña queda vacía');

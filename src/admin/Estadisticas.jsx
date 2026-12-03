@@ -121,6 +121,22 @@ function Pantalla({ clave, salir, inicial, periodoInicial }) {
                 <Cifra etiqueta="Huéspedes" valor={num(res.actual.huespedes)} cambio={cambio('huespedes')} sub={res.sinReserva ? `${res.sinReserva} de antes de las reservas` : null} />
                 <Cifra etiqueta="Ingreso por huésped" valor={usd(res.actual.porHuesped)} cambio={cambio('porHuesped')} sub="lo cobrado dividido los huéspedes" />
               </div>
+              {(res.extensiones.extensiones > 0 || res.extensiones.nCobros > 0) && (
+                <section className="est-ext" aria-label="Extensiones de estadía">
+                  <h3>Extensiones de estadía</h3>
+                  <div className="gr-cifras">
+                    <Cifra etiqueta="Cobrado por extensiones" valor={usd(res.extensiones.ingresosUsd)} sub={`${res.extensiones.nCobros} ${res.extensiones.nCobros === 1 ? 'cobro' : 'cobros'}, cada uno con su día y su medio de pago`} />
+                    <Cifra etiqueta="Promedio por extensión" valor={usd(res.extensiones.promedioUsd)} sub={res.extensiones.cuentan ? `lo cobrado ÷ ${res.extensiones.cuentan} ${res.extensiones.cuentan === 1 ? 'extensión' : 'extensiones'} con cobro` : (res.extensiones.sinCotizacion > 0 ? 'falta la cotización del dólar de esos días para convertir los cobros' : 'todavía no hay extensiones con cobro en este período')} />
+                    <Cifra etiqueta="Noches extendidas" valor={num(res.extensiones.noches)} sub={res.extensiones.pendientes ? `${res.extensiones.pendientes} con cobro pendiente` : 'las noches de más de las reservas'} />
+                    <Cifra etiqueta="Ingresos con extensiones" valor={usd(res.ingresosTotalUsd)} sub="reservas (cobro original) + cobros de extensiones" />
+                  </div>
+                  <p className="ayuda">El promedio por extensión suma solo plata realmente cobrada (cobros vigentes de extensiones, cada uno con su día) y la divide por las extensiones que tienen esos cobros; una extensión con varios cobros cuenta una sola vez. No entran el pago original de la reserva, las extensiones a $0 ya cubiertas{res.extensiones.cubiertas > 0 ? ` (${res.extensiones.cubiertas} en este período)` : ''} ni la Factura aparte / Sin cobro.</p>
+                  {res.extensiones.facturaAparte.extensiones > 0 && (
+                    <p className="ayuda"><b>Factura aparte / Sin cobro:</b> {res.extensiones.facturaAparte.extensiones} {res.extensiones.facturaAparte.extensiones === 1 ? 'extensión' : 'extensiones'} ({res.extensiones.facturaAparte.noches} {res.extensiones.facturaAparte.noches === 1 ? 'noche' : 'noches'}) de obra social: no suman en ingresos ni en el promedio por extensión. Están en la Caja para conciliar.</p>
+                  )}
+                  {res.extensiones.sinCotizacion > 0 && cotizaciones && <p className="ayuda">{res.extensiones.sinCotizacion} cobro{res.extensiones.sinCotizacion === 1 ? '' : 's'} de extensión en pesos quedó sin convertir (no hay cotización de esa fecha).</p>}
+                </section>
+              )}
               <Tarjeta titulo="Ingresos" ayuda="Valor total de las habitaciones (lo cobrado en el hotel más las señas), en dólares, en cada tramo del período." tabla={tablaDe([unidad, 'Habitaciones', 'Ingresos'], res.serie.map((s) => [s.etiqueta, String(s.reservas), usd(s.ingresosUsd)]))}>
                 <Columnas nombre="Ingresos en dólares" datos={res.serie.map((s) => ({ texto: s.etiqueta, valor: Math.round(s.ingresosUsd) }))} formato={usd} />
               </Tarjeta>

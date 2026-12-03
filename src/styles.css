@@ -902,3 +902,151 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .mano-huesped>.btn.mini{margin-top:12px}
 .mano-cobro{margin-top:18px;padding-top:14px;border-top:1px solid var(--linea)}
 .mano-cobro h3{margin:0 0 4px;font:500 20px/1.2 var(--serif)}
+
+/* Salidas (quién se va y cuándo) y Extender estadía */
+.sal-card{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--linea);border-left:4px solid var(--verde);border-radius:14px;background:var(--superficie)}
+.sal-card.hoy{border-left-color:var(--terracota)}
+.sal-card.atrasada{border-left-color:#a23b25;background:#fff6f3}
+.sal-card.salio{border-left-color:var(--linea);background:var(--hueso)}
+.sal-datos{display:grid;gap:3px;flex:1;min-width:0}
+.sal-cuando{font-size:14px;font-weight:700}
+.sal-cuando.hoy{color:var(--terracota-texto)}
+.sal-cuando.atrasada{color:#a23b25}
+.sal-cuando.salio{color:var(--texto-suave)}
+.sal-ext-resumen{align-self:flex-start;padding:1px 10px;border-radius:999px;background:var(--mostaza-claro);border:1px solid var(--mostaza);color:var(--terracota-texto);font:700 13px/1.6 var(--sans)}
+.sal-ext{margin-top:2px;font-size:14px}
+.sal-ext summary{min-height:36px;display:flex;align-items:center;cursor:pointer;font-weight:700;color:var(--terracota-texto)}
+.sal-ext ul{display:grid;gap:8px;margin:4px 0 0;padding:0;list-style:none}
+.sal-ext li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding:8px 10px;border-radius:10px;background:var(--hueso);line-height:1.4}
+.sal-ext li.deshecha{opacity:.7;text-decoration:line-through}
+.sal-ext li.deshecha small{text-decoration:none}
+.sal-ext li small{display:block;color:var(--texto-suave)}
+.sal-ext li .btn.mini{margin:0}
+.sal-deshecha{font-weight:700;color:#a23b25}
+.sal-card .pp-acciones{min-width:128px}
+.sal-salieron>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;list-style:none}
+.sal-salieron>summary::-webkit-details-marker{display:none}
+.sal-salieron>summary::after{content:'▾';margin-left:8px;color:var(--texto-suave)}
+.sal-salieron[open]>summary::after{content:'▴'}
+.ext-reserva{margin:10px 0 0;font-size:15px;line-height:1.5}
+.ext-pasos{display:grid;grid-template-columns:56px 1fr 56px;gap:10px;align-items:center}
+.ext-pasos .btn{min-height:52px;font-size:26px;padding:0}
+.ext-pasos input{min-height:52px;text-align:center;font-size:22px;font-weight:700}
+.ext-resumen{margin:16px 0 0;padding:14px;border-radius:12px;background:var(--verde-claro)}
+.ext-resumen h3{margin:0 0 6px;font:500 20px/1.2 var(--serif)}
+.ext-resumen dl{display:grid;gap:6px;margin:0}
+.ext-resumen dl div{display:flex;justify-content:space-between;gap:12px;align-items:baseline;font-size:15px}
+.ext-resumen dt{color:var(--texto-suave)}
+.ext-resumen dd{margin:0;text-align:right}
+.ext-otro{margin:8px 0 0;font-size:14px;font-weight:700;color:var(--terracota-texto)}
+.ext-lejos{display:block;margin-top:8px;color:var(--texto-suave);font-size:13px}
+/* Con 6 pestañas (el dueño: Inicio, Reservas, Salidas, Huéspedes, Datos, Más) la letra baja un poco para que entren los nombres enteros en celulares chicos */
+.tabs-personal ul:has(li:nth-child(6)) a,.tabs-personal ul:has(li:nth-child(6)) button{padding-left:0;padding-right:0;font-size:11px;letter-spacing:-.01em}
+@media (min-width:420px){.tabs-personal ul:has(li:nth-child(6)) a,.tabs-personal ul:has(li:nth-child(6)) button{font-size:12px;letter-spacing:0}}
+
+/* REVISIÓN DE RESERVAS: cronología, historial único, cobros propios de cada extensión y caja con cobros de extensión */
+/* Chips de estado / registro (el estado de la reserva y el registro de huéspedes son cosas distintas) */
+.cro-chip{display:inline-block;padding:1px 10px;border-radius:999px;border:1px solid var(--linea);background:var(--hueso);font:700 12px/1.6 var(--sans);color:var(--texto-suave);white-space:nowrap}
+.cro-chip.estado-en_estadia{background:var(--verde-claro);border-color:var(--verde);color:var(--verde-oscuro)}
+.cro-chip.estado-pendiente,.cro-chip.estado-sin_ingresos{background:var(--mostaza-claro);border-color:var(--mostaza);color:var(--terracota-texto)}
+.cro-chip.estado-salio{background:var(--hueso);color:var(--texto-suave)}
+.cro-chip.estado-eliminada,.cro-chip.estado-cancelada{background:#fff6f3;border-color:#d9a699;color:#a23b25}
+.cro-chip.registro-abierto{background:var(--mostaza-claro);border-color:var(--mostaza);color:var(--terracota-texto)}
+.cro-chip.registro-cerrado,.cro-chip.registro-completo{background:var(--verde-claro);border-color:transparent;color:var(--verde-oscuro)}
+.cro-chip.ext,.cro-chip.mano{background:var(--mostaza-claro);border-color:var(--mostaza);color:var(--terracota-texto)}
+/* La cronología de una reserva */
+.cro-cab{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 6px;font-size:16px}
+.cro-plata{margin:0 0 6px}
+.cro-tit{margin:16px 0 6px;font:500 19px/1.2 var(--serif)}
+.cro-fechas{display:grid;gap:6px;margin:0;padding:0}
+.cro-fechas>div{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:2px 10px;padding:8px 10px;border-radius:10px;background:var(--hueso)}
+.cro-fechas dt{margin:0;font-size:12px}
+.cro-fechas dd{margin:0;font-size:14px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.cro-fechas dd small{display:block;font-weight:400;color:var(--texto-suave)}
+.cro-lista{display:grid;gap:0;margin:0;padding:0 0 0 14px;list-style:none;border-left:2px solid var(--linea)}
+.cro-ev{position:relative;display:grid;gap:1px;padding:8px 0 10px 14px}
+.cro-ev::before{content:"";position:absolute;left:-21px;top:12px;width:12px;height:12px;border-radius:50%;border:2px solid var(--verde);background:var(--superficie)}
+.cro-ev.tipo-extension::before,.cro-ev.tipo-cobro_extension::before{border-color:var(--terracota)}
+.cro-ev.tipo-cierre_admin::before{border-color:var(--texto-suave);background:var(--texto-suave)}
+.cro-ev.tipo-salida::before{background:var(--verde)}
+.cro-ev.tipo-eliminada::before,.cro-ev.tipo-cobro_anulado::before,.cro-ev.tipo-extension_deshecha::before,.cro-ev.tipo-huesped_quitado::before{border-color:#a23b25}
+.cro-cuando{font-size:13px;font-weight:700;color:var(--texto-suave)}
+.cro-etq{font:500 17px/1.25 var(--serif)}
+.cro-det{font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.cro-actor{font-size:13px;color:var(--texto-suave)}
+.cro-actor.sin{font-style:italic}
+/* Historial único (dueño): filtros por estado y por fecha */
+.historial-hub{display:grid;gap:8px}
+.hist-filtros{margin:0;padding:12px 14px;border:1px solid var(--linea);border-radius:14px;background:var(--superficie)}
+.hist-filtros legend{padding:0 6px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--texto-suave)}
+.hist-estados{display:flex;flex-wrap:wrap;gap:6px}
+.hist-estado{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--linea);border-radius:999px;background:var(--superficie);font:700 14px var(--sans);color:var(--texto-suave);cursor:pointer}
+.hist-estado input{width:18px;height:18px;margin:0;accent-color:var(--verde)}
+.hist-estado.on{border-color:var(--verde);background:var(--verde-claro);color:var(--verde-oscuro)}
+.hist-abierto{margin-top:8px;border-radius:12px;background:var(--mostaza-claro)}
+.hist-fechas{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hist-fechas .campo:first-child{grid-column:1/-1}
+.hist-lista{margin-top:4px}
+.hist-fila{align-items:stretch}
+.hist-fila.estado-eliminada,.hist-fila.estado-cancelada{border-left-color:var(--linea);background:var(--hueso)}
+.hist-fila.estado-en_estadia{border-left-color:var(--verde)}
+.hist-fila.estado-pendiente,.hist-fila.estado-sin_ingresos{border-left-color:var(--mostaza)}
+.hist-fila.estado-salio{border-left-color:var(--texto-suave)}
+.hist-abrir{display:grid;flex:1 1 auto;gap:3px;min-width:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.hist-abrir:focus-visible{outline:2px solid var(--verde);outline-offset:3px;border-radius:8px}
+.hist-chips{display:flex;flex-wrap:wrap;gap:4px 6px}
+.hist-fecha{font-size:13px}
+/* Reservas del hub: aviso de repetidas (solo informa a recepción) y tarjeta con salida atrasada */
+.hub-repetidas.info{cursor:default;border-left-color:var(--mostaza)}
+.pp-card.atrasada{border-left-color:#a23b25;background:#fff6f3}
+.pp-mas{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:4px}
+.sal-linea{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:14px}
+/* Salidas: cobro original aparte, extensiones con sus propios cobros */
+.sal-original b{color:var(--texto)}
+.sal-fuente{font-size:13px}
+.sal-aparte{padding:6px 10px;border-radius:10px;background:var(--mostaza-claro);font-size:13px;color:var(--terracota-texto)}
+.sal-solo-dueno{font-size:12px;line-height:1.3;color:var(--texto-suave);text-align:center}
+.sal-card.sin-fecha{border-left-color:var(--mostaza);background:var(--mostaza-claro)}
+.sal-estado-cobro.pendiente,.sal-estado-cobro.parcial{font-weight:700;color:var(--terracota-texto)}
+.sal-estado-cobro.cobrada,.sal-estado-cobro.cubierta{font-weight:700;color:var(--verde-oscuro)}
+.sal-ext .sal-cobros{flex-basis:100%;gap:4px;margin:2px 0 0 10px;padding-left:10px;border-left:2px solid var(--linea)}
+.sal-ext .sal-cobros>li{padding:6px 8px;background:var(--superficie)}
+.sal-ext .sal-ext-acciones{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+.sal-ext .sal-ext-acciones .btn.mini{min-height:40px}
+/* Extender: cómo se cobra (cobro ahora · pendiente · a $0 ya cubierta) */
+.ext-forma{display:grid;gap:6px;margin:12px 0 0;padding:0;border:0}
+.ext-forma legend{margin:0 0 4px;padding:0;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--texto-suave)}
+.ext-op{display:flex;align-items:flex-start;gap:10px;min-height:56px;padding:10px 12px;border:1px solid var(--linea);border-radius:12px;background:var(--superficie);cursor:pointer}
+.ext-op input{flex:none;width:20px;height:20px;margin:2px 0 0;accent-color:var(--verde)}
+.ext-op span{display:grid;gap:2px;font-size:15px;line-height:1.3}
+.ext-op small{font-size:13px;color:var(--texto-suave)}
+.ext-op.on{border-color:var(--verde);background:var(--verde-claro)}
+/* Caja y estadísticas: cobros de extensión, $0 ya cubiertas y factura aparte (a conciliar) */
+.caja-ext dt,.caja-ext dd{font-size:13px;font-weight:400;color:var(--texto-suave)}
+.caja-ext dd{font-weight:700}
+.caja-cobro-ext .caja-fila{border-left:4px solid var(--terracota);cursor:default}
+.caja-concilia{margin:12px 0}
+.caja-concilia ul{display:grid;gap:8px;margin:6px 0 0;padding:0;list-style:none;font-size:14px;line-height:1.4}
+.caja-concilia .caja-concilia-lista{gap:2px;margin-top:4px;padding-left:12px;color:var(--texto-suave);font-size:13px}
+.est-ext{margin:14px 0 0;padding:12px 14px;border:1px solid var(--linea);border-radius:16px;background:var(--superficie)}
+.est-ext h3{margin:0 0 8px;font:500 20px/1.2 var(--serif)}
+@media (max-width:420px){.hist-fechas{grid-template-columns:1fr}.cro-fechas>div{grid-template-columns:1fr}}
+/* Celulares: nada debe ensanchar la página (la columna de texto se puede achicar, los chips se parten y los botones envuelven el texto) */
+.pp-datos,.sal-datos{grid-template-columns:minmax(0,1fr)}
+.cro-chip{max-width:100%;padding-top:2px;padding-bottom:2px;white-space:normal;line-height:1.35;overflow-wrap:anywhere}
+.pp-acciones{flex:0 0 124px;min-width:0}
+.pp-acciones .btn.mini{padding:0 8px;white-space:normal;line-height:1.15;text-align:center}
+.hist-abrir{grid-template-columns:minmax(0,1fr)}
+.cro-ev,.cro-fechas>div{min-width:0}
+/* Acciones de cada reserva (Cronología · Repetir · Eliminar): una fila propia debajo de la tarjeta, no una columna más que le saca el lugar al texto */
+.pp-card{flex-wrap:wrap}
+.pp-card>.pp-mas{flex:1 1 100%;margin-top:2px;padding-top:8px;border-top:1px dashed var(--linea)}
+.pp-mas .btn.mini{flex:0 1 auto;width:auto;margin:0;min-height:40px;padding:0 14px;font-size:13px}
+.hist-fila{align-items:center}
+.hist-fila .pp-acciones{align-self:center;align-content:center}
+.caja-medios li>b{flex:none;white-space:nowrap}
+.caja-medios li>span{min-width:0}
+/* Historial: las acciones de cada reserva van siempre en una fila debajo, como en las demás pestañas */
+.hist-fila .hist-abrir{flex:1 1 100%}
+.hist-fila .pp-acciones{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px dashed var(--linea)}
+.hist-fila .pp-acciones .btn.mini{flex:0 1 auto;width:auto;min-height:40px;padding:0 14px;font-size:13px}

@@ -67,6 +67,9 @@ const permitidas = {
   recepcion_entrar: 'entra al panel',
   recepcion_estadia_cerrar: 'cierra una reserva con menos huéspedes (no borra nada; solo el dueño la reabre)',
   recepcion_estadia_editar: 'corrige una reserva (durante la ventana de edición; queda en el registro)',
+  recepcion_cronologia: 'lee la cronología de una reserva que ve (sin lo que es del dueño: eliminaciones y restauraciones)',
+  recepcion_estadia_extender: 'extiende una estadía: suma noches; la plata va como cobros propios de la extensión, sin tocar el pago original (queda en el registro; deshacerla es SOLO del dueño)',
+  recepcion_extension_cobrar: 'registra un cobro de una extensión, solo «ahora» (anularlo es SOLO del dueño; queda en el registro)',
   recepcion_estado: 'lee lo que ve recepción',
   recepcion_foto_permiso: 'pide permiso para subir una foto',
   recepcion_fotos: 've y agrega fotos del documento (no las quita)',
@@ -75,7 +78,9 @@ const permitidas = {
   recepcion_reserva_abrir: 'le vuelve a dar código a una reserva abierta',
   recepcion_reserva_anular: 'SOLO el dueño: elimina (anula) una reserva',
   recepcion_reserva_cerrar: 'apaga o extiende el código que se ve',
-  recepcion_reserva_nueva: 'crea una reserva rápida'
+  recepcion_reserva_nueva: 'crea una reserva rápida',
+  recepcion_salida_marcar: 'tilda (o destilda) que los huéspedes ya salieron (no borra nada; queda en el registro)',
+  recepcion_salidas: 'lee las salidas de los días permitidos'
 };
 const nuevas = deRecepcion.filter((x) => !(x in permitidas));
 const faltan = Object.keys(permitidas).filter((x) => !deRecepcion.includes(x));

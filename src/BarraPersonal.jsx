@@ -7,18 +7,19 @@ import { perfilGuardado, refrescarSesion } from './sesion.js';
 
 // Lo que ve el personal en todas sus pantallas, como una app: una barra de arriba con el nombre de la pantalla y de quién entró, y
 // las pestañas de abajo para cambiar de sección (la última, «Más», abre el resto: editar la guía, la guía del huésped y salir).
-// Cada uno ve solo lo suyo: recepción tiene Reservas (crear, dar código, lo que falta llegar y lo ya llegado) y Huéspedes; el dueño, además, Inicio y Datos (estadísticas). Son 5 como máximo (como en
-// cualquier app del celular); el resto (Equipo, Ajustes, editar la guía) está en «Más».
+// Cada uno ve solo lo suyo: recepción tiene Reservas (crear, dar código, lo que falta llegar y lo ya llegado), Salidas (quién se va y cuándo; extender estadías) y Huéspedes; el dueño, además,
+// Inicio y Datos (estadísticas). Con «Más» son hasta 6 pestañas; el resto (Equipo, Ajustes, editar la guía) está en «Más».
 const TABS = {
   inicio: { texto: 'Inicio', href: '#/admin', icono: 'casa' },
   huespedes: { texto: 'Huéspedes', href: '#/admin/huespedes', icono: 'personas' },
   reservas: { texto: 'Reservas', href: '#/recepcion', icono: 'calendario' },
+  salidas: { texto: 'Salidas', href: '#/recepcion/salidas', icono: 'valija' },
   huespedesRec: { texto: 'Huéspedes', href: '#/recepcion/huespedes', icono: 'personas' },
   estadisticas: { texto: 'Datos', href: '#/admin/estadisticas', icono: 'grafico' }
 };
 const tabsPara = (rol, dueno) => (rol === 'recepcion'
-  ? ['reservas', 'huespedesRec']
-  : ['inicio', 'reservas', 'huespedes', 'estadisticas']);
+  ? ['reservas', 'salidas', 'huespedesRec']
+  : ['inicio', 'reservas', 'salidas', 'huespedes', 'estadisticas']);
 const ROL = { admin: 'dueño', recepcion: 'recepción' };
 
 //   titulo: nombre de la pantalla · actual: qué pestaña es (inicio, reservas, huespedes, estadisticas, huespedesRec; otra cosa, como equipo o ajustes = «Más»)
