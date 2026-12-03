@@ -47,11 +47,11 @@ export async function sembrarRevision({ back, llamar, dueno, AR }) {
   const s4 = await estadia('Viejo Sin Dato', AR(-30), 2, 80000);
   await back.sql(`update private.estadias set noches = null where id = $1`, [s4.id]);
   const s5 = await estadia('Viejo Con Salida', AR(-3), 2, 90000);
-  await back.sql(`update private.estadias set noches = null, salida_conocida = $2 where id = $1`, [s5.id, AR(2)]);
+  await back.sql(`update private.estadias set noches = null, salida_conocida = $2 where id = $1`, [s5.id, AR(-1)]);
   // S6: falta cerrar el registro (se esperaban 3, entró 1) · S7: registro cerrado administrativamente pero siguen en la habitación
   const s6 = await estadia('Los Faltan', AR(-1), 3, 150000);
   await back.sql(`update private.estadias set huespedes_esperados = 3 where id = $1`, [s6.id]);
-  const s7 = await estadia('Los Cerrados', AR(-1), 4, 200000);
+  const s7 = await estadia('Los Cerrados', AR(-1), 1, 200000);
   await back.sql(`update private.estadias set huespedes_esperados = 3 where id = $1`, [s7.id]);
   const cerr = await llamar('recepcion_estadia_cerrar', { p_clave: dueno, p_id: s7.id });
   // S8: ya salió (salida efectiva marcada) y cierre administrativo posterior es otra cosa

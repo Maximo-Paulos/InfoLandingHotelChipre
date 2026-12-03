@@ -14,8 +14,8 @@ const personas = (n) => `${n} ${n === 1 ? 'huésped' : 'huéspedes'}`;
 const reservas = (n) => `${n} ${n === 1 ? 'reserva' : 'reservas'}`;
 
 // La pantalla «Salidas»: quién se va y cuándo (llegada + noches), para que recepción tenga el orden del día.
-//   · Arriba, un cartel: cuántas reservas salen hoy (y de qué habitaciones) o si hay atrasadas (tenían que salir y nadie marcó que salieron).
-//   · Un buscador y las salidas por día: Atrasadas · Hoy · Mañana · Pasado mañana · Más adelante · Ya salieron.
+//   · Arriba, un cartel: cuántas reservas salen hoy y de qué habitaciones.
+//   · Un buscador y las salidas por día: Hoy · Mañana · Pasado mañana · Más adelante · Salida no registrada · Ya salieron.
 //   · Cada reserva: «Extender estadía» (se quedan más noches, con el precio por noche que sea) y «Ya salió». El cobro ORIGINAL se muestra aparte; cada extensión tiene sus noches, su cobertura
 //     (cobro · a $0 ya cubierta · factura aparte) y sus propios cobros (monto, medio, fecha/hora real, quién). Registrar un cobro lo puede hacer recepción («ahora») o el dueño; anular, deshacer
 //     una extensión y completar una salida desconocida son solo del dueño.
@@ -85,7 +85,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           <span className={`sal-cuando ${clase}`}>
             {salio ? `Salió${s.salio_por ? ` · lo marcó ${s.salio_por}` : ''}`
               : sinFecha ? 'No se sabe cuándo sale (reserva vieja sin noches)'
-              : s.dias_para < 0 ? `Tenía que salir ${cuando(s.dias_para).toLowerCase()} (${fechaCorta(s.salida)})`
+              : s.dias_para < 0 ? `Salida no registrada · prevista ${fechaCorta(s.salida)}`
               : `Sale ${cuando(s.dias_para).toLowerCase()} · ${fechaCorta(s.salida)}`}
           </span>
           <span className="pp-det">{[s.llegada ? `Llegada ${fechaCorta(s.llegada)}${s.llegada_fuente === 'alta' ? ' (según el alta)' : ' (anotada)'}` : null, s.noches_total != null ? `${nochesTexto(s.noches_total)}${Number(s.noches_extra) > 0 ? ` (${s.noches} + ${s.noches_extra} de extensión)` : ''}` : 'noches sin cargar', personas(s.con_checkin), s.categoria].filter(Boolean).join(' · ')}</span>
@@ -146,7 +146,8 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
   const seccion = (x, siempre = false) => {
     const lista = c[x.id];
     if (!lista.length && !siempre) return null;
-    const detalle = x.id === 'salieron';
+    const pendiente = x.id === 'atrasadas';
+    const detalle = pendiente || x.id === 'salieron';
     const cuerpo = (
       <>
         {x.id !== 'hoy' || lista.length ? <p className="sec-ayuda">{x.ayuda}</p> : null}
@@ -154,7 +155,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
       </>
     );
     return detalle ? (
-      <details key={x.id} className="pp-dia sal-salieron">
+      <details key={x.id} className={`pp-dia sal-salieron${pendiente ? ' sal-pendientes' : ''}`} open={pendiente && buscando ? true : undefined}>
         <summary className="pp-dia-tit"><b>{x.texto}</b> ({lista.length})</summary>
         {cuerpo}
       </details>
@@ -170,14 +171,6 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
     <div className="reservas-hub salidas">
       {datos && (
         <section className={`hub-resumen ${k.estado === 'tranquilo' ? '' : 'esperando'}`} aria-label="Salidas de hoy">
-          {k.estado === 'atrasadas' && (
-            <>
-              <b>{reservas(k.atrasadas)} {k.atrasadas === 1 ? 'tenía' : 'tenían'} que salir y no se marcó</b>
-              <span>Revisá si ya se fueron («Ya salió») o si se quedan más noches («Extender estadía»).</span>
-              <span className="hub-quienes">{k.quienes.slice(0, 8).join(' · ')}{k.quienes.length > 8 ? ' y más' : ''}</span>
-              {k.hoy > 0 && <span className="hub-aparte">Además hoy salen {reservas(k.hoy)} ({personas(k.huespedesHoy)}).</span>}
-            </>
-          )}
           {k.estado === 'hoy' && (
             <>
               <b>Hoy salen {reservas(k.hoy)} ({personas(k.huespedesHoy)})</b>
@@ -187,8 +180,8 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           )}
           {k.estado === 'tranquilo' && (
             <>
-              <b>{k.salieronHoy > 0 ? 'Ya salieron todos los de hoy' : 'Hoy no sale nadie'}</b>
-              <span>Podés quedarte tranquilo.{k.manana > 0 ? ` Mañana salen ${reservas(k.manana)} (${personas(k.huespedesManana)}).` : ''}</span>
+              <b>No quedan salidas previstas para hoy</b>
+              {k.manana > 0 && <span>Mañana salen {reservas(k.manana)} ({personas(k.huespedesManana)}).</span>}
             </>
           )}
         </section>
@@ -204,13 +197,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
       {buscando && datos && <p className="pp-cuenta" role="status">{total} {total === 1 ? 'reserva encontrada' : 'reservas encontradas'} en total</p>}
 
       {datos && !hayAlgo && <p className="ab-vacio" role="status">Todavía no hay reservas con huéspedes que salgan en estos días. Cuando haya un check-in con las noches cargadas, aparece acá cuándo se va.</p>}
-      {datos && hayAlgo && (
-        <>
-          {seccion(SECCIONES[0])}
-          {seccion(SECCIONES[1], true)}
-          {SECCIONES.slice(2).map((x) => seccion(x))}
-        </>
-      )}
+      {datos && hayAlgo && SECCIONES.map((x) => seccion(x, x.id === 'hoy'))}
     </div>
   );
 }

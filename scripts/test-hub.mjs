@@ -27,8 +27,8 @@ const datos = {
 };
 
 console.log('\n== 1. Las pestañas');
-ok(PESTANAS.map((p) => p.texto).join() === 'Próximas,Falta llegar,En estadía,Historial,Repetidas,Eliminadas', 'el dueño tiene seis, en este orden: Próximas, Falta llegar, En estadía, Historial único, Repetidas y Eliminadas (ya no hay «Falta cerrar», «Cerradas» ni historial por día)');
-ok(pestanasPara(true).map((p) => p.id).join() === 'proximas,faltan,estadia,historial,repetidas,eliminadas' && pestanasPara(false).map((p) => p.id).join() === 'faltan,estadia,proximas', 'recepción tiene solo lo operativo: Falta llegar, En estadía y Próximas (sin historial, duplicados ni eliminadas)');
+ok(PESTANAS.map((p) => p.texto).join() === 'Falta llegar,En estadía,Próximas,Historial', 'las cuatro pestañas del dueño empiezan por lo operativo');
+ok(pestanasPara(true).map((p) => p.id).join() === 'faltan,estadia,proximas,historial' && pestanasPara(false).map((p) => p.id).join() === 'faltan,estadia,proximas', 'recepción tiene solo lo operativo: Falta llegar, En estadía y Próximas (sin historial, duplicados ni eliminadas)');
 ok(PESTANAS_RECEPCION.every((p) => PESTANAS.some((q) => q.id === p.id)), 'y todo lo de recepción existe también para el dueño');
 
 console.log('\n== 2. Qué va en cada una');
@@ -40,6 +40,8 @@ ok(JSON.stringify(ids(c.enEstadia)) === '[16,13,15,12,14]', 'En estadía: todas 
 ok(JSON.stringify(ids(c.proximas)) === '[4,5]', 'Próximas: las anotadas de mañana en adelante, en orden de fecha');
 ok(c.conteo.faltan === 5 && c.conteo.estadia === 5 && c.conteo.proximas === 2, `las cantidades de cada pestaña: ${JSON.stringify(c.conteo)}`);
 ok(!('cerrar' in c) && !('cerradas' in c) && !('historial' in c), 'y ya no hay «Falta cerrar», «Cerradas» ni historial por día: se superponían');
+const pendientes = clasificarHub({ ...datos, estadias: datos.estadias.map((e) => e.id === 12 ? { ...e, salida: '2026-11-18' } : e) });
+ok(pendientes.enEstadia[0].id === 16 && pendientes.enEstadia.at(-1).id === 12, 'en estadía: la salida de hoy va antes que una salida previa sin confirmar');
 const salio = { ...datos, estadias: datos.estadias.map((e) => (e.id === 14 ? { ...e, salio_en: '2026-11-20T10:00:00Z', salio_por: 'Recepción' } : e)) };
 ok(!ids(clasificarHub(salio).enEstadia).includes(14) && ids(clasificarHub(datos).enEstadia).includes(14), 'cuando se marca la salida efectiva, la reserva deja de estar «en estadía» (pasa al historial)');
 const cierre = clasificarHub({ ...datos, estadias: datos.estadias.map((e) => (e.id === 12 ? { ...e, estado: 'cerrada', registro: 'cerrado', cerrada_por: 'Recepción' } : e)) });
@@ -153,7 +155,8 @@ ok(JSON.stringify(candidatasDe(dd.reservas[0], hub.repetidas).map((e) => e.id)) 
 ok(dudaTexto([{ con_checkin: 2, numero: 55 }], '202') === 'Puede que ya haya llegado: en la Hab. 202 hay una reserva (N.º 55) con 2 huéspedes ingresados.', 'el aviso de la anotada nombra a la otra por su número y dice cuántos ingresaron');
 ok(dudaTexto([{ con_checkin: 1 }], '7') === 'Puede que ya haya llegado: en la Hab. 7 hay una reserva con 1 huésped ingresado.' && dudaTexto([{ con_checkin: 0 }], '7').includes('con el código dado'), 'con uno, sin número, o sin huéspedes todavía');
 const tx = parecidaTexto([{ numero: 55, titular: 'Maldonado' }]);
-ok(tx.includes('la N.º 55 (Maldonado)') && tx.includes('Mirala en «Repetidas»'), 'el aviso de la fila nombra a la otra por su número y manda a «Repetidas»');
+ok(tx.includes('la N.º 55 (Maldonado)') && tx.includes('Mirala en «Historial → Repetidas»'), 'el aviso de la fila nombra a la otra por su número y manda a «Repetidas»');
+ok(parecidaTexto([{ numero: 55 }], false).includes('Avisale al dueño') && !parecidaTexto([{ numero: 55 }], false).includes('Historial'), 'recepción recibe una instrucción que puede cumplir y no un menú de dueño');
 ok(motivosTexto({ motivos: { dia: 'mismo', nombre: 'sin' } })[2].texto === 'Sin nombre para comparar' && motivosTexto({ motivos: { dia: 'mismo', nombre: 'distinto' } })[2].bien === false, 'las etiquetas dicen cuándo el nombre no coincide o no se puede comparar');
 
 console.log('\n== 10. Número de reserva y eliminadas');

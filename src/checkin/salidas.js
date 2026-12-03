@@ -8,13 +8,13 @@ import { normalizar } from './proximas.js';
 
 export const redondear = (n) => Math.round(n * 100) / 100;
 
-// Las pestañas/secciones, en el orden en que se ven. «Atrasadas»: tenían que salir antes de hoy y nadie tildó que salieron.
+// Hoy y las próximas primero. Una salida prevista anterior no registrada no confirma que la habitación siga ocupada.
 export const SECCIONES = [
-  { id: 'atrasadas', texto: 'Atrasadas', ayuda: 'Tenían que salir antes de hoy y nadie marcó que salieron. Si se quedan más noches, extendé la estadía; si ya se fueron, marcá «Ya salió».' },
   { id: 'hoy', texto: 'Hoy', ayuda: 'Salen hoy. Cuando dejen la habitación, tocá «Ya salió». Si se quedan, tocá «Extender».' },
   { id: 'manana', texto: 'Mañana', ayuda: 'Salen mañana.' },
   { id: 'pasado', texto: 'Pasado mañana', ayuda: 'Salen pasado mañana.' },
   { id: 'proximas', texto: 'Más adelante', ayuda: 'Salen dentro de 3 días o más.' },
+  { id: 'atrasadas', texto: 'Salida no registrada', ayuda: 'La fecha prevista ya pasó y no hay salida confirmada. Eso no significa que sigan alojados. No marques una salida si no la podés verificar.' },
   { id: 'sinfecha', texto: 'Sin fecha de salida', ayuda: 'Reservas viejas sin las noches cargadas: no se puede calcular cuándo salen (no se inventa). El dueño puede completar el dato que conozca.' },
   { id: 'salieron', texto: 'Ya salieron', ayuda: 'Las que ya se tildaron como salidas.' }
 ];
@@ -43,16 +43,16 @@ export function clasificarSalidas(datos, buscar = '') {
   return { ...c, conteo };
 }
 
-// El cartel de arriba: qué falta salir hoy y si hay atrasadas. estado: 'atrasadas' | 'hoy' | 'tranquilo'
+// El cartel de arriba: salidas pendientes de hoy. Los casos previos no cambian la prioridad.
 export function resumenSalidas(datos) {
   const c = clasificarSalidas(datos);
   const hoy = c.hoy.length;
   const atr = c.atrasadas.length;
   const hechasHoy = c.salieron.filter((s) => s.dias_para <= 0).length;
   return {
-    estado: atr ? 'atrasadas' : hoy ? 'hoy' : 'tranquilo',
+    estado: hoy ? 'hoy' : 'tranquilo',
     hoy, huespedesHoy: personas(c.hoy), atrasadas: atr, manana: c.manana.length, huespedesManana: personas(c.manana), salieronHoy: hechasHoy, sinFecha: c.sinfecha.length,
-    quienes: [...c.atrasadas, ...c.hoy].map((s) => `Hab. ${s.habitacion}`)
+    quienes: c.hoy.map((s) => `Hab. ${s.habitacion}`)
   };
 }
 
