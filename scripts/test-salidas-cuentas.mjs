@@ -16,7 +16,7 @@ const datos = { hoy: '2026-12-03', salidas: [S(1, -3), S(2, -1), S(3, 0), S(4, 0
   sin_fecha: [S(20, null, { noches: null, noches_total: null, salida: null, salida_fuente: null, titular: 'Vieja' })] };
 
 console.log('\n== 1. Qué va en cada sección');
-ok(SECCIONES.map((x) => x.id).join() === 'atrasadas,hoy,manana,pasado,proximas,sinfecha,salieron', 'las secciones, en orden: atrasadas, hoy, mañana, pasado, más adelante, sin fecha de salida y ya salieron');
+ok(SECCIONES.map((x) => x.id).join() === 'hoy,manana,pasado,proximas,atrasadas,sinfecha,salieron', 'hoy es la primera sección; las salidas previas sin registrar quedan después de las próximas');
 const c = clasificarSalidas(datos);
 ok(JSON.stringify(ids(c.atrasadas)) === '[1,2]', 'atrasadas: las que tenían que salir antes de hoy, la más atrasada primero');
 ok(JSON.stringify(ids(c.hoy)) === '[3,4]' && JSON.stringify(ids(c.manana)) === '[5]' && JSON.stringify(ids(c.pasado)) === '[6]' && JSON.stringify(ids(c.proximas)) === '[7,8]', 'hoy, mañana, pasado mañana y más adelante (3 días o más)');
@@ -33,12 +33,13 @@ ok(clasificarSalidas(datos, 'zzz').conteo.hoy === 0, 'lo que no coincide no apar
 
 console.log('\n== 3. El cartel de arriba');
 let r = resumenSalidas(datos);
-ok(r.estado === 'atrasadas' && r.atrasadas === 2 && r.hoy === 2 && r.huespedesHoy === 4 && r.manana === 1 && r.salieronHoy >= 1, 'con atrasadas manda el aviso de atrasadas; hoy salen 2 reservas (4 huéspedes), mañana 1');
-ok(JSON.stringify(r.quienes) === '["Hab. 201","Hab. 202","Hab. 203","Hab. 204"]', 'dice de qué habitaciones: primero las atrasadas, después las de hoy');
+ok(r.estado === 'hoy' && r.atrasadas === 2 && r.hoy === 2 && r.huespedesHoy === 4 && r.manana === 1 && r.salieronHoy >= 1, 'el aviso principal es de hoy aunque existan salidas previas sin registrar');
+ok(JSON.stringify(r.quienes) === '["Hab. 203","Hab. 204"]', 'el aviso de hoy enumera solo las habitaciones que salen hoy');
 r = resumenSalidas({ salidas: [S(3, 0), S(5, 1)] });
 ok(r.estado === 'hoy' && r.hoy === 1 && r.atrasadas === 0, 'sin atrasadas, con salidas hoy: «hoy»');
 r = resumenSalidas({ salidas: [S(5, 1), S(9, 0, { salio_en: 'x' })] });
 ok(r.estado === 'tranquilo' && r.hoy === 0 && r.salieronHoy === 1, 'si ya salieron todos los de hoy: tranquilo');
+ok(resumenSalidas({ salidas: [S(2, -1)] }).estado === 'tranquilo', 'si solo hay salidas previas sin registrar no se muestra una salida pendiente de hoy');
 ok(resumenSalidas(null).estado === 'tranquilo', 'sin datos, tranquilo');
 
 console.log('\n== 4. El precio por noche de arranque');

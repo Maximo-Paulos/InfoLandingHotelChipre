@@ -827,6 +827,10 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .hub-acciones{margin:14px 0 0}
 .hub-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 12px}
 .hub-tabs button{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 12px;border:1px solid var(--linea);border-radius:999px;background:var(--superficie);color:var(--texto-suave);font:700 14px var(--sans);white-space:nowrap;cursor:pointer}
+.hub-vistas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.hub-vistas .btn{flex:1 1 auto;min-height:44px;margin:0}
+.hub-vistas .btn[aria-pressed=true]{border-color:var(--verde);background:var(--verde-claro);color:var(--verde-oscuro)}
+@media(max-width:520px){.hub-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:10px 0 10px}.hub-tabs button{min-width:0;gap:5px;padding:0 6px;white-space:normal}}
 .hub-tabs button.activa{border-color:var(--verde);background:var(--verde);color:#fff}
 .hub-n{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:rgba(34,51,42,.1);font:800 12px/1 var(--sans)}
 .hub-tabs .activa .hub-n{background:rgba(255,255,255,.25)}
@@ -906,12 +910,12 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 /* Salidas (quién se va y cuándo) y Extender estadía */
 .sal-card{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--linea);border-left:4px solid var(--verde);border-radius:14px;background:var(--superficie)}
 .sal-card.hoy{border-left-color:var(--terracota)}
-.sal-card.atrasada{border-left-color:#a23b25;background:#fff6f3}
+.sal-card.atrasada{border-left-color:var(--linea);background:var(--hueso)}
 .sal-card.salio{border-left-color:var(--linea);background:var(--hueso)}
 .sal-datos{display:grid;gap:3px;flex:1;min-width:0}
 .sal-cuando{font-size:14px;font-weight:700}
 .sal-cuando.hoy{color:var(--terracota-texto)}
-.sal-cuando.atrasada{color:#a23b25}
+.sal-cuando.atrasada{color:var(--texto-suave)}
 .sal-cuando.salio{color:var(--texto-suave)}
 .sal-ext-resumen{align-self:flex-start;padding:1px 10px;border-radius:999px;background:var(--mostaza-claro);border:1px solid var(--mostaza);color:var(--terracota-texto);font:700 13px/1.6 var(--sans)}
 .sal-ext{margin-top:2px;font-size:14px}

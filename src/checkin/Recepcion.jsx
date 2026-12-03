@@ -263,7 +263,7 @@ function Panel({ clave, rol, vista, salir }) {
     setUnificando(null);
     setHaciendoCheckin(null);
     setError('');
-    setAviso(`Listo: las dos reservas quedaron unificadas en la ${res.numero != null ? `N.º ${res.numero}` : 'reserva elegida'}. La otra está en «Eliminadas», por si hay que restaurarla.`);
+    setAviso(`Listo: las dos reservas quedaron unificadas en la ${res.numero != null ? `N.º ${res.numero}` : 'reserva elegida'}. La otra está en «Historial → Eliminadas», por si hay que restaurarla.`);
     setVersion((v) => v + 1);
     await refrescar();
     return { ok: true };

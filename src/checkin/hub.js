@@ -6,26 +6,20 @@
 //     Cerrar el registro NO es la salida: la reserva sigue en estadía hasta que se marque «Ya salió».
 import { filtrarProximas, normalizar, numeroTexto } from './proximas.js';
 
-// Las pestañas. El dueño: lo que viene, lo que falta llegar, lo que está alojado y el historial único, más duplicados y eliminadas. Recepción: lo operativo (falta llegar, en estadía y próximas).
-export const PESTANAS_DUENO = [
-  { id: 'proximas', texto: 'Próximas' },
-  { id: 'faltan', texto: 'Falta llegar' },
-  { id: 'estadia', texto: 'En estadía' },
-  { id: 'historial', texto: 'Historial' },
-  { id: 'repetidas', texto: 'Repetidas' }, // las que parecen la misma reserva cargada dos veces; el dueño las unifica
-  { id: 'eliminadas', texto: 'Eliminadas' } // lo que se eliminó, para restaurarlo
-];
+// Las pestañas. El dueño: lo que viene, lo que falta llegar, lo que está alojado y el historial único, duplicados y eliminadas se gestionan dentro del historial. Recepción: lo operativo (falta llegar, en estadía y próximas).
 export const PESTANAS_RECEPCION = [
   { id: 'faltan', texto: 'Falta llegar' },
   { id: 'estadia', texto: 'En estadía' },
   { id: 'proximas', texto: 'Próximas' }
 ];
+export const PESTANAS_DUENO = [...PESTANAS_RECEPCION, { id: 'historial', texto: 'Historial' }];
 export const PESTANAS = PESTANAS_DUENO;
 export const pestanasPara = (dueno) => (dueno ? PESTANAS_DUENO : PESTANAS_RECEPCION);
 
 const masReciente = (x, y) => String(y.ultima ?? '').localeCompare(String(x.ultima ?? ''));
-// En estadía: primero las que salen antes (la salida desconocida va al final, la más reciente primero).
-const porSalida = (x, y) => (x.salida && y.salida ? String(x.salida).localeCompare(String(y.salida)) || masReciente(x, y) : x.salida ? -1 : y.salida ? 1 : masReciente(x, y));
+// Hoy y las próximas fechas primero; luego las salidas previas sin confirmar y finalmente las desconocidas.
+const prioridadSalida = (e) => !e.salida ? 2 : e.dias_salida < 0 ? 1 : 0;
+const porSalida = (x, y) => (prioridadSalida(x) - prioridadSalida(y)) || (x.salida && y.salida ? String(x.salida).localeCompare(String(y.salida)) || masReciente(x, y) : x.salida ? -1 : y.salida ? 1 : masReciente(x, y));
 
 // Qué se le avisa a recepción de una reserva en estadía (todo por separado):
 //   faltaCerrar: el registro de huéspedes está abierto (faltan huéspedes y nadie lo cerró) · registroCerrado: cierre administrativo · salidaAtrasada: la salida calculada ya pasó y nadie marcó que salieron
@@ -202,9 +196,9 @@ export const dudaTexto = (candidatas, habitacion) => {
 };
 
 // «Parece repetida: la N.º 55 (Maldonado) es de la misma habitación y de los mismos días.»
-export const parecidaTexto = (otras) => {
+export const parecidaTexto = (otras, dueno = true) => {
   const nombres = otras.slice(0, 2).map((o) => `${o.numero != null ? `la ${numeroTexto(o)}` : 'otra'}${o.titular ? ` (${o.titular})` : ''}`).join(' y ');
-  return `Parece repetida: ${nombres}${otras.length > 2 ? ' y más' : ''} es de la misma habitación y de días parecidos. Mirala en «Repetidas».`;
+  return `Parece repetida: ${nombres}${otras.length > 2 ? ' y más' : ''} es de la misma habitación y de días parecidos. ${dueno ? 'Mirala en «Historial → Repetidas».' : 'Avisale al dueño.'}`;
 };
 
 // Los tres motivos de una pareja, como etiquetas para mostrar: [{ texto, bien }]

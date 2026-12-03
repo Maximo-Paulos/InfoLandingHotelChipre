@@ -14,11 +14,11 @@ const personas = (n) => `${n} ${n === 1 ? 'huésped' : 'huéspedes'}`;
 // La pantalla «Reservas»: todo lo de las reservas en un solo lugar.
 //   · Arriba, un cartel que dice si todavía falta llegar alguien («estar atento») o si ya llegaron todas las de hoy («quedarse tranquilo»).
 //   · Para crear: anotar una reserva a nombre de alguien o abrir una reserva rápida (sin nombre); al crearla se da el código para el huésped.
-//   · DUEÑO: Próximas · Falta llegar · En estadía (con el indicador «falta cerrar» cuando el registro de huéspedes está abierto) · Historial único con filtros de estado y de fecha · Repetidas · Eliminadas.
+//   · DUEÑO: Próximas · Falta llegar · En estadía (con el indicador «falta cerrar» cuando el registro de huéspedes está abierto) · Historial único con filtros y vistas de Repetidas y Eliminadas.
 //   · RECEPCIÓN (vista mínima, operativa): Falta llegar · En estadía · Próximas. Sin historial, sin duplicados ni eliminadas (y la base tampoco se los da).
 //   Cerrar el registro de huéspedes (cierre administrativo: «ya no vienen los que faltan») NO es la salida física: la reserva sigue «en estadía» hasta que se marca «Ya salió» en Salidas.
 //   Cada reserva muestra su NÚMERO («N.º 41»). Acciones contextuales de cada reserva: «Cronología» (todos), y solo el dueño: «Repetir» (arma una reserva nueva parecida) y «Eliminar» (recuperable: va a
-//   «Eliminadas» y se restaura). Resolver duplicados es otra cosa: está en la pestaña «Repetidas» (Unificar / No son la misma).
+//   «Eliminadas» y se restaura). Resolver duplicados es otra cosa: está en «Historial → Repetidas» (Unificar / No son la misma).
 //   clave · version (sube cuando algo cambió y la lista se vuelve a pedir) · salir() · dueno · apagado · trabajando (id de la reserva a la que se le está haciendo algo)
 //   onAbrir(anotada) · onAnotar() · onRapida() · onDarCodigo(estadiaId) · onCerrar(estadia) · onReabrir(estadia) · onCronologia({ tipo, id }) · onCheckinMano({ tipo, …reserva })
 //   solo el dueño: onEliminar({ tipo, …reserva }) · onRestaurar({ tipo, …lo eliminado }) · onRepetir(reserva) · onUnificar(pareja) · onDescartar(pareja)
@@ -27,6 +27,9 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
   const [pestana, setPestana] = useState('faltan');
+  const [vistaHistorial, setVistaHistorial] = useState('todas');
+  const elegirPestana = (id) => { setPestana(id); setVistaHistorial('todas'); };
+  const elegirVistaHistorial = (id) => { setVistaHistorial(id); setBuscar(''); };
   const reloj = useRef(null);
   const botones = useRef({});
 
@@ -64,6 +67,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
   const par = useMemo(() => parecidas(datos), [datos]); // para cada reserva, con cuáles se parece
   const pestanas = pestanasPara(dueno);
   const enHistorial = pestana === 'historial' && dueno;
+  const historialCompleto = enHistorial && vistaHistorial === 'todas';
   const buscando = buscar.trim() !== '';
   const hayAlgo = (datos?.reservas?.length ?? 0) + (datos?.estadias?.length ?? 0) > 0;
   const total = Object.entries(c.conteo).filter(([id]) => id !== 'eliminadas' && id !== 'repetidas').reduce((s, [, x]) => s + x, 0);
@@ -75,7 +79,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
     if (ir == null) return;
     e.preventDefault();
     const sig = pestanas[(ir + pestanas.length) % pestanas.length].id;
-    setPestana(sig);
+    elegirPestana(sig);
     botones.current[sig]?.focus();
   };
 
@@ -102,7 +106,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
             <span className="pp-det">Llegada prevista {fechaCorta(a.fecha_ingreso)}</span>
             {a.dias_para < 0 && <span className="pp-estado">Todavía no llegó</span>}
             {candidatas.length > 0 && <span className="pp-duda">{dudaTexto(candidatas, a.habitacion)} Tocá para verla.</span>}
-            {candidatas.length === 0 && otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras)}</span>}
+            {candidatas.length === 0 && otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras, dueno)}</span>}
           </span>
           <Icon name="adelante" size={22} sw={2} />
         </button>
@@ -124,7 +128,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
           <span className="pp-cab"><b className="pp-hab">Hab. {e.habitacion}</b><span className="pp-titular">{e.titular || 'Reserva rápida'}</span>{e.numero != null && <span className="pp-num">{numeroTexto(e)}</span>}</span>
           <span className="pp-det">{[nochesTexto(e.noches), personas(e.esperados), e.categoria].filter(Boolean).join(' · ')}</span>
           <span className="pp-ingreso nadie">Todavía no entró nadie</span>
-          {otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras)}</span>}
+          {otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras, dueno)}</span>}
           {!dueno && <span className="pp-det">Si se cargó por error, avisale al dueño: solo él elimina reservas.</span>}
         </div>
         <div className="pp-acciones">
@@ -157,9 +161,9 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
           <span className={`pp-ingreso ${ind.faltaCerrar ? 'faltan' : 'completa'}`}>{ind.faltaCerrar ? ingresoTexto(e) : cierreTexto(e)}</span>
           {e.ingresaron?.length > 0 && <span className="pp-nombres">{e.ingresaron.join(', ')}</span>}
           <span className={`pp-det sal-linea${atrasada ? ' atrasada' : ''}`}>
-            {ind.salidaDesconocida ? 'Salida desconocida (reserva vieja sin noches)' : `Sale ${diaTexto(e.salida)} (${ind.salidaFuente === 'conocida' ? 'dato completado por el dueño' : 'calculada: llegada + noches'})${atrasada ? ` · tenía que salir ${cuando(ind.diasParaSalida).toLowerCase()}` : ''}`}
+            {ind.salidaDesconocida ? 'Salida desconocida (reserva vieja sin noches)' : `${atrasada ? 'Salida no registrada · prevista' : 'Sale'} ${diaTexto(e.salida)} (${ind.salidaFuente === 'conocida' ? 'dato completado por el dueño' : 'calculada: llegada + noches'})`}
           </span>
-          {otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras)}</span>}
+          {otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras, dueno)}</span>}
         </div>
         <div className="pp-acciones">
           {ind.faltaCerrar && <button type="button" className="btn mini" onClick={() => onDarCodigo(e.id)} disabled={ocupado || apagado}>{ocupado ? 'Un momento…' : 'Dar código'}</button>}
@@ -210,6 +214,17 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
         </section>
       )}
 
+      {datos && (
+          <div className="hub-tabs" role="tablist" aria-label="Secciones de reservas" onKeyDown={alTecla}>
+            {pestanas.map((p) => (
+              <button key={p.id} type="button" role="tab" id={`hub-tab-${p.id}`} aria-selected={pestana === p.id} aria-controls="hub-panel" tabIndex={pestana === p.id ? 0 : -1}
+                ref={(el) => { botones.current[p.id] = el; }} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
+                {p.texto}{p.id !== 'historial' && <span className="hub-n">{c.conteo[p.id]}</span>}
+              </button>
+            ))}
+          </div>
+      )}
+
       <div className="btns hub-acciones">
         <button type="button" className="btn" onClick={onAnotar}>Anotar reserva (con nombre)</button>
         <button type="button" className="btn claro" onClick={onRapida} disabled={apagado}>Reserva rápida (sin nombre)</button>
@@ -217,7 +232,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
       {apagado && <p className="in-aviso" role="status">El check-in digital está apagado: no se pueden dar códigos. Lo prende el dueño desde su panel.</p>}
 
       {datos?.limitada && <p className="pp-rango" role="note">Se ven las reservas desde hace <b>{datos.dias} {datos.dias === 1 ? 'día' : 'días'}</b> hasta dentro de <b>{datos.dias} {datos.dias === 1 ? 'día' : 'días'}</b>.</p>}
-      {!enHistorial && (
+      {!historialCompleto && (
         <div className="campo pp-buscar">
           <label htmlFor="pp-buscar">Buscar por nombre, habitación o N.º de reserva</label>
           <input id="pp-buscar" type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} autoComplete="off" placeholder="Ej. Pérez, 107 o 41" enterKeyHint="search" />
@@ -229,27 +244,6 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
       {buscando && !enHistorial && datos && total === 0 && hayAlgo && <p className="ab-vacio" role="status">Ninguna reserva coincide con «{buscar.trim()}». Probá con solo el apellido o con la habitación.{datos.limitada ? ` Si la reserva es de otra fecha (más de ${datos.dias} ${datos.dias === 1 ? 'día' : 'días'} atrás o adelante), no se muestra: avisale al dueño.` : ''}</p>}
 
       {datos && (
-        <>
-          {pares.length > 0 && pestana !== 'repetidas' && (dueno ? (
-            <button type="button" className="hub-repetidas" onClick={() => setPestana('repetidas')}>
-              <b>{pares.length} {pares.length === 1 ? 'posible reserva repetida' : 'posibles reservas repetidas'}</b>
-              <span>Misma habitación, mismo día y nombre parecido. Tocá para revisar{pares.length === 1 ? 'la' : 'las'} y unificar.</span>
-            </button>
-          ) : (
-            <p className="hub-repetidas info" role="note">
-              <b>{pares.length} {pares.length === 1 ? 'posible reserva repetida' : 'posibles reservas repetidas'}</b>
-              <span>Se marcan en cada reserva. Avisale al dueño con los números: solo él las unifica.</span>
-            </p>
-          ))}
-          <div className="hub-tabs" role="tablist" aria-label="Secciones de reservas" onKeyDown={alTecla}>
-            {pestanas.map((p) => (
-              <button key={p.id} type="button" role="tab" id={`hub-tab-${p.id}`} aria-selected={pestana === p.id} aria-controls="hub-panel" tabIndex={pestana === p.id ? 0 : -1}
-                ref={(el) => { botones.current[p.id] = el; }} className={pestana === p.id ? 'activa' : ''} onClick={() => setPestana(p.id)}>
-                {p.texto}{p.id !== 'historial' && <span className="hub-n">{c.conteo[p.id]}</span>}
-              </button>
-            ))}
-          </div>
-
           <div id="hub-panel" role="tabpanel" aria-labelledby={`hub-tab-${pestana}`} className="hub-panel">
             {pestana === 'proximas' && (
               <>
@@ -267,20 +261,29 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
               <>
                 <p className="sec-ayuda">Todavía no llegó nadie. Tocá una para ver la habitación, cobrar y hacer el check-in.</p>
                 {c.conteo.faltan === 0 && vacio('No falta llegar nadie.')}
-                {grupo('Atrasadas', c.faltan.atrasadas, filaAnotada, 'Tenían que llegar antes y todavía no hicieron el check-in.')}
                 {grupo('Hoy', c.faltan.hoy, filaAnotada)}
                 {grupo('Con el código dado', c.faltan.sinIngresos, filaSinIngreso, 'Se empezó el check-in pero todavía no entró ningún huésped.')}
+                {grupo('Llegadas previas pendientes', c.faltan.atrasadas, filaAnotada, 'Su llegada estaba prevista antes de hoy y no hay check-in registrado.')}
               </>
             )}
             {pestana === 'estadia' && (
               <>
-                <p className="sec-ayuda">Los que están alojados ahora (hay huéspedes adentro y nadie marcó la salida), los que salen antes primero. «Falta cerrar» quiere decir que faltan huéspedes por registrar; cerrar el registro NO es la salida: eso se marca en Salidas.</p>
+                <p className="sec-ayuda">Reservas con ingreso y sin salida confirmada. Primero se ven las salidas de hoy y las próximas; las fechas previas quedan para revisar. «Falta cerrar» quiere decir que faltan huéspedes por registrar; cerrar el registro NO es la salida: eso se marca en Salidas.</p>
                 {c.enEstadia.length === 0 && vacio('No hay reservas en estadía.')}
                 {c.enEstadia.length > 0 && <ul className="ll-lista">{c.enEstadia.map(filaEstadia)}</ul>}
               </>
             )}
-            {enHistorial && <Historial clave={clave} version={version} salir={salir} onCronologia={onCronologia} onRepetir={(f) => onRepetir({ tipo: f.tipo, ...f })} onEliminar={(f) => onEliminar({ tipo: f.tipo, ...f })} trabajando={trabajando} />}
-            {pestana === 'repetidas' && dueno && (
+            {enHistorial && (
+              <div className="hub-vistas" role="group" aria-label="Vistas del historial">
+                {[['todas', 'Todas las reservas'], ['repetidas', 'Repetidas'], ['eliminadas', 'Eliminadas']].map(([id, texto]) => (
+                  <button key={id} type="button" className="btn mini claro" aria-pressed={vistaHistorial === id} onClick={() => elegirVistaHistorial(id)}>
+                    {texto}{id === 'repetidas' && pares.length > 0 ? ` (${pares.length})` : ''}
+                  </button>
+                ))}
+              </div>
+            )}
+            {historialCompleto && <Historial clave={clave} version={version} salir={salir} onCronologia={onCronologia} onRepetir={(f) => onRepetir({ tipo: f.tipo, ...f })} onEliminar={(f) => onEliminar({ tipo: f.tipo, ...f })} trabajando={trabajando} />}
+            {enHistorial && vistaHistorial === 'repetidas' && (
               <>
                 <p className="sec-ayuda">Parecen la misma reserva cargada dos veces: la misma habitación usada el mismo día y, si se puede comparar, el mismo nombre. Mirá las dos y, si son la misma, tocá «Unificar»: queda una sola y no se pierde nada. Si no lo son, «No son la misma». (Esto es distinto de «Repetir», que arma una reserva nueva parecida a una que ya pasó.)</p>
                 {c.repetidas.length === 0 && vacio('No hay reservas que parezcan repetidas.')}
@@ -306,7 +309,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
                 )}
               </>
             )}
-            {pestana === 'eliminadas' && dueno && (
+            {enHistorial && vistaHistorial === 'eliminadas' && (
               <>
                 <p className="sec-ayuda">Lo que eliminaste en los últimos 60 días. No se borró nada: tocá «Restaurar» y vuelve a su lugar (con sus huéspedes y su número).</p>
                 {c.eliminadas.length === 0 && vacio('No hay reservas eliminadas.')}
@@ -333,7 +336,6 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
               </>
             )}
           </div>
-        </>
       )}
 
       {datos?.mas > 0 && <p className="ayuda">Se muestran las 300 más cercanas; hay {datos.mas} más.</p>}

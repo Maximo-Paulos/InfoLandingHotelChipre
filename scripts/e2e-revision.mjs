@@ -96,9 +96,11 @@ try {
     await p.click('.tabs-personal a:has-text("Reservas")');
     await p.waitForSelector('.hub-tabs');
     const tabsDueno = await textoTabs(p);
-    ok(['Próximas', 'Falta llegar', 'En estadía', 'Historial', 'Repetidas', 'Eliminadas'].every((t, i) => tabsDueno[i]?.startsWith(t)) && tabsDueno.length === 6, `dueño: pestañas ${tabsDueno.join(' | ')} (sin «Cerradas»)`);
+    ok(['Falta llegar', 'En estadía', 'Próximas', 'Historial'].every((t, i) => tabsDueno[i]?.startsWith(t)) && tabsDueno.length === 4, `dueño: pestañas ${tabsDueno.join(' | ')} (sin «Cerradas»)`);
     ok(!tabsDueno.some((t) => /Cerradas|Falta cerrar/.test(t)), 'no hay pestaña «Cerradas» ni «Falta cerrar»: el cierre es un indicador dentro de «En estadía»');
     await sinDesborde(p, 'Reservas (celular)');
+    const yTabs = (await p.locator('.hub-tabs').boundingBox()).y;
+    ok(yTabs < (await p.locator('.hub-acciones').boundingBox()).y && yTabs < (await p.locator('#pp-buscar').boundingBox()).y, 'celular: pestañas arriba de acciones y buscador');
 
     // En estadía
     await tab(p, 'En estadía').click();
@@ -125,13 +127,16 @@ try {
     await tab(p, 'Próximas').click();
     const txtProx = await p.locator('#hub-panel').innerText();
     ok(txtProx.includes('Próxima Ramírez') && !txtProx.includes('Falta Llegar Hoy'), 'Próximas: solo las que llegan después de hoy');
-    await tab(p, 'Eliminadas').click();
+    await tab(p, 'Historial').click();
+    await p.getByRole('button', {name:/^Repetidas/}).click();
+    ok(await p.getByRole('tab', {name:'Historial', exact:true}).getAttribute('aria-selected') === 'true' && (await p.locator('#hub-panel').innerText()).includes('No son la misma'), 'Repetidas conserva el flujo de unificación dentro de Historial');
+    await p.getByRole('button', {name:/^Eliminadas/}).click();
     ok((await p.locator('#hub-panel').innerText()).includes('Eliminada Torres'), 'Eliminadas: la cancelada se puede ver (y restaurar)');
     ok(await p.locator('#hub-panel button:has-text("Restaurar")').count() >= 1, 'el dueño ve «Restaurar»');
     await sinDesborde(p, 'Eliminadas (dueño, celular)');
 
     // Historial único con filtros
-    await tab(p, 'Historial').click();
+    await p.getByRole('button', {name:'Todas las reservas',exact:true}).click();
     await p.waitForSelector('.historial-hub .hist-lista li');
     await sinDesborde(p, 'Historial (dueño, celular)');
     await p.screenshot({ path: `${OUT}/03-dueno-historial-celular.png`, fullPage: true });
@@ -192,6 +197,15 @@ try {
     await entrar(p, CLAVE_ADMIN);
     await p.click('.tabs-personal a:has-text("Salidas")');
     await p.waitForSelector('.salidas .sal-card');
+    ok((await p.locator('.salidas .pp-dia').first().innerText()).startsWith('Hoy'), 'Hoy aparece como primera sección de Salidas');
+    ok((await p.locator('.salidas .hub-resumen b').innerText()).startsWith('Hoy'), 'el aviso destaca hoy aunque haya salidas previas sin registrar');
+    const prev = p.locator('.salidas details.sal-pendientes');
+    ok(await prev.count() === 1 && await prev.getAttribute('open') === null && (await prev.locator('summary').innerText()).includes('Salida no registrada'), 'salidas previas con fecha quedan en una sección plegada, sin afirmar que siguen alojadas');
+    const viejo = (await prev.locator('.pp-titular').first().textContent()).trim();
+    await p.fill('#sal-buscar', viejo);
+    ok(await prev.getAttribute('open') !== null && await prev.locator('.sal-card').first().isVisible(), 'buscar una salida previa abre la sección que contiene el resultado');
+    await p.fill('#sal-buscar', '');
+    await prev.locator('summary').click();
     await p.screenshot({ path: `${OUT}/06-dueno-salidas-celular.png`, fullPage: true });
     const cP = tarjeta(p, 'Familia Pérez');
     const tP = await cP.innerText();
@@ -313,6 +327,8 @@ try {
     // Salidas como recepción
     await p.click('.tabs-personal a:has-text("Salidas")');
     await p.waitForSelector('.salidas .sal-card');
+    const prevRec = p.locator('.salidas details.sal-pendientes > summary');
+    if (await prevRec.count()) await prevRec.click();
     const s = await p.locator('.salidas').innerText();
     ok(!/Deshacer extensión|Anular cobro|Completar salida/.test(s), 'recepción no ve Deshacer extensión, Anular cobro ni Completar salida');
     ok(/El dueño puede completar la salida|No se sabe cuándo sale/.test(s) || (await p.locator('.sal-card.sin-fecha').count()) === 0, 'recepción: el histórico sin salida se muestra pero lo completa el dueño');
