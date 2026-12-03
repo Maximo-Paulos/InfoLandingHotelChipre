@@ -236,6 +236,31 @@ alter table private.checkins add column if not exists cargado_por text;
 -- La vista se arma con las columnas que tenía la tabla al crearla: se vuelve a crear para que traiga las dos nuevas.
 create or replace view private.checkins_activos as select * from private.checkins where quitado_en is null;
 
+-- ---------------------------------------------------------------- salidas y extensión de reservas
+-- Cuándo sale cada reserva se calcula: llegada + noches. La llegada es la de la reserva anotada (si salió de una) o el día en que se abrió la reserva.
+-- Extender una estadía suma noches y suma lo cobrado al total de la reserva; cada extensión queda anotada aparte (noches, monto, medio de pago, quién y cuándo), con su propio precio
+-- por noche (puede ser distinto del de la reserva). Nada se borra: el dueño puede deshacer una extensión (queda marcada, y se puede volver a poner).
+-- «Salió»: recepción tilda la reserva cuando los huéspedes ya dejaron la habitación; se puede destildar.
+alter table private.estadias add column if not exists salio_en timestamptz;
+alter table private.estadias add column if not exists salio_por text;
+create table if not exists private.estadia_extensiones (
+  id bigint generated always as identity primary key,
+  estadia_id bigint not null references private.estadias (id),
+  creado timestamptz not null default now(),
+  noches int not null check (noches between 1 and 60),
+  monto numeric(14, 2) not null check (monto >= 0),
+  moneda text not null check (moneda in ('ARS', 'USD')),
+  medio_pago_id int not null references private.medios_pago (id),
+  fecha_cobro date not null,
+  cargado_por text not null,
+  nota text,
+  salida_anterior date not null,
+  anulada_en timestamptz,
+  anulada_por text
+);
+alter table private.estadia_extensiones enable row level security;
+create index if not exists estadia_extensiones_estadia_idx on private.estadia_extensiones (estadia_id);
+
 -- Los celulares que activaron los avisos. endpoint/p256dh/auth son lo que el navegador entrega para poder avisarle (no sirven para nada más).
 -- sesion_hash: la sesión de ese celular (sha256 del código sd_…). Cada vez que se abre la app se vuelve a anotar con la sesión de ese momento.
 create table if not exists private.push_suscripciones (
@@ -461,7 +486,7 @@ $$;
 create or replace function private.anotada_json(p_id bigint)
 returns json language sql stable security definer set search_path = '' as $$
   select json_build_object(
-    'id', a.id, 'numero', a.numero, 'titular', a.titular, 'fecha_ingreso', a.fecha_ingreso, 'noches', a.noches, 'salida', a.fecha_ingreso + a.noches,
+    'id', a.id, 'numero', a.numero, 'titular', a.titular, 'fecha_ingreso', a.fecha_ingreso, 'noches', coalesce(e.noches, a.noches), 'salida', a.fecha_ingreso + coalesce(e.noches, a.noches),
     'dias_para', a.fecha_ingreso - (now() at time zone 'America/Argentina/Buenos_Aires')::date,
     'habitacion', coalesce(e.habitacion, a.habitacion), 'categoria_id', a.categoria_id, 'categoria', cg.nombre, 'canal_id', a.canal_id, 'canal', ca.nombre, 'canal_cobra', ca.cobra,
     'esperados', coalesce(e.huespedes_esperados, a.huespedes_esperados), 'precio_efectivo', a.precio_efectivo, 'precio_transferencia', a.precio_transferencia, 'precio_usd', a.precio_usd,
@@ -1864,6 +1889,241 @@ begin
 end;
 $$;
 
+-- Cuándo llegó una reserva: la fecha de ingreso de su reserva anotada (si salió de una) o el día en que se abrió (hora argentina). Sale `noches` noches después.
+create or replace function private.estadia_llegada(p_id bigint)
+returns date language sql stable security definer set search_path = '' as $$
+  select coalesce((select a.fecha_ingreso from private.reservas_anotadas a where a.estadia_id = e.id order by a.id limit 1),
+                  (e.creado at time zone 'America/Argentina/Buenos_Aires')::date)
+    from private.estadias e where e.id = p_id;
+$$;
+
+-- Una reserva como la ve la pantalla «Salidas»: cuándo llegó y sale, quiénes están, lo cobrado (con lo que sumaron las extensiones) y la lista de extensiones.
+--   noches_base / monto_base: lo de la reserva sin las extensiones vigentes · salio_en / salio_por: si ya se tildó que salió.
+create or replace function private.salida_json(p_id bigint)
+returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object(
+    'id', e.id, 'numero', e.numero, 'habitacion', e.habitacion, 'titular', e.titular,
+    'llegada', l.llegada, 'noches', e.noches, 'salida', l.llegada + e.noches,
+    'dias_para', l.llegada + e.noches - (now() at time zone 'America/Argentina/Buenos_Aires')::date,
+    'esperados', e.huespedes_esperados, 'con_checkin', g.cant, 'ingresaron', g.nombres,
+    'monto', e.monto, 'moneda', e.moneda, 'pago_hotel', e.pago_hotel,
+    'canal', ca.nombre, 'canal_cobra', ca.cobra, 'categoria', cg.nombre, 'medio_pago_id', e.medio_pago_id, 'medio_pago', m.nombre,
+    'noches_base', e.noches - coalesce(x.noches, 0), 'monto_base', e.monto - coalesce(x.monto, 0),
+    'extensiones', coalesce(x.lista, '[]'::json),
+    'salio_en', e.salio_en, 'salio_por', e.salio_por)
+    from private.estadias e
+    join private.medios_pago m on m.id = e.medio_pago_id
+    left join private.catalogo ca on ca.id = e.canal_id
+    left join private.catalogo cg on cg.id = e.categoria_id
+    cross join lateral (select private.estadia_llegada(e.id) as llegada) l
+    cross join lateral (select count(*)::int as cant,
+                               coalesce(json_agg(coalesce(nullif(btrim(concat_ws(' ', c.datos ->> 'nombre', c.datos ->> 'apellido')), ''), 'Sin nombre') order by c.id), '[]'::json) as nombres
+                          from private.checkins_activos c where c.estadia_id = e.id) g
+    left join lateral (select (sum(x.noches) filter (where x.anulada_en is null))::int as noches, sum(x.monto) filter (where x.anulada_en is null) as monto,
+                              json_agg(json_build_object('id', x.id, 'noches', x.noches, 'monto', x.monto, 'precio_noche', round(x.monto / x.noches, 2), 'medio_pago', mp.nombre,
+                                                         'por', x.cargado_por, 'creado', x.creado, 'fecha_cobro', x.fecha_cobro, 'nota', x.nota, 'salida_anterior', x.salida_anterior,
+                                                         'anulada', x.anulada_en is not null, 'anulada_por', x.anulada_por) order by x.id) as lista
+                         from private.estadia_extensiones x join private.medios_pago mp on mp.id = x.medio_pago_id where x.estadia_id = e.id) x on true
+   where e.id = p_id;
+$$;
+
+-- «Salidas»: las reservas con gente adentro (y con las noches cargadas) que salen entre `dias_recepcion` días atrás y `dias_recepcion` días adelante; el dueño ve 60 días para cada lado.
+-- Las que ya tenían que haber salido y nadie tildó figuran como atrasadas. Devuelve hasta 300, de la salida más cercana a la más lejana.
+create or replace function public.recepcion_salidas(p_clave text)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  r text;
+  cfg private.checkin_config;
+  v_dueno boolean;
+  v_hoy date := (now() at time zone 'America/Argentina/Buenos_Aires')::date;
+  v_dias int;
+begin
+  r := private.comprobar_recepcion(p_clave);
+  if r <> 'ok' then
+    return json_build_object('ok', false, 'error', r);
+  end if;
+  select * into cfg from private.checkin_config where id = 1;
+  v_dueno := coalesce((private.actor(p_clave) ->> 'dueno')::boolean, false);
+  v_dias := case when v_dueno then 60 else cfg.dias_recepcion end;
+  return json_build_object('ok', true, 'hoy', v_hoy, 'dias', cfg.dias_recepcion, 'limitada', not v_dueno, 'salidas', (
+    select coalesce(json_agg(private.salida_json(t.id) order by t.salida, t.id), '[]'::json)
+      from (select e.id, l.llegada + e.noches as salida
+              from private.estadias e
+              cross join lateral (select private.estadia_llegada(e.id) as llegada) l
+             where e.anulada_en is null and e.noches is not null
+               and exists (select 1 from private.checkins_activos c where c.estadia_id = e.id)
+               and l.llegada + e.noches between v_hoy - v_dias and v_hoy + v_dias
+             order by 2, 1 limit 300) t));
+end;
+$$;
+
+-- Extiende una estadía: suma `p_noches` noches y `p_monto` (lo cobrado por esas noches, en la moneda de la reserva) al total, y lo anota como una extensión aparte. El precio por noche
+-- de la extensión puede ser distinto del de la reserva (fin de semana vs. día de semana). La puede hacer recepción o el dueño; recepción solo en reservas que salen desde hace
+-- `dias_recepcion` días en adelante. En un canal que no cobra (obra social) el monto queda en 0. Deshacerla es solo del dueño.
+create or replace function public.recepcion_estadia_extender(p_clave text, p_id bigint, p_noches int, p_monto numeric, p_medio_pago int default null, p_nota text default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  r text;
+  cfg private.checkin_config;
+  e private.estadias;
+  ca private.catalogo;
+  v_actor jsonb;
+  v_dueno boolean;
+  v_quien text;
+  v_hoy date := (now() at time zone 'America/Argentina/Buenos_Aires')::date;
+  v_salida date;
+  v_monto numeric;
+  v_medio int;
+  v_nota text := nullif(btrim(coalesce(p_nota, '')), '');
+  v_err text[] := array[]::text[];
+  v_id bigint;
+begin
+  r := private.comprobar_recepcion(p_clave);
+  if r <> 'ok' then
+    return json_build_object('ok', false, 'error', r);
+  end if;
+  select * into cfg from private.checkin_config where id = 1;
+  v_actor := private.actor(p_clave);
+  v_dueno := coalesce((v_actor ->> 'dueno')::boolean, false);
+  v_quien := coalesce(v_actor ->> 'alias', case when v_dueno then 'Dueño' else 'Recepción' end);
+  select * into e from private.estadias where id = p_id for update;
+  if not found then
+    return json_build_object('ok', false, 'error', 'no_existe');
+  end if;
+  if e.anulada_en is not null then
+    return json_build_object('ok', false, 'error', 'reserva_anulada');
+  end if;
+  if e.salio_en is not null then
+    return json_build_object('ok', false, 'error', 'ya_salio');
+  end if;
+  if e.noches is null then
+    return json_build_object('ok', false, 'error', 'sin_noches');
+  end if;
+  if not exists (select 1 from private.checkins_activos c where c.estadia_id = e.id) then
+    return json_build_object('ok', false, 'error', 'sin_huespedes');
+  end if;
+  v_salida := private.estadia_llegada(e.id) + e.noches;
+  if not v_dueno and v_salida < v_hoy - cfg.dias_recepcion then
+    return json_build_object('ok', false, 'error', 'reserva_vencida');
+  end if;
+  if p_noches is null or p_noches not between 1 and 60 or e.noches + p_noches > 365 then v_err := array_append(v_err, 'noches'); end if;
+  if v_nota is not null and (length(v_nota) > 200 or v_nota ~ '[[:cntrl:]]') then v_err := array_append(v_err, 'nota'); end if;
+  select * into ca from private.catalogo where id = e.canal_id;
+  if found and not ca.cobra then
+    v_monto := 0;
+    v_medio := e.medio_pago_id;
+  else
+    v_monto := round(p_monto, 2);
+    if p_monto is null or v_monto < 0 or v_monto >= 1e12 or e.monto + v_monto >= 1e12 then v_err := array_append(v_err, 'monto'); end if;
+    v_medio := coalesce(p_medio_pago, e.medio_pago_id);
+    if not exists (select 1 from private.medios_pago m where m.id = v_medio and (m.activo or m.id = e.medio_pago_id)) then v_err := array_append(v_err, 'medio_pago'); end if;
+  end if;
+  if array_length(v_err, 1) is not null then
+    return json_build_object('ok', false, 'error', 'datos_invalidos', 'campos', to_json(v_err));
+  end if;
+  insert into private.estadia_extensiones (estadia_id, noches, monto, moneda, medio_pago_id, fecha_cobro, cargado_por, nota, salida_anterior)
+    values (e.id, p_noches, v_monto, e.moneda, v_medio, v_hoy, v_quien, v_nota, v_salida)
+    returning id into v_id;
+  update private.estadias set noches = noches + p_noches, monto = monto + v_monto, pago_hotel = pago_hotel + v_monto where id = e.id;
+  perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'reserva_extender', null,
+                          jsonb_build_object('estadia', e.id, 'numero', e.numero, 'noches', p_noches, 'monto', v_monto, 'moneda', e.moneda, 'salida_anterior', v_salida, 'salida_nueva', v_salida + p_noches, 'por', v_quien));
+  return json_build_object('ok', true, 'id', v_id, 'numero', e.numero, 'noches', e.noches + p_noches, 'salida', v_salida + p_noches, 'monto', e.monto + v_monto, 'moneda', e.moneda);
+end;
+$$;
+
+-- Deshace una extensión (o la vuelve a poner): resta (o suma) sus noches y su monto al total de la reserva. No se borra: queda marcada con quién y cuándo. SOLO EL DUEÑO.
+create or replace function public.admin_extension_anular(p_clave text, p_id bigint, p_anular boolean default true)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  r text;
+  v_quien text;
+  x private.estadia_extensiones;
+  e private.estadias;
+begin
+  r := private.comprobar_clave(p_clave);
+  if r <> 'ok' then
+    return json_build_object('ok', false, 'error', r);
+  end if;
+  v_quien := coalesce(private.actor(p_clave) ->> 'alias', 'Dueño');
+  select * into x from private.estadia_extensiones where id = p_id for update;
+  if not found then
+    return json_build_object('ok', false, 'error', 'no_existe');
+  end if;
+  select * into e from private.estadias where id = x.estadia_id for update;
+  if coalesce(p_anular, true) then
+    if x.anulada_en is not null then
+      return json_build_object('ok', true); -- ya estaba deshecha
+    end if;
+    if e.noches - x.noches < 1 or e.monto < x.monto or e.pago_hotel < x.monto then
+      return json_build_object('ok', false, 'error', 'no_se_puede_deshacer'); -- la reserva se corrigió a mano y ya no alcanza para restarle esta extensión
+    end if;
+    update private.estadia_extensiones set anulada_en = now(), anulada_por = v_quien where id = x.id;
+    update private.estadias set noches = noches - x.noches, monto = monto - x.monto, pago_hotel = pago_hotel - x.monto where id = e.id;
+    perform private.auditar('admin', 'extension_anular', null, jsonb_build_object('estadia', e.id, 'numero', e.numero, 'extension', x.id, 'noches', x.noches, 'monto', x.monto, 'por', v_quien));
+  else
+    if x.anulada_en is null then
+      return json_build_object('ok', true);
+    end if;
+    if e.anulada_en is not null then
+      return json_build_object('ok', false, 'error', 'reserva_anulada');
+    end if;
+    if e.noches + x.noches > 365 or e.monto + x.monto >= 1e12 then
+      return json_build_object('ok', false, 'error', 'datos_invalidos');
+    end if;
+    update private.estadia_extensiones set anulada_en = null, anulada_por = null where id = x.id;
+    update private.estadias set noches = noches + x.noches, monto = monto + x.monto, pago_hotel = pago_hotel + x.monto where id = e.id;
+    perform private.auditar('admin', 'extension_restaurar', null, jsonb_build_object('estadia', e.id, 'numero', e.numero, 'extension', x.id, 'noches', x.noches, 'monto', x.monto, 'por', v_quien));
+  end if;
+  return json_build_object('ok', true, 'noches', (select noches from private.estadias where id = e.id), 'monto', (select monto from private.estadias where id = e.id));
+end;
+$$;
+
+-- Tilda (o destilda) que los huéspedes de una reserva ya salieron. Lo puede hacer recepción o el dueño; recepción solo en reservas que salen desde hace `dias_recepcion` días en adelante.
+create or replace function public.recepcion_salida_marcar(p_clave text, p_id bigint, p_salio boolean default true)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  r text;
+  cfg private.checkin_config;
+  e private.estadias;
+  v_actor jsonb;
+  v_dueno boolean;
+  v_quien text;
+  v_hoy date := (now() at time zone 'America/Argentina/Buenos_Aires')::date;
+begin
+  r := private.comprobar_recepcion(p_clave);
+  if r <> 'ok' then
+    return json_build_object('ok', false, 'error', r);
+  end if;
+  select * into cfg from private.checkin_config where id = 1;
+  v_actor := private.actor(p_clave);
+  v_dueno := coalesce((v_actor ->> 'dueno')::boolean, false);
+  v_quien := coalesce(v_actor ->> 'alias', case when v_dueno then 'Dueño' else 'Recepción' end);
+  select * into e from private.estadias where id = p_id for update;
+  if not found then
+    return json_build_object('ok', false, 'error', 'no_existe');
+  end if;
+  if e.anulada_en is not null then
+    return json_build_object('ok', false, 'error', 'reserva_anulada');
+  end if;
+  if e.noches is null then
+    return json_build_object('ok', false, 'error', 'sin_noches');
+  end if;
+  if not v_dueno and private.estadia_llegada(e.id) + e.noches < v_hoy - cfg.dias_recepcion then
+    return json_build_object('ok', false, 'error', 'reserva_vencida');
+  end if;
+  if coalesce(p_salio, true) then
+    if e.salio_en is null then
+      update private.estadias set salio_en = now(), salio_por = v_quien where id = e.id;
+      perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'salida_marcar', null, jsonb_build_object('estadia', e.id, 'numero', e.numero, 'por', v_quien));
+    end if;
+  elsif e.salio_en is not null then
+    update private.estadias set salio_en = null, salio_por = null where id = e.id;
+    perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'salida_desmarcar', null, jsonb_build_object('estadia', e.id, 'numero', e.numero, 'por', v_quien));
+  end if;
+  return json_build_object('ok', true);
+end;
+$$;
+
 -- «Reservas» de recepción: las reservas anotadas (no canceladas) separadas en dos grupos que la pantalla muestra en secciones:
 --   · FALTA INGRESAR: las que todavía no empezaron el check-in (estado «anotada»), que llegan entre `dias_recepcion` días atrás y `dias_recepcion` días adelante (el dueño lo
 --     cambia en Ajustes). Las que ya empezaron pero todavía no entró nadie (se dio el código y falta el primer huésped) también están acá: estado «en_curso» y con_checkin = 0.
@@ -2624,6 +2884,12 @@ revoke all on function private.huespedes_manual_guardar(text, private.estadias, 
 revoke all on function public.admin_checkin_manual(text, bigint, jsonb) from public, anon, authenticated;
 revoke all on function public.admin_checkin_manual_anotada(text, bigint, jsonb, text, int) from public, anon, authenticated;
 revoke all on function public.admin_checkin_manual_editar(text, bigint, jsonb) from public, anon, authenticated;
+revoke all on function private.estadia_llegada(bigint) from public, anon, authenticated;
+revoke all on function private.salida_json(bigint) from public, anon, authenticated;
+revoke all on function public.recepcion_salidas(text) from public, anon, authenticated;
+revoke all on function public.recepcion_estadia_extender(text, bigint, int, numeric, int, text) from public, anon, authenticated;
+revoke all on function public.admin_extension_anular(text, bigint, boolean) from public, anon, authenticated;
+revoke all on function public.recepcion_salida_marcar(text, bigint, boolean) from public, anon, authenticated;
 revoke all on function public.push_suscribir(text, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.push_desuscribir(text, text) from public, anon, authenticated;
 revoke all on function public.push_estado(text, text) from public, anon, authenticated;
@@ -2655,6 +2921,10 @@ grant execute on function public.admin_repetida_descartar(text, text, text) to a
 grant execute on function public.admin_checkin_manual(text, bigint, jsonb) to anon, authenticated;
 grant execute on function public.admin_checkin_manual_anotada(text, bigint, jsonb, text, int) to anon, authenticated;
 grant execute on function public.admin_checkin_manual_editar(text, bigint, jsonb) to anon, authenticated;
+grant execute on function public.recepcion_salidas(text) to anon, authenticated;
+grant execute on function public.recepcion_estadia_extender(text, bigint, int, numeric, int, text) to anon, authenticated;
+grant execute on function public.admin_extension_anular(text, bigint, boolean) to anon, authenticated;
+grant execute on function public.recepcion_salida_marcar(text, bigint, boolean) to anon, authenticated;
 grant execute on function public.push_suscribir(text, text, text, text, text) to anon, authenticated;
 grant execute on function public.push_desuscribir(text, text) to anon, authenticated;
 grant execute on function public.push_estado(text, text) to anon, authenticated;

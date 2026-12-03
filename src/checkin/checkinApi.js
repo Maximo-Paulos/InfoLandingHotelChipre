@@ -73,6 +73,15 @@ export const pushDesuscribir = (clave, endpoint) => rpc('push_desuscribir', { p_
 export const pushEstado = (clave, endpoint) => rpc('push_estado', { p_clave: clave, p_endpoint: endpoint ?? null });
 export const pushPrueba = (clave, endpoint) => rpc('push_prueba', { p_clave: clave, p_endpoint: endpoint });
 export const adminPushConfig = (clave, nombre = null, checkinRecepcion = null) => rpc('admin_push_config', { p_clave: clave, p_nombre: nombre, p_checkin_recepcion: checkinRecepcion });
+// Salidas: las reservas con gente adentro y cuándo salen (llegada + noches), con sus extensiones. Recepción ve los días que fija el dueño; el dueño, 60 días para cada lado.
+export const recepcionSalidas = (clave) => rpc('recepcion_salidas', { p_clave: clave });
+// Extiende una estadía: suma `noches` y `monto` (lo cobrado por esas noches, con el precio por noche que sea: puede ser distinto del de la reserva) al total. Recepción y dueño.
+export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null) =>
+  rpc('recepcion_estadia_extender', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null });
+// Tilda (o destilda) que los huéspedes de una reserva ya salieron.
+export const recepcionSalidaMarcar = (clave, id, salio = true) => rpc('recepcion_salida_marcar', { p_clave: clave, p_id: id, p_salio: salio });
+// Deshace una extensión (o la vuelve a poner): solo el dueño. No se borra.
+export const adminExtensionAnular = (clave, id, anular = true) => rpc('admin_extension_anular', { p_clave: clave, p_id: id, p_anular: anular });
 // CHECK-IN A MANO (solo el dueño): cuando en el apuro no se llegó a hacer el check-in, el dueño carga a los huéspedes con los datos que tenga (ninguno es obligatorio). Quedan marcados
 // como «cargados a mano». `huespedes` = lista de 1 a 12 con { nombre, apellido, email, telefono, doc_tipo, doc_numero, nacionalidad, localidad, domicilio, anio_nac } (los que haya).
 export const adminCheckinManual = (clave, estadia, huespedes) => rpc('admin_checkin_manual', { p_clave: clave, p_estadia: estadia, p_huespedes: huespedes });
@@ -152,6 +161,9 @@ export const MENSAJES = {
   conservar_invalido: 'Esa no se puede conservar: tiene que quedar la que sale de una reserva anotada.',
   misma_reserva: 'Elegiste la misma reserva dos veces.',
   demasiados_huespedes: 'Una reserva puede tener hasta 12 huéspedes. Con esos ya se pasa.',
+  ya_salio: 'Esa reserva ya está marcada como salida. Si se queda, destildá «Ya salió» y extendela.',
+  sin_noches: 'Esa reserva no tiene cargadas las noches: corregila primero (cuántas noches se queda).',
+  no_se_puede_deshacer: 'No se puede deshacer: la reserva se corrigió a mano y ya no alcanza para restarle esta extensión. Corregí la reserva.',
   no_es_manual: 'Ese huésped hizo su propio check-in: se corrige desde «Huéspedes», no desde acá.'
 };
 

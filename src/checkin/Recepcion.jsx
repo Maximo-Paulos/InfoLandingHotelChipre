@@ -6,18 +6,20 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminEstadiaReabrir, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, textoCodigo } from './checkinApi.js';
+import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminEstadiaReabrir, adminExtensionAnular, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaExtender, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobroLlegada from './CobroLlegada.jsx';
 import EditarHuesped from './EditarHuesped.jsx';
+import ExtenderEstadia from './ExtenderEstadia.jsx';
 import { ventaDeHoy } from './Llegadas.jsx';
 import Modal from './Modal.jsx';
 import Planilla from './Planilla.jsx';
-import ReservaForm, { cobroLinea, detalleTexto, hoyAR, huespedesTexto } from './ReservaForm.jsx';
+import ReservaForm, { cobroLinea, detalleTexto, hoyAR, huespedesTexto, plata } from './ReservaForm.jsx';
 import { paraUnir } from './hub.js';
 import Unificar from './Unificar.jsx';
 import Reservas from './Reservas.jsx';
+import Salidas from './Salidas.jsx';
 import { agruparCodigo, minSeg, useAhora } from './util.js';
 
 const CADA_MS = 3000;
@@ -85,6 +87,7 @@ function Panel({ clave, rol, vista, salir }) {
   const [haciendoCheckin, setHaciendoCheckin] = useState(null); // la llegada anotada a la que se le está haciendo el check-in (se elige cómo paga)
   const [cotizaciones, setCotizaciones] = useState(null); // el dólar oficial, para decir cuánto cobrar en dólares (solo se pide si hay llegadas)
   const [cargandoMano, setCargandoMano] = useState(null); // la reserva a la que el dueño le carga el check-in a mano (con los datos que tenga)
+  const [extendiendo, setExtendiendo] = useState(null); // la reserva a la que se le están sumando noches (ventana «Extender estadía»)
   const [editandoMano, setEditandoMano] = useState(null); // un huésped cargado a mano al que el dueño le completa los datos
   const [fotos, setFotos] = useState(null);
   const [version, setVersion] = useState(0); // sube cuando algo cambia (se anotó, se hizo un check-in): la lista de próximas reservas se vuelve a pedir
@@ -359,6 +362,50 @@ function Panel({ clave, rol, vista, salir }) {
     await refrescar();
     return { ok: true };
   };
+  // Salidas: extiende una estadía (suma noches y lo cobrado al total; el precio por noche puede ser otro). La puede hacer recepción o el dueño.
+  const extenderEstadia = async ({ noches, monto, medioPago, nota }) => {
+    const res = await recepcionEstadiaExtender(clave, extendiendo.id, noches, monto, medioPago, nota);
+    if (!res.ok) {
+      if (['no_existe', 'reserva_anulada', 'ya_salio', 'reserva_vencida', 'sin_huespedes'].includes(res.error)) { setExtendiendo(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); }
+      return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
+    }
+    setExtendiendo(null);
+    setError('');
+    setAviso(`Listo: la Hab. ${extendiendo.habitacion} se extendió ${res.noches - extendiendo.noches === 1 ? '1 noche' : `${res.noches - extendiendo.noches} noches`}: ahora son ${res.noches} y sale el ${res.salida.split('-').reverse().slice(0, 2).join('/')}${extendiendo.canal_cobra === false ? '' : ` (total de la reserva: ${plata(res.monto, res.moneda)})`}.`);
+    setVersion((v) => v + 1);
+    return { ok: true };
+  };
+  // Tilda (o destilda) que los huéspedes ya salieron.
+  const marcarSalida = async (s, salio) => {
+    setTrabajando(s.id);
+    try {
+      const r = await recepcionSalidaMarcar(clave, s.id, salio);
+      setError(r.ok ? '' : textoCodigo(r.error));
+      if (r.ok) setAviso(salio ? `Listo: la Hab. ${s.habitacion} figura como salida.` : `Listo: la Hab. ${s.habitacion} vuelve a figurar como alojada.`);
+      setVersion((v) => v + 1);
+    } catch {
+      setError('No se pudo conectar. Revisá tu conexión.');
+    } finally {
+      setTrabajando(null);
+    }
+  };
+  // Solo el dueño: deshace una extensión (resta sus noches y su monto) o la vuelve a poner. No se borra: queda marcada.
+  const deshacerExtension = async (x, s, anular) => {
+    if (!window.confirm(anular
+      ? `¿Deshacer la extensión de ${x.noches === 1 ? '1 noche' : `${x.noches} noches`}${s.canal_cobra === false ? '' : ` (${plata(x.monto, s.moneda)})`} de la Hab. ${s.habitacion}? La reserva vuelve a ${s.noches - x.noches} noches${s.canal_cobra === false ? '' : ` y ${plata(Number(s.monto) - Number(x.monto), s.moneda)}`}. No se borra: queda marcada como deshecha.`
+      : `¿Volver a poner la extensión de ${x.noches === 1 ? '1 noche' : `${x.noches} noches`} de la Hab. ${s.habitacion}?`)) return;
+    setTrabajando(s.id);
+    try {
+      const r = await adminExtensionAnular(clave, x.id, anular);
+      setError(r.ok ? '' : textoCodigo(r.error));
+      if (r.ok) setAviso(anular ? 'Listo: la extensión quedó deshecha (se puede volver a poner).' : 'Listo: la extensión volvió a valer.');
+      setVersion((v) => v + 1);
+    } catch {
+      setError('No se pudo conectar. Revisá tu conexión.');
+    } finally {
+      setTrabajando(null);
+    }
+  };
   const guardarManualEditar = async (datos) => {
     const res = await adminCheckinManualEditar(clave, editandoMano.id, datos);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
@@ -399,11 +446,11 @@ function Panel({ clave, rol, vista, salir }) {
 
   return (
     <div className="page personal">
-      <BarraPersonal titulo={vista === 'reservas' ? 'Reservas' : 'Huéspedes'} actual={vista === 'reservas' ? 'reservas' : rol === 'admin' ? 'huespedes' : 'huespedesRec'} salir={salir} ancha={vista === 'huespedes'} />
+      <BarraPersonal titulo={vista === 'reservas' ? 'Reservas' : vista === 'salidas' ? 'Salidas' : 'Huéspedes'} actual={vista === 'reservas' ? 'reservas' : vista === 'salidas' ? 'salidas' : rol === 'admin' ? 'huespedes' : 'huespedesRec'} salir={salir} ancha={vista === 'huespedes'} />
       <main className={`card${vista === 'huespedes' ? ' ancha' : ''}`}>
         <header>
           <p className="eyebrow">Recepción</p>
-          <h1>{vista === 'reservas' ? 'Reservas' : 'Huéspedes cargados'}</h1>
+          <h1>{vista === 'reservas' ? 'Reservas' : vista === 'salidas' ? 'Salidas' : 'Huéspedes cargados'}</h1>
         </header>
 
         {!estado && !error && <p className="intro" role="status">Cargando…</p>}
@@ -457,6 +504,11 @@ function Panel({ clave, rol, vista, salir }) {
           </>
         )}
 
+        {vista === 'salidas' && (
+          <Salidas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} trabajando={trabajando}
+            onExtender={(s) => { setAviso(''); setExtendiendo(s); }} onMarcar={marcarSalida} onDeshacer={deshacerExtension} />
+        )}
+
         {estado && vista === 'huespedes' && (
           <>
             <div className="head-row">
@@ -496,6 +548,10 @@ function Panel({ clave, rol, vista, salir }) {
 
       {unificando && rol === 'admin' && (
         <Unificar par={unificando} onUnificar={unificarPar} onDescartar={descartarPar} onCerrar={() => setUnificando(null)} />
+      )}
+
+      {extendiendo && (
+        <ExtenderEstadia salida={extendiendo} medios={estado?.medios_pago ?? []} onGuardar={extenderEstadia} onCerrar={() => setExtendiendo(null)} />
       )}
 
       {editandoMano && rol === 'admin' && <CheckinManual huesped={editandoMano} onGuardar={guardarManualEditar} onCerrar={() => setEditandoMano(null)} />}
