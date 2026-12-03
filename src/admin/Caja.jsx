@@ -148,13 +148,13 @@ export default function Caja({ datos, rango, clave, alGuardar }) {
           <h3>Extensiones del período que no suman en caja</h3>
           <ul>
             {c.sinCobro.extensiones > 0 && (
-              <li><b>Factura aparte / Sin cobro:</b> {c.sinCobro.extensiones} {c.sinCobro.extensiones === 1 ? 'extensión' : 'extensiones'}, {c.sinCobro.nochesExtensiones} {c.sinCobro.nochesExtensiones === 1 ? 'noche' : 'noches'} para conciliar la factura. No generan cobros ni entran en el promedio de ingresos.
+              <li><b>Factura aparte / Sin cobro:</b> {c.sinCobro.extensiones} {c.sinCobro.extensiones === 1 ? 'extensión' : 'extensiones'}, {c.sinCobro.nochesExtensiones} {c.sinCobro.nochesExtensiones === 1 ? 'noche' : 'noches'} para conciliar la factura. No generan cobros ni entran en el promedio por extensión ni en el de ingresos.
                 <ul className="caja-concilia-lista">
                   {c.sinCobro.extensionesFilas.map((x) => <li key={x.id}>{`Hab. ${x.habitacion}${x.numero != null ? ` · N.º ${x.numero}` : ''}${x.titular ? ` · ${x.titular}` : ''} · +${x.noches} ${x.noches === 1 ? 'noche' : 'noches'} · ${x.canal ?? 'sin canal'} · ${ddmm(x.fecha)}`}</li>)}
                 </ul>
               </li>
             )}
-            {c.extensiones.cubiertas > 0 && <li><b>A $0, ya cubiertas:</b> {c.extensiones.cubiertas} {c.extensiones.cubiertas === 1 ? 'extensión' : 'extensiones'} (ya estaban pagas o incluidas). Cuentan como extensión con $0.</li>}
+            {c.extensiones.cubiertas > 0 && <li><b>A $0, ya cubiertas:</b> {c.extensiones.cubiertas} {c.extensiones.cubiertas === 1 ? 'extensión' : 'extensiones'} (ya estaban pagas o incluidas). No tienen cobro propio: no suman en la caja ni entran en el promedio por extensión.</li>}
             {c.extensiones.pendientes > 0 && <li><b>Con cobro pendiente:</b> {c.extensiones.pendientes} {c.extensiones.pendientes === 1 ? 'extensión' : 'extensiones'} con algo por cobrar. Se registran desde Salidas.</li>}
           </ul>
         </section>

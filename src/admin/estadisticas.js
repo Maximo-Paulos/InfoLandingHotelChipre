@@ -139,11 +139,14 @@ const conMontos = (r, cotizaciones) => {
 
 // LO QUE DEJARON LAS EXTENSIONES DE ESTADÍA en un período. Cada COBRO de una extensión es un movimiento propio, con SU día y SU medio de pago (el pago original de la reserva no se toca ni se mezcla):
 //   · ingresos: los cobros fechados dentro del período; si estaban en pesos, se pasan a dólar con la cotización de SU día (si no hay cotización de ese día, se cuentan aparte: sinCotizacion).
-//   · promedio por extensión: lo cobrado ÷ las extensiones que tuvieron algún cobro en el período + las que se hicieron «a $0, ya cubiertas» en el período (entran con $0).
+//   · promedio por extensión: SOLO cobros reales y vigentes de extensiones (monto > 0, ya convertidos a dólar) fechados en el período ÷ la cantidad de extensiones DISTINTAS que tienen esos cobros
+//     (una extensión con varios cobros cuenta una sola vez). Quedan afuera, del numerador y del denominador: las extensiones a $0 «ya cubiertas» (sin movimiento propio), la «Factura aparte / Sin cobro»
+//     (obra social) y el pago original de la reserva. Esas dos se devuelven aparte (cubiertas, facturaAparte) solo para informar.
 //   · factura aparte (obra social: el canal no cobra) NO genera cobros ni entra en ingresos ni en el promedio: se devuelve aparte, con sus noches, para conciliar la factura.
 //   datos: { cobros: [{ id, extension_id, fecha, monto, moneda, medio_pago, cargado_por, … }], extensiones: [{ id, fecha, noches, cobertura, … }] } · rango: { desde, hasta }
 export function resumenExtensiones(datos, cotizaciones, { desde, hasta }) {
-  const cobros = (datos?.cobros ?? []).filter((c) => c.fecha >= desde && c.fecha <= hasta);
+  // Un cobro real y vigente: con monto mayor que cero y sin anular (la base ya manda solo los vigentes; acá se vuelve a cuidar para que un $0 o un cobro anulado nunca entren en las cuentas).
+  const cobros = (datos?.cobros ?? []).filter((c) => c.fecha >= desde && c.fecha <= hasta && Number(c.monto) > 0 && !c.anulado_en);
   const exts = (datos?.extensiones ?? []).filter((x) => x.fecha >= desde && x.fecha <= hasta);
   const conUsd = cobros.map((c) => {
     const v = c.moneda === 'USD' ? 1 : ventaEn(cotizaciones, c.fecha);
@@ -153,7 +156,8 @@ export function resumenExtensiones(datos, cotizaciones, { desde, hasta }) {
   const cubiertas = exts.filter((x) => x.cobertura === 'cubierta');
   const aparte = exts.filter((x) => x.cobertura === 'factura_aparte');
   const conCobro = exts.filter((x) => x.cobertura === 'cobro');
-  const cuentan = new Set(cobros.map((c) => c.extension_id)).size + cubiertas.length;
+  // Numerador y denominador salen de LOS MISMOS cobros (los que se pudieron pasar a dólar): una extensión cuenta una sola vez aunque tenga varios cobros.
+  const cuentan = new Set(ok.map((c) => c.extension_id)).size;
   const ingresosUsd = suma(ok.map((c) => c.usd));
   return {
     cobros: conUsd,
@@ -323,7 +327,7 @@ export function calcular(datos, cotizaciones, rango, anterior = null) {
 export function caja(datos, rango) {
   const { reservas } = recortar({ reservas: datos.reservas, huespedes: [] }, rango);
   // Cobros de extensiones: cada uno con SU día, SU medio y SU moneda (el pago original de la reserva queda como está). Extensiones sin cobro: a $0 ya cubiertas y factura aparte (a conciliar).
-  const cobrosExt = (datos.cobros ?? []).filter((c) => c.fecha >= rango.desde && c.fecha <= rango.hasta);
+  const cobrosExt = (datos.cobros ?? []).filter((c) => c.fecha >= rango.desde && c.fecha <= rango.hasta && Number(c.monto) > 0 && !c.anulado_en);
   const extsRango = (datos.extensiones ?? []).filter((x) => x.fecha >= rango.desde && x.fecha <= rango.hasta);
   const pendientes = (datos.pendientes ?? []).filter((r) => r.fecha_cobro >= rango.desde && r.fecha_cobro <= rango.hasta)
     .sort((a, b) => (a.creado < b.creado ? 1 : a.creado > b.creado ? -1 : b.id - a.id));
