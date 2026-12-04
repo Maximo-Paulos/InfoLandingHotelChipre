@@ -2385,7 +2385,13 @@ $$;
 
 -- Tilda (o destilda) la SALIDA EFECTIVA: los huéspedes ya dejaron la habitación. No es el cierre administrativo del registro de huéspedes. Lo puede hacer recepción o el dueño; recepción solo en
 -- reservas que ve.
-create or replace function public.recepcion_salida_marcar(p_clave text, p_id bigint, p_salio boolean default true)
+-- Reglas de corrección de movimientos, evaluadas con el reloj del servidor.
+create or replace function private.movimiento_recepcion_en_plazo(p_evento timestamptz, p_ahora timestamptz)
+returns boolean language sql immutable security definer set search_path = '' as $$
+  select p_evento is not null and p_evento <= p_ahora and p_ahora < p_evento + interval '10 minutes';
+$$;
+
+create or replace function private.recepcion_salida_marcar_core(p_clave text, p_id bigint, p_salio boolean, p_motivo text)
 returns json language plpgsql security definer set search_path = '' as $$
 declare
   r text;
@@ -2394,35 +2400,91 @@ declare
   v_actor jsonb;
   v_dueno boolean;
   v_quien text;
+  v_rol text;
+  v_ahora timestamptz := clock_timestamp();
+  v_motivo text := nullif(left(btrim(coalesce(p_motivo, '')), 500), '');
+  v_salida_previa timestamptz;
+  v_tiene_historial boolean;
+  v_es_correccion boolean;
+  v_original timestamptz;
+  v_salio boolean := coalesce(p_salio, true);
+  v_antes jsonb;
+  v_despues jsonb;
+  v_accion text;
 begin
   r := private.comprobar_recepcion(p_clave);
-  if r <> 'ok' then
-    return json_build_object('ok', false, 'error', r);
-  end if;
+  if r <> 'ok' then return json_build_object('ok', false, 'error', r); end if;
   select * into cfg from private.checkin_config where id = 1;
   v_actor := private.actor(p_clave);
   v_dueno := coalesce((v_actor ->> 'dueno')::boolean, false);
+  v_rol := case when v_dueno then 'admin' else 'recepcion' end;
   v_quien := coalesce(v_actor ->> 'alias', case when v_dueno then 'Dueño' else 'Recepción' end);
   select * into e from private.estadias where id = p_id for update;
-  if not found then
-    return json_build_object('ok', false, 'error', 'no_existe');
-  end if;
-  if e.anulada_en is not null then
-    return json_build_object('ok', false, 'error', 'reserva_anulada');
-  end if;
+  if not found then return json_build_object('ok', false, 'error', 'no_existe'); end if;
+  if e.anulada_en is not null then return json_build_object('ok', false, 'error', 'reserva_anulada'); end if;
   if not v_dueno and not private.estadia_visible(e.id, cfg.dias_recepcion) then
     return json_build_object('ok', false, 'error', 'reserva_vencida');
   end if;
-  if coalesce(p_salio, true) then
-    if e.salio_en is null then
-      update private.estadias set salio_en = now(), salio_por = v_quien where id = e.id;
-      perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'salida_marcar', null, jsonb_build_object('estadia', e.id, 'numero', e.numero, 'por', v_quien));
-    end if;
-  elsif e.salio_en is not null then
-    update private.estadias set salio_en = null, salio_por = null where id = e.id;
-    perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'salida_desmarcar', null, jsonb_build_object('estadia', e.id, 'numero', e.numero, 'por', v_quien));
+
+  v_salida_previa := e.salio_en;
+  if v_salio = (v_salida_previa is not null) then
+    return json_build_object('ok', true, 'sin_cambios', true);
   end if;
+  select exists (
+    select 1 from private.checkin_auditoria au
+     where au.detalle ->> 'estadia' = e.id::text
+       and au.accion in ('salida_marcar', 'salida_desmarcar', 'salida_correccion')
+  ) into v_tiene_historial;
+  v_es_correccion := (not v_salio and v_salida_previa is not null) or (v_salio and v_salida_previa is null and v_tiene_historial);
+
+  if v_es_correccion then
+    select min(au.en) into v_original
+      from private.checkin_auditoria au
+     where au.detalle ->> 'estadia' = e.id::text and au.accion = 'salida_marcar';
+    -- En una salida antigua aún marcada, la columna timestamptz es una hora fiable aunque el auditoría antiguo no la copiara.
+    if v_original is null and v_salida_previa is not null then v_original := v_salida_previa; end if;
+    if not v_dueno then
+      if v_original is null then
+        return json_build_object('ok', false, 'error', 'correccion_legacy_solo_dueno');
+      end if;
+      if not private.movimiento_recepcion_en_plazo(v_original, v_ahora) then
+        return json_build_object('ok', false, 'error', 'correccion_solo_dueno');
+      end if;
+    elsif (v_original is null or v_ahora >= v_original + interval '10 minutes') and v_motivo is null then
+      return json_build_object('ok', false, 'error', 'motivo_obligatorio');
+    end if;
+  end if;
+
+  v_antes := jsonb_build_object('salio_en', v_salida_previa, 'salio_por', e.salio_por);
+  if v_salio then
+    update private.estadias set salio_en = v_ahora, salio_por = v_quien where id = e.id;
+    v_despues := jsonb_build_object('salio_en', v_ahora, 'salio_por', v_quien);
+  else
+    update private.estadias set salio_en = null, salio_por = null where id = e.id;
+    v_despues := jsonb_build_object('salio_en', null, 'salio_por', null);
+  end if;
+  v_accion := case when v_es_correccion then 'salida_correccion' else 'salida_marcar' end;
+  perform private.auditar(v_rol, v_accion, null, jsonb_build_object(
+    'estadia', e.id, 'numero', e.numero, 'por', v_quien, 'rol', v_rol,
+    'evento_original_en', coalesce(v_original, v_ahora), 'anterior', v_antes, 'nuevo', v_despues, 'motivo', v_motivo
+  ));
   return json_build_object('ok', true);
+end;
+$$;
+
+-- Compatibilidad: la RPC antigua sigue segura; una corrección tardía sin motivo se rechaza.
+create or replace function public.recepcion_salida_marcar(p_clave text, p_id bigint, p_salio boolean default true)
+returns json language plpgsql security definer set search_path = '' as $$
+begin
+  return private.recepcion_salida_marcar_core(p_clave, p_id, p_salio, null);
+end;
+$$;
+
+-- La UI usa esta variante para entregar el motivo, pero autorización y antigüedad se deciden en servidor.
+create or replace function public.recepcion_salida_corregir(p_clave text, p_id bigint, p_salio boolean, p_motivo text default null)
+returns json language plpgsql security definer set search_path = '' as $$
+begin
+  return private.recepcion_salida_marcar_core(p_clave, p_id, p_salio, p_motivo);
 end;
 $$;
 
