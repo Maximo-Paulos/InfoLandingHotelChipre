@@ -48,22 +48,30 @@ const fakeFetch = async (url, init) => {
   llamadas.push({ url, init });
   return { ok: true, json: async () => ({ ok: true, fecha: '2026-12-04', cantidad: 2, motivo: 'encolado' }) };
 };
-const request = async (handler, { method = 'GET', auth, body } = {}) => {
+const request = async (handler, { method = 'GET', auth, schedule, body } = {}) => {
   const res = response();
-  await handler({ method, headers: auth ? { authorization: auth } : {}, body }, res);
+  const headers = {};
+  if (auth) headers.authorization = auth;
+  if (schedule) headers['x-vercel-cron-schedule'] = schedule;
+  await handler({ method, headers, body }, res);
   return res;
+};
 };
 const disabled = crearManejadorSalidasDiarias({ env: {}, fetcher: fakeFetch });
 r = await request(disabled);
 check(r.statusCode === 503 && llamadas.length === 0, 'sin secretos la ruta está desactivada');
+const configuredButDisabled = crearManejadorSalidasDiarias({ env: { SALIDAS_CRON_SECRETO: 'cron-sintetico', PUSH_SECRETO: 'push-sintetico' }, fetcher: fakeFetch });
+r = await request(configuredButDisabled);
+check(r.statusCode === 503 && llamadas.length === 0, 'sin bandera de activación no corre aunque existan secretos');
 const handler = crearManejadorSalidasDiarias({
-  env: { SALIDAS_CRON_SECRETO: 'cron-sintetico', PUSH_SECRETO: 'push-sintetico' },
+  env: { SALIDAS_CRON_HABILITADO: 'true', SALIDAS_CRON_SECRETO: 'cron-sintetico', PUSH_SECRETO: 'push-sintetico' },
   fetcher: fakeFetch, supabaseUrl: 'https://db.example.invalid', supabaseKey: 'clave-publishable-sintetica'
 });
-r = await request(handler, { auth: 'Bearer incorrecto' });
-check(r.statusCode === 401 && llamadas.length === 0, 'rechaza llamadas sin token de cron');
 r = await request(handler, { auth: 'Bearer cron-sintetico' });
-const rpc = llamadas.at(-1);
+check(r.statusCode === 403 && llamadas.length === 0, 'exige el encabezado de un disparador cron');
+r = await request(handler, { auth: 'Bearer incorrecto', schedule: '0 13 * * *' });
+check(r.statusCode === 401 && llamadas.length === 0, 'rechaza llamadas sin token de cron');
+r = await request(handler, { auth: 'Bearer cron-sintetico', schedule: '0 13 * * *' });
 check(r.statusCode === 200 && r.body.cantidad === 2, 'devuelve solo estado agregado');
 check(rpc.url.endsWith('/rpc/push_salidas_diarias') && JSON.parse(rpc.init.body).p_secreto === 'push-sintetico', 'reutiliza el RPC protegido de Supabase');
 check(!JSON.stringify(rpc.init).includes('nombre') && !JSON.stringify(rpc.init).includes('habitacion'), 'no envía PII al RPC');
