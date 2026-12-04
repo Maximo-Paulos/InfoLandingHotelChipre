@@ -11,6 +11,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { sendNotification, setVapidDetails } from 'web-push';
 import { SUPABASE_KEY, SUPABASE_URL } from '../src/config.js';
+import { enviarCorreoOperativo } from './correo-prueba.js';
 
 const MAX_CELULARES = 200;
 const iguales = (a, b) => {
@@ -32,7 +33,7 @@ async function limpiarEnBase(endpoints, env) {
 }
 
 // crearManejador permite probarla sin Apple ni Google: se le pasa un `enviar` falso.
-export function crearManejador({ enviar = sendNotification, configurarVapid = setVapidDetails, limpiar = limpiarEnBase, env = process.env } = {}) {
+export function crearManejador({ enviar = sendNotification, configurarVapid = setVapidDetails, limpiar = limpiarEnBase, copiarCorreo = enviarCorreoOperativo, env = process.env } = {}) {
   return async function manejador(req, res) {
     if (req.method !== 'POST') {
       res.setHeader?.('allow', 'POST');
@@ -70,7 +71,10 @@ export function crearManejador({ enviar = sendNotification, configurarVapid = se
       else if ([404, 410].includes(r.reason?.statusCode)) vencidos.push(suscripciones[i].endpoint);
     });
     if (vencidos.length) await limpiar(vencidos, env);
-    return res.status(200).json({ ok: true, enviados, fallidos: suscripciones.length - enviados - vencidos.length, vencidos: vencidos.length });
+    let correo = { estado: 'sin_audiencia_dueno' };
+    try { correo = await copiarCorreo({ tipo: cuerpo?.tipo, tag, suscripciones, env }); }
+    catch { correo = { estado: 'correo_fallo' }; }
+    return res.status(200).json({ ok: true, enviados, fallidos: suscripciones.length - enviados - vencidos.length, vencidos: vencidos.length, correo: correo?.estado ?? 'correo_no_disponible' });
   };
 }
 

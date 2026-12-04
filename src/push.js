@@ -1,6 +1,6 @@
 import { VAPID_PUBLICA } from './config.js';
 import { pushDesuscribir, pushEstado, pushPrueba, pushSuscribir } from './checkin/checkinApi.js';
-import { etiquetaDispositivo, leerSesion } from './sesion.js';
+import { etiquetaDispositivo, leerSesion, perfilGuardado } from './sesion.js';
 
 // Avisos en el celular (notificaciones push) para el personal. Se activan con un botón en cada celular (lo exigen iPhone y Android), y cada celular queda
 // atado a su sesión en la base: si la sesión se cierra o vence, deja de recibir. El texto de los avisos lo manda la base (ver supabase/estadias.sql y api/push.js).
@@ -95,6 +95,18 @@ export async function apagarAlSalir(token) {
   if (sub) await pushDesuscribir(token, sub.endpoint);
 }
 
+export async function probarCorreoAviso() {
+  const sesion = leerSesion();
+  if (!sesion || perfilGuardado()?.dueno !== true) throw error('correo_solo_dueno');
+  const r = await fetch('/api/correo-prueba', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token: sesion.token })
+  });
+  const resultado = await r.json().catch(() => ({}));
+  if (!r.ok || resultado.ok !== true) throw error(resultado.estado ?? 'correo_fallo_unico_intento');
+  return resultado;
+}
+
 export async function probarAviso() {
   const sesion = leerSesion();
   const sub = await suscripcionActual();
@@ -123,6 +135,12 @@ export function iniciarAvisos() {
 }
 
 export const MENSAJES_AVISOS = {
+  correo_no_configurado: 'El push de prueba se envió; el correo está apagado o todavía no tiene transporte configurado.',
+  correo_solo_dueno: 'Solo el dueño puede pedir el correo de prueba.',
+  prueba_ya_usada: 'El único correo de prueba autorizado ya se usó; no se volverá a enviar.',
+  correo_fallo_unico_intento: 'El correo de prueba no se pudo confirmar. Por seguridad no se reintentará automáticamente.',
+  no_se_pudo_autorizar: 'El correo de prueba no pudo autorizarse; no se envió.',
+
   instalar: 'En iPhone los avisos funcionan solo desde el ícono de la pantalla de inicio. Cerrá esto y abrí la app desde ese ícono.',
   no_soportado: 'Este navegador no permite avisos. Probá con Chrome, o instalá la app en la pantalla de inicio.',
   permiso_denegado: 'Los avisos están bloqueados. Para activarlos: Ajustes del celular → Notificaciones → buscá esta app y permitilas. Después volvé acá y tocá «Activar avisos».',
