@@ -28,7 +28,8 @@ export const recepcionFotoPermiso = (clave, id) => rpc('recepcion_foto_permiso',
 // la reserva queda abierta hasta que entren todos.
 const deReserva = (r) => ({
   p_habitacion: r.habitacion, p_monto: r.monto, p_moneda: r.moneda, p_medio_pago: r.medioPago, p_fecha: r.fecha, p_pago_hotel: r.pagoHotel ?? null, p_fecha_sena: r.fechaSena ?? null,
-  p_noches: r.noches ?? null, p_canal: r.canal ?? null, p_categoria: r.categoria ?? null, p_huespedes: r.huespedes ?? null
+  p_noches: r.noches ?? null, p_canal: r.canal ?? null, p_categoria: r.categoria ?? null, p_huespedes: r.huespedes ?? null,
+  p_llegada_real: r.llegadaReal ?? null
 });
 export const recepcionReservaNueva = (clave, r) => rpc('recepcion_reserva_nueva', { p_clave: clave, ...deReserva(r) });
 // Apaga el código que se ve (no cierra la reserva: si faltan huéspedes sigue abierta) o, con extender, le da más minutos.
