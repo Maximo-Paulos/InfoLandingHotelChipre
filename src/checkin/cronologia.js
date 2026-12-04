@@ -58,6 +58,8 @@ export function fechasReserva(fila) {
   const out = [];
   out.push({ titulo: 'Llegada prevista', valor: f.llegada_prevista ? diaTexto(f.llegada_prevista) : 'No consta (reserva abierta sin anotar antes)' });
   out.push({ titulo: 'Alta en la app', valor: f.alta ? momentoAR(f.alta) : 'No consta', nota: f.alta_por ? `por ${f.alta_por}` : 'quién: sin dato' });
+  if (f.llegada_real) out.push({ titulo: 'Llegada real (recepción)', valor: momentoAR(f.llegada_real), nota: f.llegada_real_por ? `por ${f.llegada_real_por}` : 'quién: sin dato' });
+  if (f.noche_operativa) out.push({ titulo: 'Noche operativa', valor: diaTexto(f.noche_operativa), nota: 'Fecha usada para calcular la salida prevista' });
   if (f.tipo !== 'anotada') {
     out.push({ titulo: 'Ingreso real (check-in del huésped)', valor: f.ingreso_real ? momentoAR(f.ingreso_real) : f.ingreso_a_mano ? 'No consta: solo hay check-in cargado a mano' : 'Todavía no ingresó nadie', nota: f.ingreso_a_mano ? `Cargado a mano el ${momentoAR(f.ingreso_a_mano)}` : undefined });
     out.push({ titulo: 'Salida efectiva', valor: f.salio_en ? momentoAR(f.salio_en) : 'Todavía no marcada', nota: f.salio_en ? (f.salio_por ? `por ${f.salio_por}` : 'quién: sin dato') : undefined });
