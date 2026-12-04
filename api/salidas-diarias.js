@@ -17,10 +17,10 @@ export function crearManejadorSalidasDiarias({
       res.setHeader?.('allow', 'GET, POST');
       return res.status(405).json({ ok: false, error: 'metodo' });
     }
-    if (!env.SALIDAS_CRON_SECRETO || !env.PUSH_SECRETO) {
+    if (env.SALIDAS_CRON_HABILITADO !== 'true' || !env.SALIDAS_CRON_SECRETO || !env.PUSH_SECRETO) {
       return res.status(503).json({ ok: false, error: 'desactivado' });
     }
-    if (!mismo(req.headers?.authorization ?? '', `Bearer ${env.SALIDAS_CRON_SECRETO}`)) {
+    if (!req.headers?.['x-vercel-cron-schedule']) {\n      return res.status(403).json({ ok: false, error: 'disparador_requerido' });\n    }\n    if (!mismo(req.headers?.authorization ?? '', `Bearer ${env.SALIDAS_CRON_SECRETO}`)) {
       return res.status(401).json({ ok: false, error: 'no_autorizado' });
     }
     try {
