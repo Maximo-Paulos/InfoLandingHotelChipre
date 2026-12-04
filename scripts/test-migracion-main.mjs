@@ -141,10 +141,10 @@ const permisosCambiados = antesF.filter((f) => mapaF.has(f.sig) && mapaF.get(f.s
 ok(permisosCambiados.length === 0, `y con los MISMOS permisos de ejecución${permisosCambiados.length ? `: cambian ${permisosCambiados.slice(0, 5).join(', ')}` : ''}`);
 const nuevas = despuesF.filter((f) => !antesF.some((x) => x.sig === f.sig));
 const nuevasPublicas = nuevas.filter((f) => f.esq === 'public');
-const publicasPidenClave = nuevasPublicas.filter((f) => !f.sig.startsWith('push_salidas_diarias('));
-const publicasConSecreto = nuevasPublicas.filter((f) => f.sig === 'push_salidas_diarias(text, date)');
-ok(nuevasPublicas.length >= 8 && publicasConSecreto.length === 1 && publicasPidenClave.every((f) => (f.sig.startsWith('admin_') || f.sig.startsWith('recepcion_')) && f.sig.includes('(text')), 'las nuevas funciones públicas exigen clave de usuario, salvo el RPC de cron protegido por secreto');
-const formasDespues = [];
+const sinPrefijoPublic = (f) => f.sig.replace(/^public\\./, '');
+const publicasPidenClave = nuevasPublicas.filter((f) => !sinPrefijoPublic(f).startsWith('push_salidas_diarias('));
+const publicasConSecreto = nuevasPublicas.filter((f) => sinPrefijoPublic(f) === 'push_salidas_diarias(text, date)');
+ok(nuevasPublicas.length >= 8 && publicasConSecreto.length === 1 && publicasPidenClave.every((f) => (sinPrefijoPublic(f).startsWith('admin_') || sinPrefijoPublic(f).startsWith('recepcion_')) && sinPrefijoPublic(f).includes('(text')), 'las nuevas funciones públicas exigen clave de usuario, salvo el RPC de cron protegido por secreto');
 for (const [nombre, args] of LECTURAS) formasDespues.push([nombre, forma(await llamar(nombre, args))]);
 const roturas = LECTURAS.flatMap(([nombre], i) => faltan(formasAntes[i][1], formasDespues[i][1]).map((r) => `${nombre}${r}`));
 ok(roturas.length === 0, `lo que lee la guía publicada sigue trayendo TODAS sus claves de antes (solo se agregaron)${roturas.length ? `: ${roturas.slice(0, 6).join(', ')}` : ''}`);
