@@ -36,7 +36,7 @@ const TIPOS_CORREO = Object.freeze({
 // montos, direcciones ni identificadores de reservas.
 export function payloadCopiaCorreo({ tipo, fecha } = {}) {
   const asunto = TIPOS_CORREO[tipo];
-  if (!asunto || typeof fecha !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(fecha)) return null;
+  if (!asunto || typeof fecha !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return null;
   return Object.freeze({
     subject: `Hotel Chipre · ${asunto}`,
     text: `${asunto} · ${fecha} (hora de Buenos Aires).`,
