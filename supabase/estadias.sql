@@ -2803,7 +2803,7 @@ declare
   v_cola bigint;
 begin
   select * into cfg from private.push_config where id = 1;
-  select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth,
+  select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth, 'rol', s.rol,
                                                 'url', case when p_tipo = 'salidas_diarias' then '#/recepcion/salidas' when s.rol = 'admin' then '#/admin' when p_tipo = 'anotada' then '#/recepcion/reservas' else '#/recepcion' end)), '[]'::jsonb), count(*)::int
     into v_subs, v_n
     from private.push_suscripciones s
@@ -2821,7 +2821,7 @@ begin
      and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'net' and p.proname = 'http_post') then
     execute 'select net.http_post(url := $1, headers := $2, body := $3, timeout_milliseconds := 10000)'
       using cfg.url, jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || cfg.secreto),
-            jsonb_build_object('titulo', left(p_titulo, 100), 'cuerpo', left(p_cuerpo, 250), 'tag', p_tag, 'suscripciones', v_subs);
+            jsonb_build_object('titulo', left(p_titulo, 100), 'cuerpo', left(p_cuerpo, 250), 'tag', p_tag, 'tipo', p_tipo, 'suscripciones', v_subs);
     update private.push_cola set enviado = true where id = v_cola;
   end if;
 exception when others then
