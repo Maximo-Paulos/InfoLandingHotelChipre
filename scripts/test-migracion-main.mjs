@@ -141,7 +141,7 @@ const permisosCambiados = antesF.filter((f) => mapaF.has(f.sig) && mapaF.get(f.s
 ok(permisosCambiados.length === 0, `y con los MISMOS permisos de ejecución${permisosCambiados.length ? `: cambian ${permisosCambiados.slice(0, 5).join(', ')}` : ''}`);
 const nuevas = despuesF.filter((f) => !antesF.some((x) => x.sig === f.sig));
 const nuevasPublicas = nuevas.filter((f) => f.esq === 'public');
-const sinPrefijoPublic = (f) => f.sig.replace(/^public\\./, '');
+const sinPrefijoPublic = (f) => f.sig.startsWith('public.') ? f.sig.slice('public.'.length) : f.sig;
 const publicasPidenClave = nuevasPublicas.filter((f) => !sinPrefijoPublic(f).startsWith('push_salidas_diarias('));
 const publicasConSecreto = nuevasPublicas.filter((f) => sinPrefijoPublic(f) === 'push_salidas_diarias(text, date)');
 ok(nuevasPublicas.length >= 8 && publicasConSecreto.length === 1 && publicasPidenClave.every((f) => (sinPrefijoPublic(f).startsWith('admin_') || sinPrefijoPublic(f).startsWith('recepcion_')) && sinPrefijoPublic(f).includes('(text')), 'las nuevas funciones públicas exigen clave de usuario, salvo el RPC de cron protegido por secreto');
