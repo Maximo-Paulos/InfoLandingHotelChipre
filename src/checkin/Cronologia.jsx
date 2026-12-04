@@ -5,7 +5,7 @@ import Modal from './Modal.jsx';
 import { numeroTexto } from './proximas.js';
 import { cobroLinea, plata } from './ReservaForm.jsx';
 
-// La CRONOLOGÍA de una reserva: cada cosa que se sabe, por separado (llegada prevista, alta, ingreso real, check-in cargado a mano, cada extensión y cada cobro, cierre administrativo del
+// La CRONOLOGÍA de una reserva: cada cosa que se sabe, por separado (llegada prevista, alta, llegada real de recepción, noche operativa, ingreso real, check-in cargado a mano, cada extensión y cada cobro, cierre administrativo del
 // registro, salida efectiva), con fecha y hora de Buenos Aires y quién lo hizo cuando consta. Lo que no consta se dice («sin hora registrada», «quién: sin dato»): no se inventa.
 //   clave: la sesión · tipo: 'e' (reserva armada) | 'a' (anotada) · id · onCerrar() · salir(): si la sesión ya no vale
 export default function Cronologia({ clave, tipo, id, onCerrar, salir }) {

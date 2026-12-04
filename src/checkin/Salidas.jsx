@@ -72,7 +72,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
     const clase = salio ? 'salio' : sinFecha ? 'sin-fecha' : s.dias_para < 0 ? 'atrasada' : s.dias_para === 0 ? 'hoy' : '';
     const nombres = (s.ingresaron ?? []).join(', ');
     const extra = Number(s.noches_extra) > 0 ? ' + extensiones' : '';
-    const fuente = s.salida_fuente === 'noches' ? `llegada ${s.llegada_fuente === 'alta' ? '(día del alta: no hay llegada anotada) ' : ''}+ noches${extra}` : s.salida_fuente === 'conocida' ? `fecha conocida (la completó ${s.completado_por ?? 'el dueño'})${extra}` : null;
+    const fuente = s.salida_fuente === 'noches' ? `llegada ${s.llegada_fuente === 'real' ? '(hora real registrada) ' : s.llegada_fuente === 'alta' ? '(día del alta: no hay llegada anotada) ' : ''}+ noches${extra}` : s.salida_fuente === 'conocida' ? `fecha conocida (la completó ${s.completado_por ?? 'el dueño'})${extra}` : null;
     const noSale = s.canal_cobra === false;
     return (
       <li key={s.id} className={`sal-card ${clase}`}>
@@ -85,10 +85,10 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           <span className={`sal-cuando ${clase}`}>
             {salio ? `Salió${s.salio_por ? ` · lo marcó ${s.salio_por}` : ''}`
               : sinFecha ? 'No se sabe cuándo sale (reserva vieja sin noches)'
-              : s.dias_para < 0 ? `Salida no registrada · prevista ${fechaCorta(s.salida)}`
-              : `Sale ${cuando(s.dias_para).toLowerCase()} · ${fechaCorta(s.salida)}`}
+              : s.dias_para < 0 ? `Salida no registrada · prevista ${fechaCorta(s.salida)}${s.salida_hora ? ` · ${s.salida_hora}` : ''}`
+              : `Sale ${cuando(s.dias_para).toLowerCase()} · ${fechaCorta(s.salida)}${s.salida_hora ? ` · ${s.salida_hora}` : ''}`}
           </span>
-          <span className="pp-det">{[s.llegada ? `Llegada ${fechaCorta(s.llegada)}${s.llegada_fuente === 'alta' ? ' (según el alta)' : ' (anotada)'}` : null, s.noches_total != null ? `${nochesTexto(s.noches_total)}${Number(s.noches_extra) > 0 ? ` (${s.noches} + ${s.noches_extra} de extensión)` : ''}` : 'noches sin cargar', personas(s.con_checkin), s.categoria].filter(Boolean).join(' · ')}</span>
+          <span className="pp-det">{[s.llegada ? `Llegada ${fechaCorta(s.llegada)}${s.llegada_fuente === 'real' ? ' (hora real registrada)' : s.llegada_fuente === 'alta' ? ' (según el alta)' : ' (anotada)'}` : null, s.noches_total != null ? `${nochesTexto(s.noches_total)}${Number(s.noches_extra) > 0 ? ` (${s.noches} + ${s.noches_extra} de extensión)` : ''}` : 'noches sin cargar', personas(s.con_checkin), s.categoria].filter(Boolean).join(' · ')}</span>
           {fuente && !sinFecha && <span className="pp-det sal-fuente">Salida calculada: {fuente}</span>}
           {s.titular && nombres && <span className="pp-nombres">{nombres}</span>}
           <span className="pp-det sal-original"><b>Cobro original:</b> {cobroLinea(s)}</span>
