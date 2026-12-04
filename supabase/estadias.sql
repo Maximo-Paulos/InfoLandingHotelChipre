@@ -419,29 +419,6 @@ $$;
 -- Cuándo llegó una reserva (base para calcular la salida): la fecha de ingreso de su reserva anotada (si salió de una) o el día del alta (hora argentina).
 -- No es el check-in real del huésped (eso es checkins.creado) ni equivale a él: es la fecha desde la que se cuentan las noches.
 drop function if exists public.recepcion_estadia_extender(text, bigint, int, numeric, int, text);
--- Variante de reserva rápida que conserva la llegada real, sin cambiar la firma usada por pantallas anteriores.
--- p_llegada_real es obligatorio para que el alta no se confunda con la hora real de llegada.
-create or replace function public.recepcion_reserva_nueva(
-  p_clave text, p_habitacion text, p_monto numeric, p_moneda text, p_medio_pago int, p_fecha date,
-  p_pago_hotel numeric, p_fecha_sena date, p_noches int, p_canal int, p_categoria int, p_huespedes int, p_llegada_real timestamptz
-)
-returns json language plpgsql security definer set search_path = '' as $
-declare
-  r text;
-  cfg private.checkin_config;
-begin
-  r := private.comprobar_recepcion(p_clave);
-  if r <> 'ok' then
-    return json_build_object('ok', false, 'error', r);
-  end if;
-  select * into cfg from private.checkin_config where id = 1;
-  if not cfg.activo then
-    return json_build_object('ok', false, 'error', 'no_disponible');
-  end if;
-  return private.estadia_crear_con_llegada(private.actor(p_clave), p_habitacion, p_monto, p_moneda, p_medio_pago, p_fecha,
-                                            p_pago_hotel, p_fecha_sena, p_noches, p_canal, p_categoria, p_huespedes, p_llegada_real);
-end;
-$;
 
 create or replace function private.estadia_llegada(p_id bigint)
 returns date language sql stable security definer set search_path = '' as $$
@@ -963,7 +940,7 @@ begin
   end if;
   return v;
 end;
-$;
+$$;
 
 -- Abre una reserva nueva (sin anotar antes) y deja a esta persona con su primer código. La reserva que tuviera a la vista no se pierde: sigue abierta,
 -- en la lista de reservas abiertas, si todavía le faltan huéspedes. Todo es obligatorio, incluida la cantidad de huéspedes.
@@ -982,6 +959,30 @@ begin
     return json_build_object('ok', false, 'error', 'no_disponible');
   end if;
   return private.estadia_crear(private.actor(p_clave), p_habitacion, p_monto, p_moneda, p_medio_pago, p_fecha, p_pago_hotel, p_fecha_sena, p_noches, p_canal, p_categoria, p_huespedes);
+end;
+$$;
+
+-- Variante de reserva rápida que conserva la llegada real, sin cambiar la firma usada por pantallas anteriores.
+-- p_llegada_real es obligatorio para que el alta no se confunda con la hora real de llegada.
+create or replace function public.recepcion_reserva_nueva(
+  p_clave text, p_habitacion text, p_monto numeric, p_moneda text, p_medio_pago int, p_fecha date,
+  p_pago_hotel numeric, p_fecha_sena date, p_noches int, p_canal int, p_categoria int, p_huespedes int, p_llegada_real timestamptz
+)
+returns json language plpgsql security definer set search_path = '' as $
+declare
+  r text;
+  cfg private.checkin_config;
+begin
+  r := private.comprobar_recepcion(p_clave);
+  if r <> 'ok' then
+    return json_build_object('ok', false, 'error', r);
+  end if;
+  select * into cfg from private.checkin_config where id = 1;
+  if not cfg.activo then
+    return json_build_object('ok', false, 'error', 'no_disponible');
+  end if;
+  return private.estadia_crear_con_llegada(private.actor(p_clave), p_habitacion, p_monto, p_moneda, p_medio_pago, p_fecha,
+                                            p_pago_hotel, p_fecha_sena, p_noches, p_canal, p_categoria, p_huespedes, p_llegada_real);
 end;
 $$;
 
