@@ -2385,7 +2385,13 @@ $$;
 
 -- Tilda (o destilda) la SALIDA EFECTIVA: los huéspedes ya dejaron la habitación. No es el cierre administrativo del registro de huéspedes. Lo puede hacer recepción o el dueño; recepción solo en
 -- reservas que ve.
-create or replace function public.recepcion_salida_marcar(p_clave text, p_id bigint, p_salio boolean default true)
+-- Reglas de corrección de movimientos, evaluadas con el reloj del servidor.
+create or replace function private.movimiento_recepcion_en_plazo(p_evento timestamptz, p_ahora timestamptz)
+returns boolean language sql immutable security definer set search_path = '' as $$
+  select p_evento is not null and p_evento <= p_ahora and p_ahora < p_evento + interval '10 minutes';
+$$;
+
+create or replace function private.recepcion_salida_marcar_core(p_clave text, p_id bigint, p_salio boolean, p_motivo text)
 returns json language plpgsql security definer set search_path = '' as $$
 declare
   r text;
@@ -2394,35 +2400,91 @@ declare
   v_actor jsonb;
   v_dueno boolean;
   v_quien text;
+  v_rol text;
+  v_ahora timestamptz := clock_timestamp();
+  v_motivo text := nullif(left(btrim(coalesce(p_motivo, '')), 500), '');
+  v_salida_previa timestamptz;
+  v_tiene_historial boolean;
+  v_es_correccion boolean;
+  v_original timestamptz;
+  v_salio boolean := coalesce(p_salio, true);
+  v_antes jsonb;
+  v_despues jsonb;
+  v_accion text;
 begin
   r := private.comprobar_recepcion(p_clave);
-  if r <> 'ok' then
-    return json_build_object('ok', false, 'error', r);
-  end if;
+  if r <> 'ok' then return json_build_object('ok', false, 'error', r); end if;
   select * into cfg from private.checkin_config where id = 1;
   v_actor := private.actor(p_clave);
   v_dueno := coalesce((v_actor ->> 'dueno')::boolean, false);
+  v_rol := case when v_dueno then 'admin' else 'recepcion' end;
   v_quien := coalesce(v_actor ->> 'alias', case when v_dueno then 'Dueño' else 'Recepción' end);
   select * into e from private.estadias where id = p_id for update;
-  if not found then
-    return json_build_object('ok', false, 'error', 'no_existe');
-  end if;
-  if e.anulada_en is not null then
-    return json_build_object('ok', false, 'error', 'reserva_anulada');
-  end if;
+  if not found then return json_build_object('ok', false, 'error', 'no_existe'); end if;
+  if e.anulada_en is not null then return json_build_object('ok', false, 'error', 'reserva_anulada'); end if;
   if not v_dueno and not private.estadia_visible(e.id, cfg.dias_recepcion) then
     return json_build_object('ok', false, 'error', 'reserva_vencida');
   end if;
-  if coalesce(p_salio, true) then
-    if e.salio_en is null then
-      update private.estadias set salio_en = now(), salio_por = v_quien where id = e.id;
-      perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'salida_marcar', null, jsonb_build_object('estadia', e.id, 'numero', e.numero, 'por', v_quien));
-    end if;
-  elsif e.salio_en is not null then
-    update private.estadias set salio_en = null, salio_por = null where id = e.id;
-    perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'salida_desmarcar', null, jsonb_build_object('estadia', e.id, 'numero', e.numero, 'por', v_quien));
+
+  v_salida_previa := e.salio_en;
+  if v_salio = (v_salida_previa is not null) then
+    return json_build_object('ok', true, 'sin_cambios', true);
   end if;
+  select exists (
+    select 1 from private.checkin_auditoria au
+     where au.detalle ->> 'estadia' = e.id::text
+       and au.accion in ('salida_marcar', 'salida_desmarcar', 'salida_correccion')
+  ) into v_tiene_historial;
+  v_es_correccion := (not v_salio and v_salida_previa is not null) or (v_salio and v_salida_previa is null and v_tiene_historial);
+
+  if v_es_correccion then
+    select min(case when au.detalle ? 'evento_original_en' then (au.detalle ->> 'evento_original_en')::timestamptz else au.en end) into v_original
+      from private.checkin_auditoria au
+     where au.detalle ->> 'estadia' = e.id::text and au.accion = 'salida_marcar';
+    -- En una salida antigua aún marcada, la columna timestamptz es una hora fiable aunque el auditoría antiguo no la copiara.
+    if v_salida_previa is not null and (v_original is null or v_salida_previa < v_original) then v_original := v_salida_previa; end if;
+    if not v_dueno then
+      if v_original is null then
+        return json_build_object('ok', false, 'error', 'correccion_legacy_solo_dueno');
+      end if;
+      if not private.movimiento_recepcion_en_plazo(v_original, v_ahora) then
+        return json_build_object('ok', false, 'error', 'correccion_solo_dueno');
+      end if;
+    elsif (v_original is null or v_ahora >= v_original + interval '10 minutes') and v_motivo is null then
+      return json_build_object('ok', false, 'error', 'motivo_obligatorio');
+    end if;
+  end if;
+
+  v_antes := jsonb_build_object('salio_en', v_salida_previa, 'salio_por', e.salio_por);
+  if v_salio then
+    update private.estadias set salio_en = v_ahora, salio_por = v_quien where id = e.id;
+    v_despues := jsonb_build_object('salio_en', v_ahora, 'salio_por', v_quien);
+  else
+    update private.estadias set salio_en = null, salio_por = null where id = e.id;
+    v_despues := jsonb_build_object('salio_en', null, 'salio_por', null);
+  end if;
+  v_accion := case when v_es_correccion then 'salida_correccion' else 'salida_marcar' end;
+  perform private.auditar(v_rol, v_accion, null, jsonb_build_object(
+    'estadia', e.id, 'numero', e.numero, 'por', v_quien, 'rol', v_rol,
+    'evento_original_en', case when v_es_correccion then v_original else v_ahora end, 'anterior', v_antes, 'nuevo', v_despues, 'motivo', v_motivo
+  ));
   return json_build_object('ok', true);
+end;
+$$;
+
+-- Compatibilidad: la RPC antigua sigue segura; una corrección tardía sin motivo se rechaza.
+create or replace function public.recepcion_salida_marcar(p_clave text, p_id bigint, p_salio boolean default true)
+returns json language plpgsql security definer set search_path = '' as $$
+begin
+  return private.recepcion_salida_marcar_core(p_clave, p_id, p_salio, null);
+end;
+$$;
+
+-- La UI usa esta variante para entregar el motivo, pero autorización y antigüedad se deciden en servidor.
+create or replace function public.recepcion_salida_corregir(p_clave text, p_id bigint, p_salio boolean, p_motivo text default null)
+returns json language plpgsql security definer set search_path = '' as $$
+begin
+  return private.recepcion_salida_marcar_core(p_clave, p_id, p_salio, p_motivo);
 end;
 $$;
 
@@ -2527,12 +2589,20 @@ returns json language sql stable security definer set search_path = '' as $$
     union all select 'reapertura', 'Se reabrió el registro de huéspedes', e.reabierta_en, null::date,
            (select coalesce(au.detalle ->> 'por', au.detalle ->> 'alias') from private.checkin_auditoria au where au.accion = 'reserva_reabrir' and au.detalle ->> 'estadia' = p_estadia::text order by abs(extract(epoch from au.en - e.reabierta_en)) limit 1),
            '{}'::jsonb, e.reabierta_en, 72 from e where e.reabierta_en is not null
-    union all select au.accion,
-           case au.accion when 'estadia_editar' then 'Se corrigió la reserva' when 'reserva_restaurar' then 'Reserva restaurada' when 'salida_desmarcar' then 'Se sacó la marca de salida'
+    union all select case when au.accion = 'salida_marcar' then 'salida_original'
+                                           when au.accion in ('salida_correccion', 'salida_desmarcar') then 'correccion_salida'
+                                           when au.accion in ('huesped_quitar', 'huesped_restaurar') then 'correccion_checkin'
+                                           else au.accion end,
+           case au.accion when 'estadia_editar' then 'Se corrigió la reserva' when 'reserva_restaurar' then 'Reserva restaurada' when 'salida_desmarcar' then 'Se corrigió la salida (registro histórico)'
+                          when 'salida_marcar' then 'Salida marcada' when 'salida_correccion' then 'Corrección de salida'
+                          when 'huesped_quitar' then 'Corrección de check-in: huésped quitado' when 'huesped_restaurar' then 'Corrección de check-in: huésped restaurado'
                           when 'reserva_completar' then 'El dueño completó un dato' when 'huesped_estadia' then 'Se movió un huésped' else au.accion end,
-           au.en, null::date, coalesce(au.detalle ->> 'por', au.detalle ->> 'alias'), au.detalle - 'estadia' - 'por' - 'alias', au.en, 95
+           au.en, null::date,
+           case when au.quien in ('admin','recepcion') then coalesce(au.detalle ->> 'por', au.detalle ->> 'alias') || ' (' || au.quien || ')'
+                else coalesce(au.detalle ->> 'por', au.detalle ->> 'alias') end,
+           au.detalle - 'estadia' - 'por' - 'alias' - 'rol', au.en, 95
       from private.checkin_auditoria au
-     where au.detalle ->> 'estadia' = p_estadia::text and au.accion in ('estadia_editar', 'salida_desmarcar', 'reserva_completar', 'huesped_estadia') and (p_dueno or au.accion <> 'huesped_estadia')
+     where au.detalle ->> 'estadia' = p_estadia::text and au.accion in ('estadia_editar', 'salida_desmarcar', 'salida_marcar', 'salida_correccion', 'huesped_quitar', 'huesped_restaurar', 'reserva_completar', 'huesped_estadia') and (p_dueno or au.accion not in ('huesped_estadia', 'huesped_quitar', 'huesped_restaurar')) and (au.accion <> 'salida_marcar' or exists (select 1 from private.checkin_auditoria ax where ax.detalle ->> 'estadia' = p_estadia::text and ax.accion in ('salida_correccion', 'salida_desmarcar')))
     union all select 'reserva_restaurar', 'Reserva restaurada', au.en, null::date, coalesce(au.detalle ->> 'por', au.detalle ->> 'alias'), '{}'::jsonb, au.en, 96
       from private.checkin_auditoria au where p_dueno and au.accion = 'reserva_restaurar' and au.detalle ->> 'estadia' = p_estadia::text
   )
@@ -3222,50 +3292,78 @@ $$;
 -- Quita a un huésped (por ejemplo, uno que recepción cargó de más o por error) o lo restaura. NO borra nada: queda guardado con quién y cuándo, deja de verse y
 -- de contar en las estadísticas, y se puede restaurar. Al quitarlo, a su reserva le falta uno: si ya estaba completa vuelve a estar abierta.
 -- Si su reserva está anulada no se puede restaurar solo: se restaura la reserva (vuelven los que se quitaron con ella).
-create or replace function private.huesped_quitar(p_quien text, p_id bigint, p_quitar boolean)
+-- Corrección reversible del movimiento de check-in. El registro original queda en auditoría.
+create or replace function private.huesped_quitar(p_quien text, p_id bigint, p_quitar boolean, p_motivo text)
 returns json language plpgsql security definer set search_path = '' as $$
 declare
   k private.checkins;
   e private.estadias;
+  v_ahora timestamptz := clock_timestamp();
+  v_motivo text := nullif(left(btrim(coalesce(p_motivo, '')), 500), '');
+  v_antes jsonb;
+  v_despues jsonb;
+  v_accion text;
 begin
   select * into k from private.checkins where id = p_id for update;
-  if not found then
-    return json_build_object('ok', false, 'error', 'no_existe');
+  if not found then return json_build_object('ok', false, 'error', 'no_existe'); end if;
+  if p_quitar = (k.quitado_en is not null) then return json_build_object('ok', true, 'sin_cambios', true); end if;
+  if (k.creado is null or v_ahora >= k.creado + interval '10 minutes') and v_motivo is null then
+    return json_build_object('ok', false, 'error', 'motivo_obligatorio');
   end if;
+  v_antes := jsonb_build_object('activo', k.quitado_en is null, 'quitado_en', k.quitado_en, 'quitado_por', k.quitado_por);
   if p_quitar then
-    if k.quitado_en is null then
-      update private.checkins set quitado_en = now(), quitado_por = p_quien where id = p_id;
-      if k.estadia_id is not null then
-        perform private.estadia_reabrir(k.estadia_id);
-      end if;
-      perform private.auditar('admin', 'huesped_quitar', p_id, jsonb_build_object('estadia', k.estadia_id, 'por', p_quien));
-    end if;
-  elsif k.quitado_en is not null then
+    update private.checkins set quitado_en = v_ahora, quitado_por = p_quien where id = p_id;
+    if k.estadia_id is not null then perform private.estadia_reabrir(k.estadia_id); end if;
+    v_accion := 'huesped_quitar';
+    v_despues := jsonb_build_object('activo', false, 'quitado_en', v_ahora, 'quitado_por', p_quien);
+  else
     if k.estadia_id is not null then
       select * into e from private.estadias where id = k.estadia_id;
-      if e.anulada_en is not null then
-        return json_build_object('ok', false, 'error', 'reserva_anulada');
-      end if;
+      if e.anulada_en is not null then return json_build_object('ok', false, 'error', 'reserva_anulada'); end if;
     end if;
     update private.checkins set quitado_en = null, quitado_por = null where id = p_id;
-    if k.estadia_id is not null and not private.estadia_abierta(k.estadia_id) then
-      perform private.estadia_cerrar_codigos(k.estadia_id);
-    end if;
-    perform private.auditar('admin', 'huesped_restaurar', p_id, jsonb_build_object('estadia', k.estadia_id, 'por', p_quien));
+    if k.estadia_id is not null and not private.estadia_abierta(k.estadia_id) then perform private.estadia_cerrar_codigos(k.estadia_id); end if;
+    v_accion := 'huesped_restaurar';
+    v_despues := jsonb_build_object('activo', true, 'quitado_en', null, 'quitado_por', null);
   end if;
+  perform private.auditar('admin', v_accion, p_id, jsonb_build_object(
+    'estadia', k.estadia_id, 'por', p_quien, 'rol', 'admin',
+    'anterior', v_antes, 'nuevo', v_despues, 'motivo', v_motivo
+  ));
   return json_build_object('ok', true);
 end;
 $$;
 
+-- RPC antigua compatible y segura: sigue siendo solo para el dueño y no puede omitir la regla del motivo.
 create or replace function public.admin_huesped_quitar(p_clave text, p_id bigint, p_quitar boolean default true)
 returns json language plpgsql security definer set search_path = '' as $$
-declare r text;
+declare
+  r text;
+  v_actor jsonb;
 begin
   r := private.comprobar_clave(p_clave);
-  if r <> 'ok' then
-    return json_build_object('ok', false, 'error', r);
+  if r <> 'ok' then return json_build_object('ok', false, 'error', r); end if;
+  v_actor := private.actor(p_clave);
+  if coalesce((v_actor ->> 'dueno')::boolean, false) is not true then
+    return json_build_object('ok', false, 'error', 'solo_dueno');
   end if;
-  return private.huesped_quitar(coalesce(private.actor(p_clave) ->> 'alias', 'Dueño'), p_id, coalesce(p_quitar, true));
+  return private.huesped_quitar(coalesce(v_actor ->> 'alias', 'Dueño'), p_id, coalesce(p_quitar, true), null);
+end;
+$$;
+
+create or replace function public.admin_huesped_quitar_con_motivo(p_clave text, p_id bigint, p_quitar boolean, p_motivo text default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  r text;
+  v_actor jsonb;
+begin
+  r := private.comprobar_clave(p_clave);
+  if r <> 'ok' then return json_build_object('ok', false, 'error', r); end if;
+  v_actor := private.actor(p_clave);
+  if coalesce((v_actor ->> 'dueno')::boolean, false) is not true then
+    return json_build_object('ok', false, 'error', 'solo_dueno');
+  end if;
+  return private.huesped_quitar(coalesce(v_actor ->> 'alias', 'Dueño'), p_id, coalesce(p_quitar, true), p_motivo);
 end;
 $$;
 
@@ -3530,7 +3628,9 @@ revoke all on function private.anotada_guardar(text, boolean, bigint, text, date
 revoke all on function private.anotada_validar(text, date, text, int, int, int, int, numeric, numeric, numeric, numeric, date, text, private.reservas_anotadas) from public, anon, authenticated;
 revoke all on function private.estadia_crear(jsonb, text, numeric, text, int, date, numeric, date, int, int, int, int, text, text, bigint) from public, anon, authenticated;
 revoke all on function private.estadia_reabrir(bigint) from public, anon, authenticated;
-revoke all on function private.huesped_quitar(text, bigint, boolean) from public, anon, authenticated;
+revoke all on function private.huesped_quitar(text, bigint, boolean, text) from public, anon, authenticated;
+revoke all on function private.movimiento_recepcion_en_plazo(timestamptz, timestamptz) from public, anon, authenticated;
+revoke all on function private.recepcion_salida_marcar_core(text, bigint, boolean, text) from public, anon, authenticated;
 revoke all on function private.estadia_anular(text, boolean, bigint, boolean) from public, anon, authenticated;
 revoke all on function private.estadia_validar(text, numeric, text, int, date, numeric, date, int, int, int, int, private.estadias) from public, anon, authenticated;
 revoke all on function private.estadia_editar(text, boolean, bigint, text, numeric, text, int, date, numeric, date, int, int, int, int) from public, anon, authenticated;
@@ -3579,6 +3679,7 @@ revoke all on function public.recepcion_extension_cobrar(text, bigint, numeric, 
 revoke all on function public.admin_cobro_anular(text, bigint, boolean) from public, anon, authenticated;
 revoke all on function public.admin_extension_anular(text, bigint, boolean) from public, anon, authenticated;
 revoke all on function public.recepcion_salida_marcar(text, bigint, boolean) from public, anon, authenticated;
+revoke all on function public.recepcion_salida_corregir(text, bigint, boolean, text) from public, anon, authenticated;
 revoke all on function public.admin_estadia_completar(text, bigint, int, date) from public, anon, authenticated;
 revoke all on function public.recepcion_cronologia(text, text, bigint) from public, anon, authenticated;
 revoke all on function public.admin_reservas_historial(text, jsonb, text, date, date, text, boolean, int, int) from public, anon, authenticated;
@@ -3589,6 +3690,7 @@ revoke all on function public.push_prueba(text, text) from public, anon, authent
 revoke all on function public.push_limpiar(text, text[]) from public, anon, authenticated;
 revoke all on function public.admin_push_config(text, boolean, boolean) from public, anon, authenticated;
 revoke all on function public.admin_huesped_quitar(text, bigint, boolean) from public, anon, authenticated;
+revoke all on function public.admin_huesped_quitar_con_motivo(text, bigint, boolean, text) from public, anon, authenticated;
 revoke all on function public.admin_huespedes_quitados(text) from public, anon, authenticated;
 revoke all on function public.recepcion_reserva_cerrar(text, boolean) from public, anon, authenticated;
 revoke all on function public.recepcion_estadia_editar(text, bigint, text, numeric, text, int, date, numeric, date, int, int, int, int) from public, anon, authenticated;
@@ -3622,6 +3724,7 @@ grant execute on function public.recepcion_extension_cobrar(text, bigint, numeri
 grant execute on function public.admin_cobro_anular(text, bigint, boolean) to anon, authenticated;
 grant execute on function public.admin_extension_anular(text, bigint, boolean) to anon, authenticated;
 grant execute on function public.recepcion_salida_marcar(text, bigint, boolean) to anon, authenticated;
+grant execute on function public.recepcion_salida_corregir(text, bigint, boolean, text) to anon, authenticated;
 grant execute on function public.admin_estadia_completar(text, bigint, int, date) to anon, authenticated;
 grant execute on function public.recepcion_cronologia(text, text, bigint) to anon, authenticated;
 grant execute on function public.admin_reservas_historial(text, jsonb, text, date, date, text, boolean, int, int) to anon, authenticated;
@@ -3632,6 +3735,7 @@ grant execute on function public.push_prueba(text, text) to anon, authenticated;
 grant execute on function public.push_limpiar(text, text[]) to anon, authenticated;
 grant execute on function public.admin_push_config(text, boolean, boolean) to anon, authenticated;
 grant execute on function public.admin_huesped_quitar(text, bigint, boolean) to anon, authenticated;
+grant execute on function public.admin_huesped_quitar_con_motivo(text, bigint, boolean, text) to anon, authenticated;
 grant execute on function public.admin_huespedes_quitados(text) to anon, authenticated;
 grant execute on function public.recepcion_reserva_cerrar(text, boolean) to anon, authenticated;
 grant execute on function public.recepcion_estadia_editar(text, bigint, text, numeric, text, int, date, numeric, date, int, int, int, int) to anon, authenticated;

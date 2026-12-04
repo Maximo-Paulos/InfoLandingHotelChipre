@@ -61,8 +61,8 @@ export const adminAnotadaCancelar = (clave, id, cancelar = true) => rpc('admin_a
 export const recepcionLlegadaIniciar = (clave, id, r) => rpc('recepcion_llegada_iniciar', { p_clave: clave, p_id: id, ...deReserva(r) });
 // El dueño elimina una reserva (con huéspedes también: se van con ella) o la restaura. Nunca borra: queda guardada y se puede restaurar.
 export const adminReservaAnular = (clave, id, anular = true) => rpc('admin_reserva_anular', { p_clave: clave, p_id: id, p_anular: anular });
-// El dueño elimina a un huésped (deja de verse y de contar, queda guardado) o lo restaura. Y la lista de los eliminados.
-export const adminHuespedQuitar = (clave, id, quitar = true) => rpc('admin_huesped_quitar', { p_clave: clave, p_id: id, p_quitar: quitar });
+// El dueño corrige el estado del check-in. El servidor aplica ventana, rol y motivo; se conserva el registro previo.
+export const adminHuespedQuitar = (clave, id, quitar = true, motivo = null) => rpc('admin_huesped_quitar_con_motivo', { p_clave: clave, p_id: id, p_quitar: quitar, p_motivo: motivo });
 export const adminHuespedesQuitados = (clave) => rpc('admin_huespedes_quitados', { p_clave: clave });
 export const recepcionEstadiaEditar = (clave, id, r) => rpc('recepcion_estadia_editar', { p_clave: clave, p_id: id, ...deReserva(r) });
 export const adminEstadiaEditar = (clave, id, r) => rpc('admin_estadia_editar', { p_clave: clave, p_id: id, ...deReserva(r) });
@@ -93,8 +93,8 @@ export const recepcionCronologia = (clave, tipo, id) => rpc('recepcion_cronologi
 // El historial único del dueño, con filtros: estados (lista), fechaTipo ('alta' | 'llegada' | 'ingreso' | 'salida') con desde/hasta, buscar, registroAbierto (solo los que falta cerrar).
 export const adminReservasHistorial = (clave, { estados = [], fechaTipo = 'alta', desde = null, hasta = null, buscar = '', registroAbierto = false, limite = 50, desplazar = 0 } = {}) =>
   rpc('admin_reservas_historial', { p_clave: clave, p_estados: estados.length ? estados : null, p_fecha_tipo: fechaTipo, p_desde: desde || null, p_hasta: hasta || null, p_buscar: buscar.trim() || null, p_registro_abierto: !!registroAbierto, p_limite: limite, p_desplazar: desplazar });
-// Tilda (o destilda) que los huéspedes de una reserva ya salieron.
-export const recepcionSalidaMarcar = (clave, id, salio = true) => rpc('recepcion_salida_marcar', { p_clave: clave, p_id: id, p_salio: salio });
+// Registra o corrige la salida; el servidor valida rol y antigüedad con su propio reloj.
+export const recepcionSalidaMarcar = (clave, id, salio = true, motivo = null) => rpc('recepcion_salida_corregir', { p_clave: clave, p_id: id, p_salio: salio, p_motivo: motivo });
 // Deshace una extensión (o la vuelve a poner): solo el dueño. No se borra.
 export const adminExtensionAnular = (clave, id, anular = true) => rpc('admin_extension_anular', { p_clave: clave, p_id: id, p_anular: anular });
 // CHECK-IN A MANO (solo el dueño): cuando en el apuro no se llegó a hacer el check-in, el dueño carga a los huéspedes con los datos que tenga (ninguno es obligatorio). Quedan marcados
