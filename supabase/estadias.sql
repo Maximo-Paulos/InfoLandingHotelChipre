@@ -2442,7 +2442,7 @@ begin
       from private.checkin_auditoria au
      where au.detalle ->> 'estadia' = e.id::text and au.accion = 'salida_marcar';
     -- En una salida antigua aún marcada, la columna timestamptz es una hora fiable aunque el auditoría antiguo no la copiara.
-    if v_original is null and v_salida_previa is not null then v_original := v_salida_previa; end if;
+    if v_salida_previa is not null and (v_original is null or v_salida_previa < v_original) then v_original := v_salida_previa; end if;
     if not v_dueno then
       if v_original is null then
         return json_build_object('ok', false, 'error', 'correccion_legacy_solo_dueno');
