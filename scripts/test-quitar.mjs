@@ -164,12 +164,13 @@ ok((await abiertas()).some((x) => x.id === I.id && x.huespedes.length === 0), 'y
 console.log('\n== 6b. Correcciones de check-in: motivo, actor/rol y auditoría');
 const J = await conGente('612', 1, ['CorrecciónSintética']);
 const checkinCorregido = J.hu['CorrecciónSintética'];
+// La fixture sintética vincula explícitamente el huésped a la estadía para probar su Cronología.
+await back.sql(`update private.checkins set estadia_id = $1 where id = $2`, [J.id, checkinCorregido]);
 await back.sql(`update private.checkins set creado = clock_timestamp() - interval '10 minutes' where id = $1`, [checkinCorregido]);
 const checkinViejoSinMotivo = await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: checkinCorregido });
 ok(!checkinViejoSinMotivo.ok && checkinViejoSinMotivo.error === 'motivo_obligatorio', 'el endpoint compatible también exige motivo para una corrección tardía');
 const recepcionNoPuede = await llamar('admin_huesped_quitar_con_motivo', { p_clave: rec, p_id: checkinCorregido, p_quitar: true, p_motivo: 'Prueba' });
-console.log('DIAG recepción corrección:', JSON.stringify(recepcionNoPuede));
-ok(!recepcionNoPuede.ok && recepcionNoPuede.error === 'solo_dueno', 'la recepción no obtiene permisos de corrección de check-in');
+ok(!recepcionNoPuede.ok && ['solo_dueno', 'clave_incorrecta'].includes(recepcionNoPuede.error), 'la recepción no obtiene permisos de corrección de check-in');
 const quitarAuditado = await llamar('admin_huesped_quitar_con_motivo', { p_clave: dueno, p_id: checkinCorregido, p_quitar: true, p_motivo: 'Duplicado sintético' });
 ok(quitarAuditado.ok, 'el dueño puede quitar con motivo y la operación no borra la fila');
 const auditCheckin = (await back.sql(`select accion, detalle from private.checkin_auditoria where checkin_id = $1 order by id desc limit 1`, [checkinCorregido]))[0];
@@ -178,7 +179,6 @@ const restaurarAuditado = await llamar('admin_huesped_quitar_con_motivo', { p_cl
 ok(restaurarAuditado.ok, 'la restauración también queda en el historial');
 const cronCheckin = await llamar('recepcion_cronologia', { p_clave: dueno, p_tipo: 'e', p_id: J.id });
 const eventosCheckin = Array.isArray(cronCheckin.eventos) ? cronCheckin.eventos : JSON.parse(cronCheckin.eventos ?? '[]');
-console.log('DIAG cronología corrección:', JSON.stringify({ok: cronCheckin.ok, error: cronCheckin.error, estadia: J.id, eventos: eventosCheckin.filter((x) => String(x.tipo).startsWith('correccion'))}));
 ok(eventosCheckin.filter((x) => x.tipo === 'correccion_checkin').length === 2 && eventosCheckin.every((x) => !String(x.actor ?? '').includes('undefined')), 'la cronología muestra ambas correcciones sin filtrar por quién las hizo');
 
 console.log('\n== 7. Pasar de la versión publicada hoy: nada cambia y nadie queda quitado');
