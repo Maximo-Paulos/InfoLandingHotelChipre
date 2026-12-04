@@ -23,6 +23,7 @@ export function crearManejadorSalidasDiarias({
     if (!req.headers?.['x-vercel-cron-schedule']) {
       return res.status(403).json({ ok: false, error: 'disparador_requerido' });
     }
+    if (!mismo(req.headers?.authorization ?? '', `Bearer ${env.SALIDAS_CRON_SECRETO}`)) {
       return res.status(401).json({ ok: false, error: 'no_autorizado' });
     }
     try {
