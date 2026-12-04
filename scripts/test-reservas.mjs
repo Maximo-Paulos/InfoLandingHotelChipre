@@ -127,6 +127,7 @@ const gQuitar = (await back.sql(`select id from private.checkins where estadia_i
 await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: gQuitar, p_quitar: true });
 c = await crono('e', eRico);
 const cr2 = await crono('e', eRico, rec);
+console.log('DIAG checkin chronology:', JSON.stringify({owner: {ok: c.ok, tipos: tipos(c), quitado: de(c, 'ingreso_real').map((e) => e.detalle.quitado)}, recepcion: {ok: cr2.ok, error: cr2.error, tipos: tipos(cr2)}}));
 ok(tipos(c).includes('huesped_quitado') && de(c, 'ingreso_real')[0].detalle.quitado === true && !tipos(cr2).includes('huesped_quitado') && !tipos(cr2).includes('ingreso_real'), 'si el dueño elimina a un huésped, el dueño ve el check-in y su eliminación; recepción no ve nada de eso');
 await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: gQuitar, p_quitar: false });
 await llamar('admin_reserva_anular', { p_clave: dueno, p_id: eRico, p_anular: true });
