@@ -56,7 +56,6 @@ const request = async (handler, { method = 'GET', auth, schedule, body } = {}) =
   await handler({ method, headers, body }, res);
   return res;
 };
-};
 const disabled = crearManejadorSalidasDiarias({ env: {}, fetcher: fakeFetch });
 r = await request(disabled);
 check(r.statusCode === 503 && llamadas.length === 0, 'sin secretos la ruta está desactivada');
