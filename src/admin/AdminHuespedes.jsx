@@ -142,19 +142,32 @@ function Contenido({ clave, salir }) {
       setError('No se pudo conectar. Revisá tu conexión.');
     }
   };
-  // Elimina a un huésped (no se borra: se puede restaurar).
+  // El servidor decide si la operación es una corrección tardía; recién entonces pedimos motivo.
+  const corregirCheckin = async (id, quitar) => {
+    let res = await adminHuespedQuitar(clave, id, quitar, null);
+    if (res.error === 'motivo_obligatorio') {
+      const motivo = window.prompt('Pasaron 10 minutos o falta una hora confiable. El dueño puede corregirlo dejando el motivo; el evento previo queda en Cronología.');
+      if (motivo === null) return { ok: false, cancelado: true };
+      if (motivo.trim()) res = await adminHuespedQuitar(clave, id, quitar, motivo.trim());
+    }
+    return res;
+  };
+  // El check-in nunca se borra: la corrección queda en Cronología.
   const quitarHuesped = async () => {
-    const res = await adminHuespedQuitar(clave, editando.id, true);
-    if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
-    avisoPendiente.current = 'Huésped eliminado. Dejó de verse y de contar; lo podés restaurar desde «Huéspedes eliminados».';
+    const res = await corregirCheckin(editando.id, true);
+    if (res.cancelado) return { ok: false, cancelado: true };
+    if (!res.ok) return { ok: false, mensaje: res.error === 'motivo_obligatorio' ? 'Escribí el motivo para guardar una corrección tardía.' : textoCodigo(res.error) };
+    avisoPendiente.current = 'Huésped eliminado. Dejó de verse y de contar; la corrección queda en Cronología y se puede restaurar desde «Huéspedes eliminados».';
     return { ok: true };
   };
   const restaurarHuesped = async (h) => {
     setAviso('');
     setError('');
     try {
-      const res = await adminHuespedQuitar(clave, h.id, false);
-      if (res.ok) { setAviso('Huésped restaurado.'); cargar('refrescar'); recargarQuitados(); } else setError(textoCodigo(res.error));
+      const res = await corregirCheckin(h.id, false);
+      if (res.cancelado) return;
+      if (res.ok) { setAviso('Huésped restaurado. La corrección queda en Cronología.'); cargar('refrescar'); recargarQuitados(); }
+      else setError(res.error === 'motivo_obligatorio' ? 'Escribí el motivo para guardar una corrección tardía.' : textoCodigo(res.error));
     } catch {
       setError('No se pudo conectar. Revisá tu conexión.');
     }
