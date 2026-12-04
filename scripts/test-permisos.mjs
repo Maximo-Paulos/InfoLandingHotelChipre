@@ -80,6 +80,7 @@ const permitidas = {
   recepcion_reserva_cerrar: 'apaga o extiende el código que se ve',
   recepcion_reserva_nueva: 'crea una reserva rápida',
   recepcion_salida_marcar: 'tilda (o destilda) que los huéspedes ya salieron (no borra nada; queda en el registro)',
+  recepcion_salida_corregir: 'registra o corrige salidas con control server-side y auditoría',
   recepcion_salidas: 'lee las salidas de los días permitidos'
 };
 const nuevas = deRecepcion.filter((x) => !(x in permitidas));
