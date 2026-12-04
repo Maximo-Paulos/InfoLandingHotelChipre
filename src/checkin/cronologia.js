@@ -46,6 +46,17 @@ export function detalleTexto(ev) {
     case 'completado': return [d.salida_conocida ? `Salida conocida: ${diaTexto(d.salida_conocida)}` : null, d.noches ? `Noches: ${d.noches}` : null].filter(Boolean);
     case 'eliminada': return d.unificada_con != null ? [`Unificada con la N.º ${d.unificada_con}`] : [];
     case 'estadia_editar': return d.campos?.length ? [`Cambió: ${d.campos.join(', ')}`] : [];
+    case 'salida_original': return [d.nuevo?.salio_en ? `Salida registrada: ${momentoAR(d.nuevo.salio_en)}` : null].filter(Boolean);
+    case 'correccion_salida': return [
+      d.anterior?.salio_en ? `Antes: salida marcada ${momentoAR(d.anterior.salio_en)}` : 'Antes: no había una salida marcada',
+      d.nuevo?.salio_en ? `Ahora: salida marcada ${momentoAR(d.nuevo.salio_en)}` : 'Ahora: sin salida marcada',
+      d.motivo ? `Motivo: ${d.motivo}` : null
+    ].filter(Boolean);
+    case 'correccion_checkin': return [
+      d.anterior?.activo === true ? 'Antes: check-in activo' : d.anterior?.activo === false ? 'Antes: check-in quitado' : null,
+      d.nuevo?.activo === true ? 'Ahora: check-in activo' : d.nuevo?.activo === false ? 'Ahora: check-in quitado' : null,
+      d.motivo ? `Motivo: ${d.motivo}` : null
+    ].filter(Boolean);
     case 'reserva_completar': return [d.campo ? `${d.campo === 'noches' ? 'Noches' : 'Salida'}: ${d.campo === 'salida' ? diaTexto(d.valor) : d.valor}` : null].filter(Boolean);
     default: return [];
   }
