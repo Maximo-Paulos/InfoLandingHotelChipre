@@ -72,6 +72,7 @@ r = await request(handler, { auth: 'Bearer incorrecto', schedule: '0 13 * * *' }
 check(r.statusCode === 401 && llamadas.length === 0, 'rechaza llamadas sin token de cron');
 r = await request(handler, { auth: 'Bearer cron-sintetico', schedule: '0 13 * * *' });
 check(r.statusCode === 200 && r.body.cantidad === 2, 'devuelve solo estado agregado');
+const rpc = llamadas.at(-1);
 check(rpc.url.endsWith('/rpc/push_salidas_diarias') && JSON.parse(rpc.init.body).p_secreto === 'push-sintetico', 'reutiliza el RPC protegido de Supabase');
 check(!JSON.stringify(rpc.init).includes('nombre') && !JSON.stringify(rpc.init).includes('habitacion'), 'no envía PII al RPC');
 r = await request(handler, { method: 'DELETE' });
