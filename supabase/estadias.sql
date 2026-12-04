@@ -2804,7 +2804,7 @@ declare
 begin
   select * into cfg from private.push_config where id = 1;
   select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth,
-                                                'url', case when s.rol = 'admin' then '#/admin' when p_tipo = 'anotada' then '#/recepcion/reservas' else '#/recepcion' end)), '[]'::jsonb), count(*)::int
+                                                'url', case when p_tipo = 'salidas_diarias' then '#/recepcion/salidas' when s.rol = 'admin' then '#/admin' when p_tipo = 'anotada' then '#/recepcion/reservas' else '#/recepcion' end)), '[]'::jsonb), count(*)::int
     into v_subs, v_n
     from private.push_suscripciones s
     join private.sesiones x on x.token_hash = s.sesion_hash and x.revocada_en is null and x.vence > now()
@@ -2828,6 +2828,75 @@ exception when others then
   null;
 end;
 $$;
+
+-- Deduplicación del aviso diario: una fila por fecha del hotel.
+create table if not exists private.push_salidas_diarias (
+  fecha date primary key,
+  creado timestamptz not null default now(),
+  cantidad int not null check (cantidad > 0)
+);
+alter table private.push_salidas_diarias enable row level security;
+revoke all on private.push_salidas_diarias from public, anon, authenticated;
+
+-- Encola un resumen sin datos personales para las suscripciones activas del dueño y recepción.
+-- La fecha permite pruebas deterministas; el endpoint programado siempre manda NULL y se usa hoy en Buenos Aires.
+create or replace function public.push_salidas_diarias(p_secreto text, p_fecha date default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  cfg private.push_config;
+  v_fecha date := coalesce(p_fecha, (now() at time zone 'America/Argentina/Buenos_Aires')::date);
+  v_cantidad int;
+  v_suscripciones int;
+  v_insertados int;
+begin
+  select * into cfg from private.push_config where id = 1;
+  if cfg.secreto is null or cfg.secreto is distinct from p_secreto then
+    return json_build_object('ok', false, 'fecha', v_fecha, 'cantidad', 0, 'motivo', 'no_autorizado');
+  end if;
+  if cfg.url is null or not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'net' and p.proname = 'http_post'
+  ) then
+    return json_build_object('ok', true, 'fecha', v_fecha, 'cantidad', 0, 'motivo', 'sin_configurar');
+  end if;
+
+  select count(*)::int into v_cantidad
+    from private.estadias e
+   where e.anulada_en is null and e.salio_en is null
+     and private.estadia_salida(e.id) = v_fecha
+     and exists (select 1 from private.checkins_activos c where c.estadia_id = e.id);
+  if v_cantidad = 0 then
+    return json_build_object('ok', true, 'fecha', v_fecha, 'cantidad', 0, 'motivo', 'sin_salidas');
+  end if;
+
+  select count(*)::int into v_suscripciones
+    from private.push_suscripciones s
+    join private.sesiones x on x.token_hash = s.sesion_hash and x.revocada_en is null and x.vence > now()
+   where s.rol in ('admin', 'recepcion');
+  if v_suscripciones = 0 then
+    return json_build_object('ok', true, 'fecha', v_fecha, 'cantidad', v_cantidad, 'motivo', 'sin_suscripciones');
+  end if;
+
+  insert into private.push_salidas_diarias (fecha, cantidad)
+  values (v_fecha, v_cantidad)
+  on conflict (fecha) do nothing;
+  get diagnostics v_insertados = row_count;
+  if v_insertados = 0 then
+    return json_build_object('ok', true, 'fecha', v_fecha, 'cantidad', v_cantidad, 'motivo', 'duplicado');
+  end if;
+
+  perform private.push_enviar(
+    'salidas_diarias',
+    'Salidas de hoy',
+    format('Hoy hay %s %s previstas. Registrá los ingresos y las salidas.',
+      v_cantidad, case when v_cantidad = 1 then 'salida' else 'salidas' end),
+    'salidas-' || to_char(v_fecha, 'YYYY-MM-DD'),
+    array['admin', 'recepcion']
+  );
+  return json_build_object('ok', true, 'fecha', v_fecha, 'cantidad', v_cantidad, 'motivo', 'encolado');
+end;
+$$;
+
 
 -- «dom 17/11» para el aviso.
 create or replace function private.push_fecha(p_fecha date)
@@ -3528,6 +3597,8 @@ revoke all on function public.admin_huesped_estadia(text, bigint, bigint) from p
 revoke all on function public.admin_reserva_min(text, int) from public, anon, authenticated;
 grant execute on function public.recepcion_reserva_nueva(text, text, numeric, text, int, date, numeric, date, int, int, int, int) to anon, authenticated;
 grant execute on function public.recepcion_reserva_nueva(text, text, numeric, text, int, date, numeric, date, int, int, int, int, timestamptz) to anon, authenticated;
+revoke all on function public.push_salidas_diarias(text, date) from public;
+grant execute on function public.push_salidas_diarias(text, date) to anon, authenticated;
 grant execute on function public.recepcion_reserva_abrir(text, bigint) to anon, authenticated;
 grant execute on function public.recepcion_reserva_anular(text, bigint) to anon, authenticated;
 grant execute on function public.admin_reserva_anular(text, bigint, boolean) to anon, authenticated;
