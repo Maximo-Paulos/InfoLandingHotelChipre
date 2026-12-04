@@ -129,6 +129,7 @@ console.log('\n== 3. Aplicar supabase/estadias.sql nuevo: una vez, adentro de UN
 let errAplicar = null;
 try { await b.exec(`begin;\n${SQL_NUEVO}\ncommit;`); } catch (e) { errAplicar = e; try { await b.exec('rollback'); } catch { /* ya está */ } }
 ok(errAplicar === null, `se aplica entero adentro de una transacción (si algo fallara, no quedaría a medias)${errAplicar ? `: ${String(errAplicar.message).slice(0, 160)}` : ''}`);
+ok((await b.sql(`select count(*)::int n from private.estadias where llegada_real is not null or noche_operativa is not null`))[0].n === 0, 'migrar no completa llegada real ni noche operativa de reservas anteriores');
 const despuesT = await huellaTablas();
 const cambiadas = Object.keys(antesT).filter((t) => antesT[t].n !== despuesT[t].n || antesT[t].h !== despuesT[t].h);
 ok(cambiadas.length === 0, `ninguna fila de ninguna tabla cambió (misma cantidad y misma huella en las columnas de antes)${cambiadas.length ? `: ${cambiadas.join(', ')}` : ''}`);
