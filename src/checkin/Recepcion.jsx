@@ -386,12 +386,22 @@ function Panel({ clave, rol, vista, salir }) {
     setVersion((v) => v + 1);
     return { ok: true };
   };
-  // Tilda (o destilda) que los huéspedes ya salieron.
+  // El servidor decide si es alta o corrección y aplica la ventana de 10 minutos con su reloj.
   const marcarSalida = async (s, salio) => {
     setTrabajando(s.id);
     try {
-      const r = await recepcionSalidaMarcar(clave, s.id, salio);
-      setError(r.ok ? '' : textoCodigo(r.error));
+      let r = await recepcionSalidaMarcar(clave, s.id, salio, null);
+      if (r.error === 'motivo_obligatorio' && rol === 'admin') {
+        const motivo = window.prompt('Pasaron 10 minutos o la hora original no se puede verificar. Para guardar esta corrección, escribí el motivo. El registro anterior quedará en Cronología.');
+        if (motivo === null) return;
+        if (motivo.trim()) r = await recepcionSalidaMarcar(clave, s.id, salio, motivo.trim());
+      }
+      const mensajes = {
+        correccion_solo_dueno: 'Pasaron 10 minutos desde el registro. Solo el dueño puede corregir esta salida.',
+        correccion_legacy_solo_dueno: 'No hay una hora original confiable. Solo el dueño puede corregir este registro legado.',
+        motivo_obligatorio: 'Para una corrección posterior a 10 minutos, escribí el motivo. El registro original se conserva en Cronología.'
+      };
+      setError(r.ok ? '' : (mensajes[r.error] ?? textoCodigo(r.error)));
       if (r.ok) setAviso(salio ? `Listo: la Hab. ${s.habitacion} figura como salida.` : `Listo: la Hab. ${s.habitacion} vuelve a figurar como alojada.`);
       setVersion((v) => v + 1);
     } catch {
