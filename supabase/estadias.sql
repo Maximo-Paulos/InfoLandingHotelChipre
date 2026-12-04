@@ -922,7 +922,7 @@ create or replace function private.estadia_crear_con_llegada(
   p_actor jsonb, p_habitacion text, p_monto numeric, p_moneda text, p_medio_pago int, p_fecha date, p_pago_hotel numeric,
   p_fecha_sena date, p_noches int, p_canal int, p_categoria int, p_huespedes int, p_llegada_real timestamptz
 )
-returns json language plpgsql security definer set search_path = '' as $
+returns json language plpgsql security definer set search_path = '' as $$
 declare
   v json;
   llegada_local timestamp without time zone;
@@ -968,7 +968,7 @@ create or replace function public.recepcion_reserva_nueva(
   p_clave text, p_habitacion text, p_monto numeric, p_moneda text, p_medio_pago int, p_fecha date,
   p_pago_hotel numeric, p_fecha_sena date, p_noches int, p_canal int, p_categoria int, p_huespedes int, p_llegada_real timestamptz
 )
-returns json language plpgsql security definer set search_path = '' as $
+returns json language plpgsql security definer set search_path = '' as $$
 declare
   r text;
   cfg private.checkin_config;
