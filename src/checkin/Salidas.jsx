@@ -132,6 +132,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           {noSale && ext.some((x) => !x.anulada) && <span className="pp-det sal-aparte">Obra social: las extensiones quedan como factura aparte, sin cobros en caja.</span>}
         </div>
         <div className="pp-acciones">
+          <small className="sal-correccion-ayuda">Recepción puede corregir durante los primeros 10 minutos. Después, solo el dueño y con motivo; cada cambio queda en Cronología.</small>
           {!salio && !sinFecha && <button type="button" className="btn mini" onClick={() => onExtender(s)} disabled={ocupado}>Extender estadía</button>}
           {!salio && sinFecha && dueno && <button type="button" className="btn mini" onClick={() => onCompletar(s)} disabled={ocupado}>Completar salida</button>}
           {!salio && sinFecha && !dueno && <small className="sal-solo-dueno">El dueño puede completar la salida.</small>}
