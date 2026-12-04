@@ -2466,7 +2466,7 @@ begin
   v_accion := case when v_es_correccion then 'salida_correccion' else 'salida_marcar' end;
   perform private.auditar(v_rol, v_accion, null, jsonb_build_object(
     'estadia', e.id, 'numero', e.numero, 'por', v_quien, 'rol', v_rol,
-    'evento_original_en', coalesce(v_original, v_ahora), 'anterior', v_antes, 'nuevo', v_despues, 'motivo', v_motivo
+    'evento_original_en', case when v_es_correccion then v_original else v_ahora end, 'anterior', v_antes, 'nuevo', v_despues, 'motivo', v_motivo
   ));
   return json_build_object('ok', true);
 end;
