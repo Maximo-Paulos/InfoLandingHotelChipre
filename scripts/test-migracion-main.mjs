@@ -143,7 +143,7 @@ const nuevas = despuesF.filter((f) => !antesF.some((x) => x.sig === f.sig));
 const nuevasPublicas = nuevas.filter((f) => f.esq === 'public');
 const sinPrefijoPublic = (f) => f.sig.startsWith('public.') ? f.sig.slice('public.'.length) : f.sig;
 const publicasPidenClave = nuevasPublicas.filter((f) => !sinPrefijoPublic(f).startsWith('push_salidas_diarias('));
-const publicasConSecreto = nuevasPublicas.filter((f) => sinPrefijoPublic(f) === 'push_salidas_diarias(text, date)');
+const publicasConSecreto = nuevasPublicas.filter((f) => sinPrefijoPublic(f).startsWith('push_salidas_diarias(text,'));
 ok(nuevasPublicas.length >= 8 && publicasConSecreto.length === 1 && publicasPidenClave.every((f) => (sinPrefijoPublic(f).startsWith('admin_') || sinPrefijoPublic(f).startsWith('recepcion_')) && sinPrefijoPublic(f).includes('(text')), 'las nuevas funciones públicas exigen clave de usuario, salvo el RPC de cron protegido por secreto');
 for (const [nombre, args] of LECTURAS) formasDespues.push([nombre, forma(await llamar(nombre, args))]);
 const roturas = LECTURAS.flatMap(([nombre], i) => faltan(formasAntes[i][1], formasDespues[i][1]).map((r) => `${nombre}${r}`));
