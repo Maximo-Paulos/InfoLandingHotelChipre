@@ -2581,7 +2581,7 @@ returns json language sql stable security definer set search_path = '' as $$
     union all select 'cobro_anulado', 'Cobro de una extensión anulado', c.anulado_en, null::date, c.anulado_por, jsonb_build_object('id', c.id, 'extension', c.extension_id, 'monto', c.monto, 'moneda', c.moneda), c.anulado_en, 67
       from private.estadia_cobros c where c.estadia_id = p_estadia and c.anulado_en is not null
     union all select 'cierre_admin', 'Cierre administrativo del registro de huéspedes (no es la salida)', e.cerrada_en, null::date, e.cerrada_por, jsonb_build_object('esperados', e.huespedes_esperados), e.cerrada_en, 70 from e where e.cerrada_en is not null
-    union all select 'salida', 'Salida efectiva (marcada por recepción)', e.salio_en, null::date, e.salio_por, '{}'::jsonb, e.salio_en, 80 from e where e.salio_en is not null and not exists (select 1 from private.checkin_auditoria au where au.detalle ->> 'estadia' = p_estadia::text and au.accion in ('salida_marcar', 'salida_correccion'))
+    union all select 'salida', 'Salida efectiva (marcada por recepción)', e.salio_en, null::date, e.salio_por, '{}'::jsonb, e.salio_en, 80 from e where e.salio_en is not null
     union all select 'completado', 'Dato completado por el dueño', e.completado_en, null::date, e.completado_por, jsonb_build_object('noches', e.noches, 'salida_conocida', e.salida_conocida), e.completado_en, 85
       from e where e.completado_en is not null
     union all select 'eliminada', case when e.unificada_con is not null then 'Reserva unificada con otra (eliminada, se puede restaurar)' else 'Reserva eliminada (se puede restaurar)' end, e.anulada_en, null::date, e.anulada_por,
@@ -2602,7 +2602,7 @@ returns json language sql stable security definer set search_path = '' as $$
                 else coalesce(au.detalle ->> 'por', au.detalle ->> 'alias') end,
            au.detalle - 'estadia' - 'por' - 'alias' - 'rol', au.en, 95
       from private.checkin_auditoria au
-     where au.detalle ->> 'estadia' = p_estadia::text and au.accion in ('estadia_editar', 'salida_desmarcar', 'salida_marcar', 'salida_correccion', 'huesped_quitar', 'huesped_restaurar', 'reserva_completar', 'huesped_estadia') and (p_dueno or au.accion <> 'huesped_estadia')
+     where au.detalle ->> 'estadia' = p_estadia::text and au.accion in ('estadia_editar', 'salida_desmarcar', 'salida_marcar', 'salida_correccion', 'huesped_quitar', 'huesped_restaurar', 'reserva_completar', 'huesped_estadia') and (p_dueno or au.accion <> 'huesped_estadia') and (au.accion <> 'salida_marcar' or exists (select 1 from private.checkin_auditoria ax where ax.detalle ->> 'estadia' = p_estadia::text and ax.accion in ('salida_correccion', 'salida_desmarcar')))
     union all select 'reserva_restaurar', 'Reserva restaurada', au.en, null::date, coalesce(au.detalle ->> 'por', au.detalle ->> 'alias'), '{}'::jsonb, au.en, 96
       from private.checkin_auditoria au where p_dueno and au.accion = 'reserva_restaurar' and au.detalle ->> 'estadia' = p_estadia::text
   )
