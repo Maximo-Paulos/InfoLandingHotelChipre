@@ -29,18 +29,22 @@ ok(cobro[0] === 'ARS 125.000 · Transferencia', 'cobro de extensión: monto y me
 ok(detalleTexto({ tipo: 'cobro_extension', en: '2026-12-05T15:00:00Z', detalle: { monto: 1, moneda: 'ARS', medio_pago: 'Efectivo', anulado: true } }).includes('ANULADO'), 'un cobro anulado lo dice');
 ok(detalleTexto({ tipo: 'completado', detalle: { salida_conocida: '2026-12-10' } })[0] === 'Salida conocida: jue 10/12', 'completar el dato conocido queda dicho');
 ok(detalleTexto({ tipo: 'cierre_admin', detalle: { esperados: 3 } })[0].startsWith('Se esperaban 3'), 'cierre administrativo: cuántos se esperaban');
+ok(detalleTexto({ tipo: 'salida_original', detalle: { nuevo: { salio_en: '2026-12-01T18:00:00Z' } } })[0] === 'Salida registrada: mar 01/12 15:00', 'la cronología conserva el evento original con hora argentina');
+ok(detalleTexto({ tipo: 'correccion_salida', detalle: { anterior: { salio_en: '2026-12-01T18:00:00Z' }, nuevo: { salio_en: null }, motivo: 'Error de carga' } }).join(' ').includes('Antes: salida marcada mar 01/12 15:00') && detalleTexto({ tipo: 'correccion_salida', detalle: { anterior: { salio_en: '2026-12-01T18:00:00Z' }, nuevo: { salio_en: null }, motivo: 'Error de carga' } }).join(' ').includes('Motivo: Error de carga'), 'la corrección enseña antes, ahora y motivo sin borrar el evento previo');
+ok(detalleTexto({ tipo: 'correccion_checkin', detalle: { anterior: { activo: true }, nuevo: { activo: false }, motivo: 'Registro duplicado' } }).join(' ') === 'Antes: check-in activo Ahora: check-in quitado Motivo: Registro duplicado', 'la corrección de check-in muestra el cambio y el motivo');
 ok(detalleTexto({ tipo: 'tipo_que_no_existe' }).length === 0 && ['extension', 'cobro_extension', 'sena', 'completado', 'ingreso_real'].every((t) => !detalleTexto({ tipo: t }).join(' ').includes('undefined')), 'un tipo desconocido no rompe y un detalle faltante no muestra «undefined»');
 
 console.log('\n== 3. Las fechas de la reserva, cada una por separado');
 const get = (lista, t) => lista.find((x) => x.titulo === t);
 const llegada = '2026-12-01';
 const completa = {
-  tipo: 'estadia', llegada_prevista: llegada, alta: '2026-12-01T14:00:00Z', alta_por: 'Ana', ingreso_real: '2026-12-01T18:30:00Z', salida: '2026-12-06', salida_fuente: 'noches',
+  tipo: 'estadia', llegada_prevista: llegada, alta: '2026-12-01T14:00:00Z', alta_por: 'Ana', llegada_real: '2026-12-01T03:30:00Z', llegada_real_por: 'Ana', noche_operativa: '2026-11-30', ingreso_real: '2026-12-01T18:30:00Z', salida: '2026-12-06', salida_fuente: 'noches',
   salio_en: '2026-12-06T13:00:00Z', salio_por: 'Luz', cerrada_en: '2026-12-08T12:00:00Z', cerrada_por: 'Ana'
 };
 const f1 = fechasReserva(completa);
-ok(f1.length === 6 && new Set(f1.map((x) => x.titulo)).size === 6, 'una reserva armada muestra 6 fechas, todas por separado');
+ok(f1.length === 8 && new Set(f1.map((x) => x.titulo)).size === 8, 'una reserva armada muestra 8 fechas, todas por separado');
 ok(get(f1, 'Llegada prevista').valor === 'mar 01/12' && get(f1, 'Alta en la app').valor === 'mar 01/12 11:00' && get(f1, 'Ingreso real (check-in del huésped)').valor === 'mar 01/12 15:30', 'llegada prevista, alta e ingreso real son tres datos distintos, cada uno con lo suyo');
+ok(get(f1, 'Llegada real (recepción)').valor === 'mar 01/12 00:30' && get(f1, 'Llegada real (recepción)').nota === 'por Ana' && get(f1, 'Noche operativa').valor === 'lun 30/11', 'la llegada real, la noche operativa y quién la cargó se ven aparte');
 ok(get(f1, 'Salida efectiva').valor === 'dom 06/12 10:00' && get(f1, 'Salida efectiva').nota === 'por Luz', 'salida efectiva: cuándo y quién la marcó');
 ok(get(f1, 'Cierre administrativo del registro').valor === 'mar 08/12 09:00' && get(f1, 'Cierre administrativo del registro').nota.includes('no es la salida'), 'el cierre administrativo no se confunde con la salida física');
 ok(get(f1, 'Cierre administrativo del registro').valor !== get(f1, 'Salida efectiva').valor, 'y están en fechas distintas en este ejemplo (se muestran las dos)');

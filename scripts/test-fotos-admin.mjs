@@ -107,7 +107,7 @@ console.log('\n== 1. La migración (base de hoy + supabase/fotos_admin.sql)');
 
 // ---------------------------------------------------------------- Parte 2: las funciones, como las usa la guía
 console.log('\n== 2. El dueño ve, agrega, quita y vuelve a poner fotos');
-const back = await iniciarBackend({ puerto: 54396 });
+const back = await iniciarBackend({ puerto: 54896 });
 const SCRIPT = `${back.url}/apps-script/exec`;
 await back.sql(`update private.checkin_config set activo = true, codigo_seg = 300, usos_max = 20, foto_modo = 'opcional', foto_url = $1 where id = 1`, [SCRIPT]);
 await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);

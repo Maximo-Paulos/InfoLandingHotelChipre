@@ -72,7 +72,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
     const clase = salio ? 'salio' : sinFecha ? 'sin-fecha' : s.dias_para < 0 ? 'atrasada' : s.dias_para === 0 ? 'hoy' : '';
     const nombres = (s.ingresaron ?? []).join(', ');
     const extra = Number(s.noches_extra) > 0 ? ' + extensiones' : '';
-    const fuente = s.salida_fuente === 'noches' ? `llegada ${s.llegada_fuente === 'alta' ? '(día del alta: no hay llegada anotada) ' : ''}+ noches${extra}` : s.salida_fuente === 'conocida' ? `fecha conocida (la completó ${s.completado_por ?? 'el dueño'})${extra}` : null;
+    const fuente = s.salida_fuente === 'noches' ? `llegada ${s.llegada_fuente === 'real' ? '(hora real registrada) ' : s.llegada_fuente === 'alta' ? '(día del alta: no hay llegada anotada) ' : ''}+ noches${extra}` : s.salida_fuente === 'conocida' ? `fecha conocida (la completó ${s.completado_por ?? 'el dueño'})${extra}` : null;
     const noSale = s.canal_cobra === false;
     return (
       <li key={s.id} className={`sal-card ${clase}`}>
@@ -85,10 +85,10 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           <span className={`sal-cuando ${clase}`}>
             {salio ? `Salió${s.salio_por ? ` · lo marcó ${s.salio_por}` : ''}`
               : sinFecha ? 'No se sabe cuándo sale (reserva vieja sin noches)'
-              : s.dias_para < 0 ? `Salida no registrada · prevista ${fechaCorta(s.salida)}`
-              : `Sale ${cuando(s.dias_para).toLowerCase()} · ${fechaCorta(s.salida)}`}
+              : s.dias_para < 0 ? `Salida no registrada · prevista ${fechaCorta(s.salida)}${s.salida_hora ? ` · ${s.salida_hora}` : ''}`
+              : `Sale ${cuando(s.dias_para).toLowerCase()} · ${fechaCorta(s.salida)}${s.salida_hora ? ` · ${s.salida_hora}` : ''}`}
           </span>
-          <span className="pp-det">{[s.llegada ? `Llegada ${fechaCorta(s.llegada)}${s.llegada_fuente === 'alta' ? ' (según el alta)' : ' (anotada)'}` : null, s.noches_total != null ? `${nochesTexto(s.noches_total)}${Number(s.noches_extra) > 0 ? ` (${s.noches} + ${s.noches_extra} de extensión)` : ''}` : 'noches sin cargar', personas(s.con_checkin), s.categoria].filter(Boolean).join(' · ')}</span>
+          <span className="pp-det">{[s.llegada ? `Llegada ${fechaCorta(s.llegada)}${s.llegada_fuente === 'real' ? ' (hora real registrada)' : s.llegada_fuente === 'alta' ? ' (según el alta)' : ' (anotada)'}` : null, s.noches_total != null ? `${nochesTexto(s.noches_total)}${Number(s.noches_extra) > 0 ? ` (${s.noches} + ${s.noches_extra} de extensión)` : ''}` : 'noches sin cargar', personas(s.con_checkin), s.categoria].filter(Boolean).join(' · ')}</span>
           {fuente && !sinFecha && <span className="pp-det sal-fuente">Salida calculada: {fuente}</span>}
           {s.titular && nombres && <span className="pp-nombres">{nombres}</span>}
           <span className="pp-det sal-original"><b>Cobro original:</b> {cobroLinea(s)}</span>
@@ -101,9 +101,9 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
                   <li key={x.id} className={x.anulada ? 'deshecha' : ''}>
                     <span>
                       <b>+{nochesTexto(x.noches)}</b>{` · ${COBERTURA[x.cobertura] ?? x.cobertura}`}
-                      {x.cobertura === 'cobro' && ` · ${plata(x.monto, s.moneda)}${Number(x.noches) > 1 ? ` (${plata(x.precio_noche, s.moneda)} por noche)` : ''}`}
+                      {x.cobertura === 'cobro' && ` · ${plata(x.monto, x.moneda ?? s.moneda)}${Number(x.noches) > 1 ? ` (${plata(x.precio_noche, x.moneda ?? s.moneda)} por noche)` : ''}`}
                       <small>{` · salía ${fechaCorta(String(x.salida_anterior).slice(0, 10))}, ahora ${fechaCorta(String(x.salida_nueva).slice(0, 10))} · ${x.por ?? 'quién: sin dato'}, ${fechaHora(x.creado)}${x.nota ? ` · «${x.nota}»` : ''}`}</small>
-                      {x.cobertura === 'cobro' && !x.anulada && <small className={`sal-estado-cobro ${x.estado_cobro}`}>{` · ${ESTADO_COBRO[x.estado_cobro]}${x.estado_cobro === 'parcial' || x.estado_cobro === 'pendiente' ? `: falta ${plata(x.saldo, s.moneda)}` : ''}`}</small>}
+                      {x.cobertura === 'cobro' && !x.anulada && <small className={`sal-estado-cobro ${x.estado_cobro}`}>{` · ${ESTADO_COBRO[x.estado_cobro]}${x.estado_cobro === 'parcial' || x.estado_cobro === 'pendiente' ? `: falta ${plata(x.saldo, x.moneda ?? s.moneda)}` : ''}`}</small>}
                       {x.anulada && <small className="sal-deshecha"> · DESHECHA{x.anulada_por ? ` por ${x.anulada_por}` : ''}</small>}
                     </span>
                     {(x.cobros ?? []).length > 0 && (
@@ -132,6 +132,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           {noSale && ext.some((x) => !x.anulada) && <span className="pp-det sal-aparte">Obra social: las extensiones quedan como factura aparte, sin cobros en caja.</span>}
         </div>
         <div className="pp-acciones">
+          <small className="sal-correccion-ayuda">Recepción puede corregir durante los primeros 10 minutos. Después, solo el dueño y con motivo; cada cambio queda en Cronología.</small>
           {!salio && !sinFecha && <button type="button" className="btn mini" onClick={() => onExtender(s)} disabled={ocupado}>Extender estadía</button>}
           {!salio && sinFecha && dueno && <button type="button" className="btn mini" onClick={() => onCompletar(s)} disabled={ocupado}>Completar salida</button>}
           {!salio && sinFecha && !dueno && <small className="sal-solo-dueno">El dueño puede completar la salida.</small>}

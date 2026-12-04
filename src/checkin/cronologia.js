@@ -46,6 +46,17 @@ export function detalleTexto(ev) {
     case 'completado': return [d.salida_conocida ? `Salida conocida: ${diaTexto(d.salida_conocida)}` : null, d.noches ? `Noches: ${d.noches}` : null].filter(Boolean);
     case 'eliminada': return d.unificada_con != null ? [`Unificada con la N.º ${d.unificada_con}`] : [];
     case 'estadia_editar': return d.campos?.length ? [`Cambió: ${d.campos.join(', ')}`] : [];
+    case 'salida_original': return [d.nuevo?.salio_en ? `Salida registrada: ${momentoAR(d.nuevo.salio_en)}` : null].filter(Boolean);
+    case 'correccion_salida': return [
+      d.anterior?.salio_en ? `Antes: salida marcada ${momentoAR(d.anterior.salio_en)}` : 'Antes: no había una salida marcada',
+      d.nuevo?.salio_en ? `Ahora: salida marcada ${momentoAR(d.nuevo.salio_en)}` : 'Ahora: sin salida marcada',
+      d.motivo ? `Motivo: ${d.motivo}` : null
+    ].filter(Boolean);
+    case 'correccion_checkin': return [
+      d.anterior?.activo === true ? 'Antes: check-in activo' : d.anterior?.activo === false ? 'Antes: check-in quitado' : null,
+      d.nuevo?.activo === true ? 'Ahora: check-in activo' : d.nuevo?.activo === false ? 'Ahora: check-in quitado' : null,
+      d.motivo ? `Motivo: ${d.motivo}` : null
+    ].filter(Boolean);
     case 'reserva_completar': return [d.campo ? `${d.campo === 'noches' ? 'Noches' : 'Salida'}: ${d.campo === 'salida' ? diaTexto(d.valor) : d.valor}` : null].filter(Boolean);
     default: return [];
   }
@@ -58,6 +69,8 @@ export function fechasReserva(fila) {
   const out = [];
   out.push({ titulo: 'Llegada prevista', valor: f.llegada_prevista ? diaTexto(f.llegada_prevista) : 'No consta (reserva abierta sin anotar antes)' });
   out.push({ titulo: 'Alta en la app', valor: f.alta ? momentoAR(f.alta) : 'No consta', nota: f.alta_por ? `por ${f.alta_por}` : 'quién: sin dato' });
+  if (f.llegada_real) out.push({ titulo: 'Llegada real (recepción)', valor: momentoAR(f.llegada_real), nota: f.llegada_real_por ? `por ${f.llegada_real_por}` : 'quién: sin dato' });
+  if (f.noche_operativa) out.push({ titulo: 'Noche operativa', valor: diaTexto(f.noche_operativa), nota: 'Fecha usada para calcular la salida prevista' });
   if (f.tipo !== 'anotada') {
     out.push({ titulo: 'Ingreso real (check-in del huésped)', valor: f.ingreso_real ? momentoAR(f.ingreso_real) : f.ingreso_a_mano ? 'No consta: solo hay check-in cargado a mano' : 'Todavía no ingresó nadie', nota: f.ingreso_a_mano ? `Cargado a mano el ${momentoAR(f.ingreso_a_mano)}` : undefined });
     out.push({ titulo: 'Salida efectiva', valor: f.salio_en ? momentoAR(f.salio_en) : 'Todavía no marcada', nota: f.salio_en ? (f.salio_por ? `por ${f.salio_por}` : 'quién: sin dato') : undefined });

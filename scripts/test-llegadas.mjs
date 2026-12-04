@@ -266,7 +266,56 @@ ok(r.ok === false && r.error === 'anotada_ya_empezo', 'ya empezó el check-in: l
 const stM = await llamar('admin_estadisticas', { p_clave: dueno });
 ok(!stM.reservas.some((x) => x.titular === 'Del Mostrador'), 'y mientras no entre ningún huésped no suma en las estadísticas');
 
-console.log('\n== 11. Pasar de la versión publicada hoy a esta');
+console.log('\n== 11. La llegada rápida distingue hora real, noche y cobro');
+const crearRapida = (habitacion, nochesN, llegadaReal) => llamar('recepcion_reserva_nueva', {
+  p_clave: rec, p_habitacion: habitacion, p_monto: 10000, p_moneda: 'ARS', p_medio_pago: EFECTIVO, p_fecha: hoy,
+  p_pago_hotel: 10000, p_fecha_sena: null, p_noches: nochesN, p_canal: DIRECTO, p_categoria: DOBLE, p_huespedes: 1, p_llegada_real: llegadaReal
+});
+const rapida00 = await crearRapida('901', 1, '2026-11-04T00:00:00-03:00');
+const rapida459 = await crearRapida('902', 1, '2026-11-04T04:59:00-03:00');
+const rapida500 = await crearRapida('903', 1, '2026-11-04T05:00:00-03:00');
+const rapidaMulti = await crearRapida('904', 3, '2026-11-04T04:59:00-03:00');
+ok(rapida00.ok && rapida459.ok && rapida500.ok && rapidaMulti.ok, 'se aceptan llegadas rápidas sintéticas en los dos lados del corte y con varias noches');
+const filaRapida = async (id) => (await back.sql(`select llegada_real, noche_operativa::text as noche, fecha_cobro::text as cobro, private.estadia_salida(id)::text as salida from private.estadias where id = $1`, [id]))[0];
+const q00 = await filaRapida(rapida00.id);
+const q459 = await filaRapida(rapida459.id);
+const q500 = await filaRapida(rapida500.id);
+const qMulti = await filaRapida(rapidaMulti.id);
+const diaRapida = (x) => String(x).slice(0, 10);
+ok(new Date(q00.llegada_real).toISOString() === '2026-11-04T03:00:00.000Z' && diaRapida(q00.noche) === '2026-11-03' && diaRapida(q00.salida) === '2026-11-04', '00:00 AR: guarda la llegada real y la noche anterior; una noche sale el día de llegada');
+ok(diaRapida(q459.noche) === '2026-11-03' && diaRapida(q459.salida) === '2026-11-04', '04:59 AR todavía usa la noche anterior');
+ok(diaRapida(q500.noche) === '2026-11-04' && diaRapida(q500.salida) === '2026-11-05', '05:00 AR ya usa el día de llegada como primera noche');
+ok(diaRapida(qMulti.salida) === '2026-11-06' && diaRapida(qMulti.cobro) === hoy, 'varias noches extienden desde la noche operativa y el día del cobro queda independiente');
+const vistaRapida = (await back.sql(`select private.salida_json($1) as salida`, [rapida00.id]))[0].salida;
+const eventosRapida = (await back.sql(`select private.cronologia_json($1, null, true) as eventos`, [rapida00.id]))[0].eventos;
+const listaEventos = typeof eventosRapida === 'string' ? JSON.parse(eventosRapida) : eventosRapida;
+ok(vistaRapida.llegada_fuente === 'real' && vistaRapida.salida_hora === '10:00' && vistaRapida.salida === '2026-11-04', 'Salidas muestra el origen real y la hora 10:00 para la salida de una noche');
+ok(listaEventos.some((x) => x.tipo === 'llegada_real') && listaEventos.some((x) => x.tipo === 'noche_operativa'), 'la cronología conserva llegada real y noche operativa como eventos separados');
+const futura = await crearRapida('905', 1, new Date(Date.now() + 3600000).toISOString());
+ok(!futura.ok && futura.error === 'datos_invalidos' && futura.campos.includes('llegada_real'), 'no admite una llegada real futura');
+
+
+console.log('== 11b. Aviso diario con deduplicación');
+await back.sql(`create schema if not exists net`);
+await back.sql(`create function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds integer) returns bigint language sql as $$ select 1::bigint $$`);
+await back.sql(`update private.push_config set url = 'https://push.example.invalid/api/push', secreto = 'secreto-sintetico' where id = 1`);
+const subDiaria = await llamar('push_suscribir', {
+  p_clave: rec, p_endpoint: 'https://push.example.invalid/synthetic-subscription',
+  p_llave: 'A'.repeat(43), p_auth: 'B'.repeat(22), p_agente: 'prueba sintética'
+});
+ok(subDiaria.ok === true, 'suscripción sintética de recepción habilitada');
+const fechaDiaria = AR(4);
+const avisoIncorrecto = (await back.sql(`select public.push_salidas_diarias($1, $2) as resultado`, ['secreto-incorrecto', fechaDiaria]))[0].resultado;
+const avisoPrimer = (await back.sql(`select public.push_salidas_diarias($1, $2) as resultado`, ['secreto-sintetico', fechaDiaria]))[0].resultado;
+const avisoRepetido = (await back.sql(`select public.push_salidas_diarias($1, $2) as resultado`, ['secreto-sintetico', fechaDiaria]))[0].resultado;
+const jsonDiario = (x) => typeof x === 'string' ? JSON.parse(x) : x;
+ok(jsonDiario(avisoIncorrecto).motivo === 'no_autorizado', 'el RPC exige el secreto del envío');
+ok(jsonDiario(avisoPrimer).motivo === 'encolado' && jsonDiario(avisoPrimer).cantidad >= 1, 'cuenta salidas previstas sin devolver filas de huéspedes');
+ok(jsonDiario(avisoRepetido).motivo === 'duplicado', 'reintento en la misma fecha no vuelve a encolar');
+ok(await n(`select count(*)::int n from private.push_cola where tipo = 'salidas_diarias'`) === 1, 'un aviso por día llega a la cola de push una sola vez');
+const avisoCola = (await back.sql(`select titulo, cuerpo from private.push_cola where tipo = 'salidas_diarias'`))[0];
+ok(avisoCola.titulo === 'Salidas de hoy' && !avisoCola.cuerpo.includes('Juan') && avisoCola.cuerpo.includes('ingresos y las salidas'), 'el texto es agregado, sin nombres, y tiene el recordatorio operativo');
+console.log('\n== 12. Pasar de la versión publicada hoy a esta');
 const viejo = await iniciarBackend({ puerto: 54391, estadias: false });
 await viejo.sql(`update private.checkin_config set activo = true, usos_max = 20 where id = 1`);
 await viejo.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);

@@ -148,10 +148,7 @@ export function resumenExtensiones(datos, cotizaciones, { desde, hasta }) {
   // Un cobro real y vigente: con monto mayor que cero y sin anular (la base ya manda solo los vigentes; acá se vuelve a cuidar para que un $0 o un cobro anulado nunca entren en las cuentas).
   const cobros = (datos?.cobros ?? []).filter((c) => c.fecha >= desde && c.fecha <= hasta && Number(c.monto) > 0 && !c.anulado_en);
   const exts = (datos?.extensiones ?? []).filter((x) => x.fecha >= desde && x.fecha <= hasta);
-  const conUsd = cobros.map((c) => {
-    const v = c.moneda === 'USD' ? 1 : ventaEn(cotizaciones, c.fecha);
-    return { ...c, usd: v ? Number(c.monto) / v : null };
-  });
+  const conUsd = cobros.map((c) => ({ ...c, usd: c.moneda === 'USD' ? Number(c.monto) : null }));
   const ok = conUsd.filter((c) => c.usd != null);
   const cubiertas = exts.filter((x) => x.cobertura === 'cubierta');
   const aparte = exts.filter((x) => x.cobertura === 'factura_aparte');
@@ -159,11 +156,23 @@ export function resumenExtensiones(datos, cotizaciones, { desde, hasta }) {
   // Numerador y denominador salen de LOS MISMOS cobros (los que se pudieron pasar a dólar): una extensión cuenta una sola vez aunque tenga varios cobros.
   const cuentan = new Set(ok.map((c) => c.extension_id)).size;
   const ingresosUsd = suma(ok.map((c) => c.usd));
+  const ingresosPorMoneda = {};
+  const idsPorMoneda = {};
+  for (const c of cobros) {
+    const moneda = c.moneda;
+    if (!['ARS', 'USD'].includes(moneda)) continue;
+    ingresosPorMoneda[moneda] = (ingresosPorMoneda[moneda] ?? 0) + Number(c.monto);
+    (idsPorMoneda[moneda] ??= new Set()).add(c.extension_id);
+  }
+  const promedioPorMoneda = Object.fromEntries(Object.entries(ingresosPorMoneda).map(([moneda, monto]) => [moneda, monto / idsPorMoneda[moneda].size]));
   return {
     cobros: conUsd,
     ingresosUsd,
     nCobros: cobros.length,
-    sinCotizacion: conUsd.length - ok.length,
+    sinCotizacion: 0,
+    ingresosPorMoneda,
+    promedioPorMoneda,
+    extensionesConCobroPorMoneda: Object.fromEntries(Object.entries(idsPorMoneda).map(([moneda, ids]) => [moneda, ids.size])),
     extensiones: exts.length,
     cuentan,
     promedioUsd: cuentan ? ingresosUsd / cuentan : null,
@@ -296,7 +305,7 @@ export function calcular(datos, cotizaciones, rango, anterior = null) {
   return {
     vacio: reservas.length === 0 && huespedes.length === 0 && extensiones.nCobros === 0 && extensiones.extensiones === 0,
     corte, serie, actual, previo, extensiones,
-    ingresosTotalUsd: actual.ingresosUsd + extensiones.ingresosUsd, // reservas (cobro original) + cobros de extensiones
+    ingresosTotalUsd: actual.ingresosUsd + extensiones.ingresosUsd, // reservas (cobro original) + cobros de extensiones USD; cobros ARS se muestran separados si no hay tipo de cambio guardado
     sinCotizacion: cobrables.length - cobradas.length,
     reservasConSena: conSena.length,
     pctConSena: pct(conSena.length, cobrables.length),

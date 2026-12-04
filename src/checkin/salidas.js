@@ -61,10 +61,11 @@ export const vigentes = (s) => (s?.extensiones ?? []).filter((x) => !x.anulada);
 
 // Cuánto cobrar por noche, de arranque: lo que costó la última extensión vigente que se cobra o, si no hay, la reserva ORIGINAL (su monto ÷ sus noches). null si la reserva no cobra (obra social), no
 // tiene noches o no se puede calcular. Siempre se puede cambiar: el precio de la extensión puede ser otro (fin de semana vs. día de semana).
-export function precioNocheSugerido(s) {
+export function precioNocheSugerido(s, moneda = s?.moneda) {
   if (!s || s.canal_cobra === false) return null;
-  const ultima = vigentes(s).filter((x) => x.cobertura === 'cobro').at(-1);
+  const ultima = vigentes(s).filter((x) => x.cobertura === 'cobro' && (x.moneda ?? s.moneda) === moneda).at(-1);
   if (ultima && Number(ultima.precio_noche) > 0) return Number(ultima.precio_noche);
+  if (moneda !== s.moneda) return null;
   const base = Number(s.noches) > 0 ? Number(s.monto) / Number(s.noches) : null;
   return base != null && base > 0 ? redondear(base) : null;
 }
@@ -72,21 +73,21 @@ export function precioNocheSugerido(s) {
 // Todo lo que muestra la ventana al elegir noches y precio por noche (o un total propio).
 //   total: lo que se cobra por la extensión · salidaNueva: el día en que sale ahora · totalReserva: el total nuevo de la reserva (cobro original + extensiones; el original NO cambia) · precioNoche: lo que sale cada noche
 //   cubierta: la extensión es a $0 porque ya está cubierta (no lleva monto ni cobro)
-export function cuentaExtension(s, noches, precioNoche, totalPropio = null, cubierta = false) {
+export function cuentaExtension(s, noches, precioNoche, totalPropio = null, cubierta = false, moneda = s?.moneda) {
   const n = Math.trunc(Number(noches));
   const actual = Number(s.noches_total ?? s.noches) || 0;
   const valida = Number.isFinite(n) && n >= 1 && n <= 60 && actual + n <= 365;
   const sinCobro = s.canal_cobra === false || cubierta;
   const p = sinCobro ? 0 : precioNoche;
   const total = sinCobro ? 0 : totalPropio != null ? totalPropio : p != null ? redondear(n * p) : null;
-  const yaExtendido = Number(s.monto_extensiones) || 0;
+  const yaExtendido = vigentes(s).filter((x) => (x.moneda ?? s.moneda) === moneda && x.cobertura === 'cobro').reduce((t, x) => t + Number(x.monto || 0), 0);
   return {
     valida,
     noches: valida ? n : null,
     salidaNueva: valida && s.salida ? sumarDias(String(s.salida).slice(0, 10), n) : null,
     nochesNuevas: valida && s.noches_total != null ? Number(s.noches_total) + n : null,
     total: valida ? total : null,
-    totalReserva: valida && total != null ? redondear(Number(s.monto) + yaExtendido + total) : null,
+    totalReserva: valida && total != null ? (moneda === s.moneda ? redondear(Number(s.monto) + yaExtendido + total) : null) : null,
     precioNoche: valida && total != null ? redondear(total / n) : null
   };
 }
@@ -96,13 +97,17 @@ export function extensionesTexto(s, plata) {
   const v = vigentes(s);
   if (!v.length) return '';
   const noches = v.reduce((t, x) => t + Number(x.noches), 0);
-  const monto = v.filter((x) => x.cobertura === 'cobro').reduce((t, x) => t + Number(x.monto), 0);
+  const montos = new Map();
+  for (const x of v.filter((e) => e.cobertura === 'cobro')) { const moneda = x.moneda ?? s.moneda; montos.set(moneda, (montos.get(moneda) ?? 0) + Number(x.monto)); }
   const cubiertas = v.filter((x) => x.cobertura === 'cubierta').length;
   const aparte = v.filter((x) => x.cobertura === 'factura_aparte').length;
   const partes = [`+${noches} ${noches === 1 ? 'noche' : 'noches'}`];
-  if (monto > 0) partes.push(plata(monto, s.moneda));
+  for (const [moneda, monto] of montos) if (monto > 0) partes.push(plata(monto, moneda));
   if (cubiertas) partes.push(cubiertas === 1 ? 'una a $0 ya cubierta' : `${cubiertas} a $0 ya cubiertas`);
   if (aparte) partes.push('factura aparte');
-  const saldo = Number(s.saldo_extensiones) || 0;
-  return `${v.length} ${v.length === 1 ? 'extensión' : 'extensiones'} (${partes.join(', ')})${saldo > 0 ? ` · falta cobrar ${plata(saldo, s.moneda)}` : ''}`;
+  const saldos = new Map();
+  for (const x of v.filter((e) => e.cobertura === 'cobro')) { const moneda = x.moneda ?? s.moneda; saldos.set(moneda, (saldos.get(moneda) ?? 0) + Number(x.saldo || 0)); }
+  if (v.every((x) => x.saldo == null) && v.every((x) => (x.moneda ?? s.moneda) === s.moneda)) saldos.set(s.moneda, Number(s.saldo_extensiones) || 0);
+  const pendientes = [...saldos].filter(([, saldo]) => saldo > 0).map(([moneda, saldo]) => `falta cobrar ${plata(saldo, moneda)}`);
+  return `${v.length} ${v.length === 1 ? 'extensión' : 'extensiones'} (${partes.join(', ')})${pendientes.length ? ` · ${pendientes.join(' · ')}` : ''}`;
 }

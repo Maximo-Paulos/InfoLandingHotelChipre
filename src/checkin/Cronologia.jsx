@@ -5,7 +5,7 @@ import Modal from './Modal.jsx';
 import { numeroTexto } from './proximas.js';
 import { cobroLinea, plata } from './ReservaForm.jsx';
 
-// La CRONOLOGÍA de una reserva: cada cosa que se sabe, por separado (llegada prevista, alta, ingreso real, check-in cargado a mano, cada extensión y cada cobro, cierre administrativo del
+// La CRONOLOGÍA de una reserva: cada cosa que se sabe, por separado (llegada prevista, alta, llegada real de recepción, noche operativa, ingreso real, check-in cargado a mano, cada extensión y cada cobro, cierre administrativo del
 // registro, salida efectiva), con fecha y hora de Buenos Aires y quién lo hizo cuando consta. Lo que no consta se dice («sin hora registrada», «quién: sin dato»): no se inventa.
 //   clave: la sesión · tipo: 'e' (reserva armada) | 'a' (anotada) · id · onCerrar() · salir(): si la sesión ya no vale
 export default function Cronologia({ clave, tipo, id, onCerrar, salir }) {
@@ -34,7 +34,7 @@ export default function Cronologia({ clave, tipo, id, onCerrar, salir }) {
             {f.registro && <span className={`cro-chip registro-${f.registro}`}>{REGISTROS[f.registro]}</span>}
             {f.a_mano > 0 && <span className="cro-chip mano">{f.a_mano === f.con_checkin ? 'Cargado a mano' : `${f.a_mano} cargados a mano`}</span>}
           </p>
-          {f.monto != null && <p className="det cro-plata">Cobro original: {cobroLinea({ ...f, medio_pago: f.medio_pago ?? '' }).replace(/ · $/, '')}{f.extensiones > 0 ? ` · ${f.extensiones} ${f.extensiones === 1 ? 'extensión' : 'extensiones'}${Number(f.saldo_extensiones) > 0 ? ` · falta cobrar ${plata(f.saldo_extensiones, f.moneda)}` : ''}` : ''}</p>}
+          {f.monto != null && <p className="det cro-plata">Cobro original: {cobroLinea({ ...f, medio_pago: f.medio_pago ?? '' }).replace(/ · $/, '')}{f.extensiones > 0 ? ` · ${f.extensiones} ${f.extensiones === 1 ? 'extensión' : 'extensiones'}${Number(f.saldo_extensiones) > 0 ? ' · hay saldo pendiente en una o más monedas' : ''}` : ''}</p>}
 
           <h3 className="cro-tit">Las fechas, cada una por separado</h3>
           <dl className="cro-fechas">

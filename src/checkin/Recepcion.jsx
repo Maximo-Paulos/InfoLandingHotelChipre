@@ -369,8 +369,8 @@ function Panel({ clave, rol, vista, salir }) {
     return { ok: true };
   };
   // Salidas: extiende una estadía (suma noches; lo cobrado es un cobro propio de la extensión, el pago original no se toca; el precio por noche puede ser otro). La puede hacer recepción o el dueño.
-  const extenderEstadia = async ({ noches, monto, medioPago, nota, cobertura, cobrar }) => {
-    const res = await recepcionEstadiaExtender(clave, extendiendo.id, noches, monto, medioPago, nota, { cobertura, cobrar });
+  const extenderEstadia = async ({ noches, monto, moneda, medioPago, nota, cobertura, cobrar }) => {
+    const res = await recepcionEstadiaExtender(clave, extendiendo.id, noches, monto, medioPago, nota, { cobertura, cobrar, moneda });
     if (!res.ok) {
       if (['no_existe', 'reserva_anulada', 'ya_salio', 'reserva_vencida', 'sin_huespedes', 'salida_desconocida'].includes(res.error)) { setExtendiendo(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); }
       return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
@@ -386,12 +386,22 @@ function Panel({ clave, rol, vista, salir }) {
     setVersion((v) => v + 1);
     return { ok: true };
   };
-  // Tilda (o destilda) que los huéspedes ya salieron.
+  // El servidor decide si es alta o corrección y aplica la ventana de 10 minutos con su reloj.
   const marcarSalida = async (s, salio) => {
     setTrabajando(s.id);
     try {
-      const r = await recepcionSalidaMarcar(clave, s.id, salio);
-      setError(r.ok ? '' : textoCodigo(r.error));
+      let r = await recepcionSalidaMarcar(clave, s.id, salio, null);
+      if (r.error === 'motivo_obligatorio' && rol === 'admin') {
+        const motivo = window.prompt('Pasaron 10 minutos o la hora original no se puede verificar. Para guardar esta corrección, escribí el motivo. El registro anterior quedará en Cronología.');
+        if (motivo === null) return;
+        if (motivo.trim()) r = await recepcionSalidaMarcar(clave, s.id, salio, motivo.trim());
+      }
+      const mensajes = {
+        correccion_solo_dueno: 'Pasaron 10 minutos desde el registro. Solo el dueño puede corregir esta salida.',
+        correccion_legacy_solo_dueno: 'No hay una hora original confiable. Solo el dueño puede corregir este registro legado.',
+        motivo_obligatorio: 'Para una corrección posterior a 10 minutos, escribí el motivo. El registro original se conserva en Cronología.'
+      };
+      setError(r.ok ? '' : (mensajes[r.error] ?? textoCodigo(r.error)));
       if (r.ok) setAviso(salio ? `Listo: la Hab. ${s.habitacion} figura como salida.` : `Listo: la Hab. ${s.habitacion} vuelve a figurar como alojada.`);
       setVersion((v) => v + 1);
     } catch {
@@ -596,7 +606,7 @@ function Panel({ clave, rol, vista, salir }) {
       {rapida && (
         <Modal titulo="Reserva rápida (sin nombre)" onCerrar={() => setRapida(false)}>
           <p className="aclara">Cargá la habitación, las noches, los huéspedes y lo que se cobró. Recién ahí aparece el código. Los huéspedes entran de a uno y la reserva queda abierta hasta que estén todos.</p>
-          <ReservaForm medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} onGuardar={abrirReserva} texto="Generar códigos" alCancelar={() => setRapida(false)} />
+          <ReservaForm medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} onGuardar={abrirReserva} texto="Generar códigos" llegadaRapida alCancelar={() => setRapida(false)} />
         </Modal>
       )}
 

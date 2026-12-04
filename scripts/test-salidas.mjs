@@ -287,6 +287,43 @@ ok(!est2.cobros.some((x) => x.estadia_id === e8.id && x.extension_id === ex[0].i
 const hu = await llamar('admin_huespedes', { p_clave: dueno, p_buscar: 'Gómez' });
 ok(hu.huespedes.find((x) => x.estadia_id === hoyS.id)?.estadia.noches === 2 && hu.huespedes.find((x) => x.estadia_id === hoyS.id)?.estadia.noches_total === 5, 'Huéspedes ve las 2 noches de la reserva y las 5 en total');
 
+console.log('\n== 10. Correcciones auditadas de salida: reloj del servidor, límite estricto, rol y cronología');
+const plazo = (await back.sql(`select
+  private.movimiento_recepcion_en_plazo('2026-12-01T12:00:00Z'::timestamptz, '2026-12-01T12:09:59.999999Z'::timestamptz) as antes,
+  private.movimiento_recepcion_en_plazo('2026-12-01T12:00:00Z'::timestamptz, '2026-12-01T12:10:00Z'::timestamptz) as exacto`))[0];
+ok(plazo.antes === true && plazo.exacto === false, 'el servidor permite antes de 10:00 y bloquea exactamente en 10:00');
+const salidaTemprana = await estadia({ ingreso: hoy, titular: 'Corrección Sintética Temprana' });
+ok((await llamar('recepcion_salida_corregir', { p_clave: rec, p_id: salidaTemprana.id, p_salio: true, p_motivo: null })).ok, 'recepción registra una salida inicial');
+const tTemprana = (await back.sql(`select (clock_timestamp() - interval '9 minutes 59 seconds') as t`))[0].t;
+await back.sql(`update private.checkin_auditoria set detalle = jsonb_set(detalle, '{evento_original_en}', to_jsonb($1::text), true) where detalle ->> 'estadia' = $2 and accion = 'salida_marcar'`, [tTemprana, String(salidaTemprana.id)]);
+await back.sql(`update private.estadias set salio_en = $1 where id = $2`, [tTemprana, salidaTemprana.id]);
+const correccionTemprana = await llamar('recepcion_salida_corregir', { p_clave: rec, p_id: salidaTemprana.id, p_salio: false, p_motivo: null });
+ok(correccionTemprana.ok && (await fila(salidaTemprana.id)).salio_en === null, 'recepción puede corregir antes del límite, sin motivo');
+const evTemprana = (await back.sql(`select detalle from private.checkin_auditoria where accion = 'salida_correccion' and detalle ->> 'estadia' = $1 order by id desc limit 1`, [String(salidaTemprana.id)]))[0].detalle;
+ok(evTemprana.anterior.salio_en && evTemprana.nuevo.salio_en === null && evTemprana.rol === 'recepcion', 'la auditoría añade antes, después, actor y rol sin borrar el evento original');
+
+const salidaTardia = await estadia({ ingreso: hoy, titular: 'Corrección Sintética Tardía' });
+ok((await llamar('recepcion_salida_corregir', { p_clave: rec, p_id: salidaTardia.id, p_salio: true, p_motivo: null })).ok, 'segunda salida inicial sintética');
+const tTardia = (await back.sql(`select (clock_timestamp() - interval '10 minutes') as t`))[0].t;
+await back.sql(`update private.checkin_auditoria set detalle = jsonb_set(detalle, '{evento_original_en}', to_jsonb($1::text), true) where detalle ->> 'estadia' = $2 and accion = 'salida_marcar'`, [tTardia, String(salidaTardia.id)]);
+await back.sql(`update private.estadias set salio_en = $1 where id = $2`, [tTardia, salidaTardia.id]);
+const bloqueada = await llamar('recepcion_salida_corregir', { p_clave: rec, p_id: salidaTardia.id, p_salio: false, p_motivo: null });
+ok(!bloqueada.ok && bloqueada.error === 'correccion_solo_dueno', 'recepción queda bloqueada desde el límite exacto de 10:00');
+const sinMotivo = await llamar('recepcion_salida_corregir', { p_clave: dueno, p_id: salidaTardia.id, p_salio: false, p_motivo: null });
+ok(!sinMotivo.ok && sinMotivo.error === 'motivo_obligatorio', 'el dueño no puede corregir tardíamente sin motivo');
+const conMotivo = await llamar('recepcion_salida_corregir', { p_clave: dueno, p_id: salidaTardia.id, p_salio: false, p_motivo: 'Corrección sintética tardía' });
+ok(conMotivo.ok, 'el dueño puede corregir tarde dejando motivo en el historial');
+const linea = await llamar('recepcion_cronologia', { p_clave: dueno, p_tipo: 'e', p_id: salidaTardia.id });
+const eventosSalida = Array.isArray(linea.eventos) ? linea.eventos : JSON.parse(linea.eventos ?? '[]');
+ok(eventosSalida.some((x) => x.tipo === 'salida_original') && eventosSalida.some((x) => x.tipo === 'correccion_salida' && x.detalle.motivo === 'Corrección sintética tardía'), 'Cronología conserva la marca original y la corrección por separado');
+const salidaLegacy = await estadia({ ingreso: hoy, titular: 'Corrección Sintética Legado' });
+await back.sql(`insert into private.checkin_auditoria (quien, accion, detalle) values ('recepcion', 'salida_desmarcar', jsonb_build_object('estadia', $1::bigint, 'por', 'Prueba'))`, [salidaLegacy.id]);
+const legacyRec = await llamar('recepcion_salida_corregir', { p_clave: rec, p_id: salidaLegacy.id, p_salio: true, p_motivo: null });
+ok(!legacyRec.ok && legacyRec.error === 'correccion_legacy_solo_dueno', 'un movimiento legado sin hora original exige al dueño');
+const legacyNoMotivo = await llamar('recepcion_salida_corregir', { p_clave: dueno, p_id: salidaLegacy.id, p_salio: true, p_motivo: null });
+ok(!legacyNoMotivo.ok && legacyNoMotivo.error === 'motivo_obligatorio', 'el dueño debe documentar una corrección legada sin hora confiable');
+const legacyMotivo = await llamar('recepcion_salida_corregir', { p_clave: dueno, p_id: salidaLegacy.id, p_salio: true, p_motivo: 'Reconstrucción confirmada sintética' });
+ok(legacyMotivo.ok, 'el dueño puede corregir legado con motivo sin inventar la hora original');
 console.log('\n== 11. Desde la base publicada hoy: aplicar el archivo nuevo (dos veces) no cambia nada de lo que ya hay');
 const viejo = await iniciarBackend({ puerto: 54422, estadias: false });
 await viejo.exec(fs.readFileSync(new URL('./fixtures/estadias-v10.sql', import.meta.url), 'utf8')); // el estadias.sql que hoy está en producción

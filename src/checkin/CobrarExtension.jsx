@@ -11,6 +11,7 @@ import { leerMonto, plata } from './ReservaForm.jsx';
 const TEXTO_ERROR = { monto: 'el monto', medio_pago: 'el medio de pago', cobrado_en: 'la fecha y hora (no puede ser futura ni de hace más de 400 días)', nota: 'la nota (hasta 200 letras)' };
 
 export default function CobrarExtension({ salida: s, extension: x, medios = [], dueno = false, onGuardar, onCerrar }) {
+  const moneda = x.moneda ?? s.moneda;
   const saldo = Number(x.saldo);
   const [monto, setMonto] = useState(String(saldo).replace('.', ','));
   const [medio, setMedio] = useState(() => String(medios.some((m) => m.id === s.medio_pago_id) ? s.medio_pago_id : medios[0]?.id ?? ''));
@@ -45,10 +46,10 @@ export default function CobrarExtension({ salida: s, extension: x, medios = [], 
   return (
     <Modal titulo={`Cobrar la extensión · Hab. ${s.habitacion}`} onCerrar={onCerrar}>
       <p className="ext-reserva">
-        Extensión de <b>{x.noches} {Number(x.noches) === 1 ? 'noche' : 'noches'}</b> (sale {diaTexto(x.salida_nueva)}): {plata(x.monto, s.moneda)} · cobrado {plata(x.cobrado, s.moneda)} · <b>falta cobrar {plata(saldo, s.moneda)}</b>
+        Extensión de <b>{x.noches} {Number(x.noches) === 1 ? 'noche' : 'noches'}</b> (sale {diaTexto(x.salida_nueva)}): {plata(x.monto, moneda)} · cobrado {plata(x.cobrado, moneda)} · <b>falta cobrar {plata(saldo, moneda)}</b>
       </p>
       <div className={`campo${campos.includes('monto') ? ' error' : ''}`}>
-        <label htmlFor="cob-monto">Cuánto se cobra ahora ({s.moneda})</label>
+        <label htmlFor="cob-monto">Cuánto se cobra ahora ({moneda})</label>
         <input id="cob-monto" type="text" inputMode="decimal" autoComplete="off" value={monto} onChange={(e) => { setMonto(e.target.value); setAviso(''); setCampos([]); }} />
         <p className="ayuda">{m != null && m > saldo + 0.005 ? `No puede ser más de lo que falta (${plata(saldo, s.moneda)}).` : m != null && m < saldo ? `Queda un saldo de ${plata(saldo - m, s.moneda)} para cobrar después.` : 'Se cobra todo lo que falta.'}</p>
       </div>

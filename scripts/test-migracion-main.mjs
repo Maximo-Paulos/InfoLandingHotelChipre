@@ -129,6 +129,7 @@ console.log('\n== 3. Aplicar supabase/estadias.sql nuevo: una vez, adentro de UN
 let errAplicar = null;
 try { await b.exec(`begin;\n${SQL_NUEVO}\ncommit;`); } catch (e) { errAplicar = e; try { await b.exec('rollback'); } catch { /* ya está */ } }
 ok(errAplicar === null, `se aplica entero adentro de una transacción (si algo fallara, no quedaría a medias)${errAplicar ? `: ${String(errAplicar.message).slice(0, 160)}` : ''}`);
+ok((await b.sql(`select count(*)::int n from private.estadias where llegada_real is not null or noche_operativa is not null`))[0].n === 0, 'migrar no completa llegada real ni noche operativa de reservas anteriores');
 const despuesT = await huellaTablas();
 const cambiadas = Object.keys(antesT).filter((t) => antesT[t].n !== despuesT[t].n || antesT[t].h !== despuesT[t].h);
 ok(cambiadas.length === 0, `ninguna fila de ninguna tabla cambió (misma cantidad y misma huella en las columnas de antes)${cambiadas.length ? `: ${cambiadas.join(', ')}` : ''}`);
@@ -140,7 +141,10 @@ const permisosCambiados = antesF.filter((f) => mapaF.has(f.sig) && mapaF.get(f.s
 ok(permisosCambiados.length === 0, `y con los MISMOS permisos de ejecución${permisosCambiados.length ? `: cambian ${permisosCambiados.slice(0, 5).join(', ')}` : ''}`);
 const nuevas = despuesF.filter((f) => !antesF.some((x) => x.sig === f.sig));
 const nuevasPublicas = nuevas.filter((f) => f.esq === 'public');
-ok(nuevasPublicas.length >= 8 && nuevasPublicas.every((f) => /^(?:public\.)?(?:admin|recepcion)_[a-z_]+\(text[,)]/.test(f.sig)), `las ${nuevasPublicas.length} funciones públicas nuevas son admin_* o recepcion_* y todas empiezan pidiendo la clave (text)`);
+const sinPrefijoPublic = (f) => f.sig.startsWith('public.') ? f.sig.slice('public.'.length) : f.sig;
+const publicasPidenClave = nuevasPublicas.filter((f) => !sinPrefijoPublic(f).startsWith('push_salidas_diarias('));
+const publicasConSecreto = nuevasPublicas.filter((f) => sinPrefijoPublic(f).startsWith('push_salidas_diarias(text,'));
+ok(nuevasPublicas.length >= 8 && publicasConSecreto.length === 1 && publicasPidenClave.every((f) => (sinPrefijoPublic(f).startsWith('admin_') || sinPrefijoPublic(f).startsWith('recepcion_')) && sinPrefijoPublic(f).includes('(text')), 'las nuevas funciones públicas exigen clave de usuario, salvo el RPC de cron protegido por secreto');
 const formasDespues = [];
 for (const [nombre, args] of LECTURAS) formasDespues.push([nombre, forma(await llamar(nombre, args))]);
 const roturas = LECTURAS.flatMap(([nombre], i) => faltan(formasAntes[i][1], formasDespues[i][1]).map((r) => `${nombre}${r}`));
@@ -166,7 +170,7 @@ let negado = false;
 try { await b.exec('set role anon'); await b.sql('select count(*) from private.estadia_cobros'); } catch (e) { negado = /permission denied/i.test(String(e.message)); } finally { await b.exec('reset role'); }
 ok(negado, 'y leer la tabla de cobros de extensiones como «anon» da «permission denied»');
 const respuestas = [];
-for (const f of nuevasPublicas) {
+for (const f of publicasPidenClave) {
   const nombre = f.sig.match(/^(?:public\.)?([a-z_]+)\(/)[1];
   const args = (await b.sql(`select proargnames as a from pg_proc where oid = $1::regprocedure`, [f.sig]))[0].a;
   const mal = await llamar(nombre, Object.fromEntries(args.map((x) => [x, x === 'p_clave' ? 'clave-que-no-es' : null])));
@@ -174,6 +178,10 @@ for (const f of nuevasPublicas) {
   respuestas.push([nombre, mal, sin]);
 }
 ok(respuestas.every(([, mal, sin]) => mal.ok === false && mal.error === 'clave_incorrecta' && sin.ok === false && ['clave_incorrecta', 'datos_invalidos'].includes(sin.error)), `las ${respuestas.length} funciones públicas nuevas rechazan una clave mala o ausente sin devolver ningún dato (${respuestas.filter(([, m]) => m.ok === false).length}/${respuestas.length})`);
+await b.sql(`update private.push_config set secreto = 'secreto-cron-sintetico' where id = 1`);
+const pushCronMalo = await llamar('push_salidas_diarias', { p_secreto: 'secreto-incorrecto', p_fecha: null });
+const pushCronBueno = await llamar('push_salidas_diarias', { p_secreto: 'secreto-cron-sintetico', p_fecha: null });
+ok(pushCronMalo.ok === false && pushCronMalo.motivo === 'no_autorizado' && pushCronBueno.ok === true && pushCronBueno.motivo === 'sin_configurar', 'el RPC de cron rechaza secretos incorrectos y permanece inactivo si el transporte no está configurado');
 const soloDueno = ['admin_reservas_historial', 'admin_estadia_completar', 'admin_cobro_anular', 'admin_extension_anular'];
 const delDueno = [];
 for (const nombre of soloDueno) {
@@ -208,6 +216,14 @@ const original = async (id) => (await b.sql(`select md5(concat_ws('|', monto, pa
 const hOrigA = await original(rA.id);
 const xA = await llamar('recepcion_estadia_extender', { p_clave: rec, p_id: rA.id, p_noches: 2, p_monto: 100000, p_medio_pago: null, p_nota: null, p_cobertura: 'cobro', p_cobrar: false, p_cobrado_en: null });
 ok(xA.ok === true && xA.noches_total === 5 && dia(xA.salida) === AR(4), 'se extiende la reserva de antes 2 noches (5 en total; sale en 4 días: llegó ayer + 5 noches)');
+const rUsd = await armar({ titular: 'Moneda de extensión independiente', ingreso: AR(-1), noches: 1, efectivo: 44000, sena: 0 });
+const hUsdOriginal = await original(rUsd.id);
+const badCurrency = await llamar('recepcion_estadia_extender_moneda', { p_clave: rec, p_id: rUsd.id, p_noches: 1, p_monto: 44, p_moneda: 'EUR', p_medio_pago: EFECTIVO, p_nota: null, p_cobertura: 'cobro', p_cobrar: true, p_cobrado_en: null });
+ok(badCurrency.error === 'datos_invalidos' && badCurrency.campos.includes('moneda'), 'el servidor rechaza monedas fuera de ARS/USD');
+const xUsd = await llamar('recepcion_estadia_extender_moneda', { p_clave: rec, p_id: rUsd.id, p_noches: 1, p_monto: 44, p_moneda: 'USD', p_medio_pago: TRANSFER, p_nota: 'extensión sintética USD', p_cobertura: 'cobro', p_cobrar: true, p_cobrado_en: null });
+const usdRows = await b.sql(`select x.moneda extension, c.moneda cobro, c.medio_pago_id from private.estadia_extensiones x join private.estadia_cobros c on c.extension_id = x.id where x.estadia_id = $1`, [rUsd.id]);
+ok(xUsd.ok === true && xUsd.moneda === 'USD' && usdRows.length === 1 && usdRows[0].extension === 'USD' && usdRows[0].cobro === 'USD' && Number(usdRows[0].medio_pago_id) === TRANSFER, 'la extensión USD y su cobro por transferencia persisten con moneda y medio independientes del original ARS');
+ok(await original(rUsd.id) === hUsdOriginal, 'la extensión en USD deja intactos monto, moneda y medio originales ARS');
 const extA = (await b.sql(`select id from private.estadia_extensiones where estadia_id = $1`, [rA.id]))[0].id;
 const ayer = new Date(Date.now() - 864e5).toISOString();
 const c1 = await llamar('recepcion_extension_cobrar', { p_clave: dueno, p_extension: extA, p_monto: 70000, p_medio_pago: TRANSFER, p_cobrado_en: ayer, p_nota: 'por transferencia, ayer' });
@@ -254,8 +270,14 @@ const an = await llamar('admin_cobro_anular', { p_clave: dueno, p_id: cobId, p_a
 const hechoA = (await llamar('admin_estadisticas', { p_clave: dueno })).cobros.filter((x) => x.estadia_id === rA.id).length;
 const vuelta = await llamar('admin_cobro_anular', { p_clave: dueno, p_id: cobId, p_anular: false });
 ok(an.ok === true && hechoA === 1 && vuelta.ok === true && (await llamar('admin_estadisticas', { p_clave: dueno })).cobros.filter((x) => x.estadia_id === rA.id).length === 2, 'el dueño sí puede anular un cobro (deja de contar) y volver a ponerlo; no se borra nada');
-ok(await n(`select count(*)::int n from private.estadia_cobros where anulado_en is null`) === 2 && await n(`select count(*)::int n from private.estadia_cobros`) === 2, '(los cobros siguen siendo los mismos 2 registros)');
+ok(await n(`select count(*)::int n from private.estadia_cobros where estadia_id = $1 and anulado_en is null`, [rA.id]) === 2 && await n(`select count(*)::int n from private.estadia_cobros where estadia_id = $1`, [rA.id]) === 2, '(los cobros de la reserva ARS siguen siendo los mismos 2 registros)');
 ok(await n(`select count(*)::int n from private.checkin_auditoria where accion in ('extension_cobrar', 'cobro_anular', 'cobro_restaurar', 'reserva_completar') `) >= 5, 'cada cobro, anulación y completado dejó su renglón en la auditoría');
+
+console.log('\n== 8. Rollback de funciones del lote');
+const SQL_ROLLBACK = leer('../supabase/migrations/20261204120000_release_preventivo.rollback.sql');
+await b.exec(SQL_ROLLBACK);
+const rolledBack = (await b.sql(`select to_regprocedure('public.recepcion_estadia_extender_moneda(text,bigint,integer,numeric,text,integer,text,text,boolean,timestamp with time zone)') is null as ext_gone, to_regprocedure('public.recepcion_estadia_extender(text,bigint,integer,numeric,integer,text,text,boolean,timestamp with time zone)') is not null as old_ext, to_regprocedure('public.recepcion_salida_corregir(text,bigint,boolean,text)') is null as salida_gone, to_regprocedure('public.recepcion_reserva_nueva(text,text,numeric,text,integer,date,numeric,date,integer,integer,integer,integer,timestamp with time zone)') is null as llegada_gone, (select count(*)::int from information_schema.columns where table_schema='private' and table_name='estadias' and column_name in ('llegada_real','noche_operativa')) as cols`))[0];
+ok(rolledBack.ext_gone && rolledBack.old_ext && rolledBack.salida_gone && rolledBack.llegada_gone && Number(rolledBack.cols) === 2 && await n(`select count(*)::int n from private.estadia_extensiones where estadia_id = $1`, [rUsd.id]) === 1, 'el rollback restaura RPC previos, retira variantes nuevas y conserva filas y columnas aditivas');
 
 await b.cerrar();
 if (fallas) { console.log(`\n${fallas} FALLA(S)`); process.exit(1); }

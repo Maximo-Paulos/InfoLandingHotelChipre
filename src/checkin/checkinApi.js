@@ -28,7 +28,8 @@ export const recepcionFotoPermiso = (clave, id) => rpc('recepcion_foto_permiso',
 // la reserva queda abierta hasta que entren todos.
 const deReserva = (r) => ({
   p_habitacion: r.habitacion, p_monto: r.monto, p_moneda: r.moneda, p_medio_pago: r.medioPago, p_fecha: r.fecha, p_pago_hotel: r.pagoHotel ?? null, p_fecha_sena: r.fechaSena ?? null,
-  p_noches: r.noches ?? null, p_canal: r.canal ?? null, p_categoria: r.categoria ?? null, p_huespedes: r.huespedes ?? null
+  p_noches: r.noches ?? null, p_canal: r.canal ?? null, p_categoria: r.categoria ?? null, p_huespedes: r.huespedes ?? null,
+  p_llegada_real: r.llegadaReal ?? null
 });
 export const recepcionReservaNueva = (clave, r) => rpc('recepcion_reserva_nueva', { p_clave: clave, ...deReserva(r) });
 // Apaga el código que se ve (no cierra la reserva: si faltan huéspedes sigue abierta) o, con extender, le da más minutos.
@@ -60,8 +61,8 @@ export const adminAnotadaCancelar = (clave, id, cancelar = true) => rpc('admin_a
 export const recepcionLlegadaIniciar = (clave, id, r) => rpc('recepcion_llegada_iniciar', { p_clave: clave, p_id: id, ...deReserva(r) });
 // El dueño elimina una reserva (con huéspedes también: se van con ella) o la restaura. Nunca borra: queda guardada y se puede restaurar.
 export const adminReservaAnular = (clave, id, anular = true) => rpc('admin_reserva_anular', { p_clave: clave, p_id: id, p_anular: anular });
-// El dueño elimina a un huésped (deja de verse y de contar, queda guardado) o lo restaura. Y la lista de los eliminados.
-export const adminHuespedQuitar = (clave, id, quitar = true) => rpc('admin_huesped_quitar', { p_clave: clave, p_id: id, p_quitar: quitar });
+// El dueño corrige el estado del check-in. El servidor aplica ventana, rol y motivo; se conserva el registro previo.
+export const adminHuespedQuitar = (clave, id, quitar = true, motivo = null) => rpc('admin_huesped_quitar_con_motivo', { p_clave: clave, p_id: id, p_quitar: quitar, p_motivo: motivo });
 export const adminHuespedesQuitados = (clave) => rpc('admin_huespedes_quitados', { p_clave: clave });
 export const recepcionEstadiaEditar = (clave, id, r) => rpc('recepcion_estadia_editar', { p_clave: clave, p_id: id, ...deReserva(r) });
 export const adminEstadiaEditar = (clave, id, r) => rpc('admin_estadia_editar', { p_clave: clave, p_id: id, ...deReserva(r) });
@@ -78,8 +79,8 @@ export const recepcionSalidas = (clave) => rpc('recepcion_salidas', { p_clave: c
 // Extiende una estadía: suma `noches` y corre la salida. NO toca el pago original de la reserva: la plata de la extensión son COBROS propios de la extensión.
 //   monto: lo que cuesta la extensión (con el precio por noche que sea: puede ser distinto del de la reserva) · opciones: { cobertura: 'cobro' | 'cubierta' (a $0, ya cubierta), cobrar: true (registrar enseguida
 //   el cobro) | false (queda pendiente), cobradoEn: fecha/hora real del cobro (solo el dueño; recepción solo «ahora») }. En obra social (canal sin cobro) la base la deja como «factura aparte» y no genera cobros.
-export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null, { cobertura = 'cobro', cobrar = true, cobradoEn = null } = {}) =>
-  rpc('recepcion_estadia_extender', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null, p_cobertura: cobertura, p_cobrar: cobrar, p_cobrado_en: cobradoEn });
+export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null, { cobertura = 'cobro', cobrar = true, cobradoEn = null, moneda = 'ARS' } = {}) =>
+  rpc('recepcion_estadia_extender_moneda', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null, p_cobertura: cobertura, p_cobrar: cobrar, p_cobrado_en: cobradoEn, p_moneda: moneda });
 // Registra un cobro de una extensión (varios por extensión: de a partes, otro día, otro medio). Recepción solo «ahora»; el dueño puede indicar la fecha/hora real (ISO) de un cobro de antes.
 export const recepcionExtensionCobrar = (clave, extension, monto, medioPago, cobradoEn = null, nota = null) =>
   rpc('recepcion_extension_cobrar', { p_clave: clave, p_extension: extension, p_monto: monto, p_medio_pago: medioPago, p_cobrado_en: cobradoEn, p_nota: nota || null });
@@ -92,8 +93,8 @@ export const recepcionCronologia = (clave, tipo, id) => rpc('recepcion_cronologi
 // El historial único del dueño, con filtros: estados (lista), fechaTipo ('alta' | 'llegada' | 'ingreso' | 'salida') con desde/hasta, buscar, registroAbierto (solo los que falta cerrar).
 export const adminReservasHistorial = (clave, { estados = [], fechaTipo = 'alta', desde = null, hasta = null, buscar = '', registroAbierto = false, limite = 50, desplazar = 0 } = {}) =>
   rpc('admin_reservas_historial', { p_clave: clave, p_estados: estados.length ? estados : null, p_fecha_tipo: fechaTipo, p_desde: desde || null, p_hasta: hasta || null, p_buscar: buscar.trim() || null, p_registro_abierto: !!registroAbierto, p_limite: limite, p_desplazar: desplazar });
-// Tilda (o destilda) que los huéspedes de una reserva ya salieron.
-export const recepcionSalidaMarcar = (clave, id, salio = true) => rpc('recepcion_salida_marcar', { p_clave: clave, p_id: id, p_salio: salio });
+// Registra o corrige la salida; el servidor valida rol y antigüedad con su propio reloj.
+export const recepcionSalidaMarcar = (clave, id, salio = true, motivo = null) => rpc('recepcion_salida_corregir', { p_clave: clave, p_id: id, p_salio: salio, p_motivo: motivo });
 // Deshace una extensión (o la vuelve a poner): solo el dueño. No se borra.
 export const adminExtensionAnular = (clave, id, anular = true) => rpc('admin_extension_anular', { p_clave: clave, p_id: id, p_anular: anular });
 // CHECK-IN A MANO (solo el dueño): cuando en el apuro no se llegó a hacer el check-in, el dueño carga a los huéspedes con los datos que tenga (ninguno es obligatorio). Quedan marcados
