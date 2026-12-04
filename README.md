@@ -340,6 +340,20 @@ El dueño y el personal reciben un **aviso en el celular** cuando se anota una r
 - **Cambiar las claves** (por ejemplo si se filtran): generar un par nuevo (`node -e "const w=require('web-push');console.log(w.generateVAPIDKeys())"`), cambiar `VAPID_PRIVADA` en Vercel y `VAPID_PUBLICA` en Vercel y en `src/config.js`, y cada celular tiene que volver a tocar **Activar avisos**.
 - Pruebas: `node scripts/test-avisos.mjs` (la base: a quién le llega cada aviso y a quién no, sesiones cerradas, que un fallo al avisar no frena una reserva ni un check-in, topes y limpieza, y la migración desde la versión publicada), `node scripts/test-push-api.mjs` (la función de Vercel: autenticación, validación, celulares caídos o vencidos, y firmado/cifrado con la librería real) y `node scripts/test-push-sw.mjs` (el programita del celular). La activación en el navegador (service worker, permiso, registro, aviso mostrado y abrir la pantalla correcta) se probó con Chromium y una suscripción simulada: Chromium sin interfaz no trae el servicio de avisos de Google ni se puede probar un iPhone real, así que **la entrega real en cada celular se comprueba con «Enviar aviso de prueba»**.
 
+## Aviso diario de salidas y copia por correo (preparación apagada)
+
+El resumen diario está preparado en `api/salidas-diarias.js`, `src/checkin/avisos-diarios.js` y `private.push_salidas_diarias`:
+- Cuenta estadías activas con salida prevista hoy en Buenos Aires, sin devolver habitaciones ni datos de huéspedes.
+- Si hay salidas, reutiliza el envío push existente para dueño y recepción; el texto invita a registrar ingresos y salidas y el enlace abre Salidas. Con cero salidas no se manda aviso.
+- La tabla `private.push_salidas_diarias` deduplica por fecha local. Un segundo llamado ese día devuelve `duplicado`.
+- La ruta está apagada mientras falte `SALIDAS_CRON_SECRETO` o `PUSH_SECRETO`. No se añadió `vercel.json` ni se configuró ningún disparador: no hay ejecución programada activa.
+
+Si el dueño decide activarlo luego de comprobar el proyecto, el plan de Vercel y el esquema aislado, el horario propuesto es `0 13 * * *`: Vercel interpreta cron en UTC, que corresponde a las 10:00 de Buenos Aires actualmente. El cron se declararía para `/api/salidas-diarias`. La ruta y el RPC ya exigen secretos; el RPC también requiere la configuración de push existente (`push_config.url`, `push_config.secreto` y `pg_net`). Ver [documentación oficial de Vercel Cron](https://vercel.com/docs/schedules/cron-jobs). No se verificaron permisos, plan/cupo, ni la base de producción, y por eso no se agregó el disparador ni se aplicó SQL.
+
+La copia de Gmail solo prepara un payload de asunto y resumen genérico para eventos permitidos. No contiene destino ni credenciales, no está conectada a un transporte real y `copiarAvisoPorCorreo` permanece desactivado por defecto. La prueba usa únicamente un transporte simulado y una dirección `.invalid`. Para activar correo se necesita confirmar por escrito el destinatario y decidir/provisionar un transporte de Gmail; no se envía nada en este estado.
+
+Las pruebas están en `scripts/test-avisos-diarios.mjs` y en la sección de aviso diario de `scripts/test-llegadas.mjs`. Ejecutar `npm test`. La prueba SQL usa una base PGlite local, una suscripción sintética y un stub de `net.http_post`: no contacta Vercel, Gmail, Apple ni Google.
+
 ## Publicar (Vercel)
 El proyecto de Vercel está conectado a este repo: cada cambio en `main` se publica solo. Configuración: preset **Vite**, comando `npm run build`, carpeta de salida `dist`. No hacen falta variables de entorno.
 
