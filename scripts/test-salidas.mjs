@@ -317,7 +317,7 @@ const linea = await llamar('recepcion_cronologia', { p_clave: dueno, p_tipo: 'e'
 const eventosSalida = Array.isArray(linea.eventos) ? linea.eventos : JSON.parse(linea.eventos ?? '[]');
 ok(eventosSalida.some((x) => x.tipo === 'salida_original') && eventosSalida.some((x) => x.tipo === 'correccion_salida' && x.detalle.motivo === 'Corrección sintética tardía'), 'Cronología conserva la marca original y la corrección por separado');
 const salidaLegacy = await estadia({ ingreso: hoy, titular: 'Corrección Sintética Legado' });
-await back.sql(`insert into private.checkin_auditoria (quien, accion, detalle) values ('recepcion', 'salida_desmarcar', jsonb_build_object('estadia', $1, 'por', 'Prueba'))`, [salidaLegacy.id]);
+await back.sql(`insert into private.checkin_auditoria (quien, accion, detalle) values ('recepcion', 'salida_desmarcar', jsonb_build_object('estadia', $1::bigint, 'por', 'Prueba'))`, [salidaLegacy.id]);
 const legacyRec = await llamar('recepcion_salida_corregir', { p_clave: rec, p_id: salidaLegacy.id, p_salio: true, p_motivo: null });
 ok(!legacyRec.ok && legacyRec.error === 'correccion_legacy_solo_dueno', 'un movimiento legado sin hora original exige al dueño');
 const legacyNoMotivo = await llamar('recepcion_salida_corregir', { p_clave: dueno, p_id: salidaLegacy.id, p_salio: true, p_motivo: null });
