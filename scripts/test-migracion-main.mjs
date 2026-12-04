@@ -141,7 +141,10 @@ const permisosCambiados = antesF.filter((f) => mapaF.has(f.sig) && mapaF.get(f.s
 ok(permisosCambiados.length === 0, `y con los MISMOS permisos de ejecución${permisosCambiados.length ? `: cambian ${permisosCambiados.slice(0, 5).join(', ')}` : ''}`);
 const nuevas = despuesF.filter((f) => !antesF.some((x) => x.sig === f.sig));
 const nuevasPublicas = nuevas.filter((f) => f.esq === 'public');
-ok(nuevasPublicas.length >= 8 && nuevasPublicas.every((f) => /^(?:public\.)?(?:admin|recepcion)_[a-z_]+\(text[,)]/.test(f.sig)), `las ${nuevasPublicas.length} funciones públicas nuevas son admin_* o recepcion_* y todas empiezan pidiendo la clave (text)`);
+const sinPrefijoPublic = (f) => f.sig.startsWith('public.') ? f.sig.slice('public.'.length) : f.sig;
+const publicasPidenClave = nuevasPublicas.filter((f) => !sinPrefijoPublic(f).startsWith('push_salidas_diarias('));
+const publicasConSecreto = nuevasPublicas.filter((f) => sinPrefijoPublic(f).startsWith('push_salidas_diarias(text,'));
+ok(nuevasPublicas.length >= 8 && publicasConSecreto.length === 1 && publicasPidenClave.every((f) => (sinPrefijoPublic(f).startsWith('admin_') || sinPrefijoPublic(f).startsWith('recepcion_')) && sinPrefijoPublic(f).includes('(text')), 'las nuevas funciones públicas exigen clave de usuario, salvo el RPC de cron protegido por secreto');
 const formasDespues = [];
 for (const [nombre, args] of LECTURAS) formasDespues.push([nombre, forma(await llamar(nombre, args))]);
 const roturas = LECTURAS.flatMap(([nombre], i) => faltan(formasAntes[i][1], formasDespues[i][1]).map((r) => `${nombre}${r}`));
@@ -167,7 +170,7 @@ let negado = false;
 try { await b.exec('set role anon'); await b.sql('select count(*) from private.estadia_cobros'); } catch (e) { negado = /permission denied/i.test(String(e.message)); } finally { await b.exec('reset role'); }
 ok(negado, 'y leer la tabla de cobros de extensiones como «anon» da «permission denied»');
 const respuestas = [];
-for (const f of nuevasPublicas) {
+for (const f of publicasPidenClave) {
   const nombre = f.sig.match(/^(?:public\.)?([a-z_]+)\(/)[1];
   const args = (await b.sql(`select proargnames as a from pg_proc where oid = $1::regprocedure`, [f.sig]))[0].a;
   const mal = await llamar(nombre, Object.fromEntries(args.map((x) => [x, x === 'p_clave' ? 'clave-que-no-es' : null])));
@@ -175,6 +178,10 @@ for (const f of nuevasPublicas) {
   respuestas.push([nombre, mal, sin]);
 }
 ok(respuestas.every(([, mal, sin]) => mal.ok === false && mal.error === 'clave_incorrecta' && sin.ok === false && ['clave_incorrecta', 'datos_invalidos'].includes(sin.error)), `las ${respuestas.length} funciones públicas nuevas rechazan una clave mala o ausente sin devolver ningún dato (${respuestas.filter(([, m]) => m.ok === false).length}/${respuestas.length})`);
+await b.sql(`update private.push_config set secreto = 'secreto-cron-sintetico' where id = 1`);
+const pushCronMalo = await llamar('push_salidas_diarias', { p_secreto: 'secreto-incorrecto', p_fecha: null });
+const pushCronBueno = await llamar('push_salidas_diarias', { p_secreto: 'secreto-cron-sintetico', p_fecha: null });
+ok(pushCronMalo.ok === false && pushCronMalo.motivo === 'no_autorizado' && pushCronBueno.ok === true && pushCronBueno.motivo === 'sin_configurar', 'el RPC de cron rechaza secretos incorrectos y permanece inactivo si el transporte no está configurado');
 const soloDueno = ['admin_reservas_historial', 'admin_estadia_completar', 'admin_cobro_anular', 'admin_extension_anular'];
 const delDueno = [];
 for (const nombre of soloDueno) {

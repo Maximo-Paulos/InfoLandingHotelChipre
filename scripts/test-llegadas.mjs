@@ -294,6 +294,27 @@ ok(listaEventos.some((x) => x.tipo === 'llegada_real') && listaEventos.some((x) 
 const futura = await crearRapida('905', 1, new Date(Date.now() + 3600000).toISOString());
 ok(!futura.ok && futura.error === 'datos_invalidos' && futura.campos.includes('llegada_real'), 'no admite una llegada real futura');
 
+
+console.log('== 11b. Aviso diario con deduplicación');
+await back.sql(`create schema if not exists net`);
+await back.sql(`create function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds integer) returns bigint language sql as $$ select 1::bigint $$`);
+await back.sql(`update private.push_config set url = 'https://push.example.invalid/api/push', secreto = 'secreto-sintetico' where id = 1`);
+const subDiaria = await llamar('push_suscribir', {
+  p_clave: rec, p_endpoint: 'https://push.example.invalid/synthetic-subscription',
+  p_llave: 'A'.repeat(43), p_auth: 'B'.repeat(22), p_agente: 'prueba sintética'
+});
+ok(subDiaria.ok === true, 'suscripción sintética de recepción habilitada');
+const fechaDiaria = AR(4);
+const avisoIncorrecto = (await back.sql(`select public.push_salidas_diarias($1, $2) as resultado`, ['secreto-incorrecto', fechaDiaria]))[0].resultado;
+const avisoPrimer = (await back.sql(`select public.push_salidas_diarias($1, $2) as resultado`, ['secreto-sintetico', fechaDiaria]))[0].resultado;
+const avisoRepetido = (await back.sql(`select public.push_salidas_diarias($1, $2) as resultado`, ['secreto-sintetico', fechaDiaria]))[0].resultado;
+const jsonDiario = (x) => typeof x === 'string' ? JSON.parse(x) : x;
+ok(jsonDiario(avisoIncorrecto).motivo === 'no_autorizado', 'el RPC exige el secreto del envío');
+ok(jsonDiario(avisoPrimer).motivo === 'encolado' && jsonDiario(avisoPrimer).cantidad >= 1, 'cuenta salidas previstas sin devolver filas de huéspedes');
+ok(jsonDiario(avisoRepetido).motivo === 'duplicado', 'reintento en la misma fecha no vuelve a encolar');
+ok(await n(`select count(*)::int n from private.push_cola where tipo = 'salidas_diarias'`) === 1, 'un aviso por día llega a la cola de push una sola vez');
+const avisoCola = (await back.sql(`select titulo, cuerpo from private.push_cola where tipo = 'salidas_diarias'`))[0];
+ok(avisoCola.titulo === 'Salidas de hoy' && !avisoCola.cuerpo.includes('Juan') && avisoCola.cuerpo.includes('ingresos y las salidas'), 'el texto es agregado, sin nombres, y tiene el recordatorio operativo');
 console.log('\n== 12. Pasar de la versión publicada hoy a esta');
 const viejo = await iniciarBackend({ puerto: 54391, estadias: false });
 await viejo.sql(`update private.checkin_config set activo = true, usos_max = 20 where id = 1`);
