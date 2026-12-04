@@ -161,6 +161,24 @@ st = await stats();
 ok(!st.reservas.some((x) => x.id === I.id) && st.pendientes.some((x) => x.id === I.id && !x.anulada_en), 'la 601 pasa a «sin huéspedes todavía»: no suma y el dueño la ve');
 ok((await abiertas()).some((x) => x.id === I.id && x.huespedes.length === 0), 'y recepción la ve abierta, para cargar a los correctos');
 
+console.log('\n== 6b. Correcciones de check-in: motivo, actor/rol y auditoría');
+const J = await conGente('612', 1, ['CorrecciónSintética']);
+const checkinCorregido = J.hu.CorrecciónSintética;
+await back.sql(`update private.checkins set creado = clock_timestamp() - interval '10 minutes' where id = $1`, [checkinCorregido]);
+const checkinViejoSinMotivo = await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: checkinCorregido });
+ok(!checkinViejoSinMotivo.ok && checkinViejoSinMotivo.error === 'motivo_obligatorio', 'el endpoint compatible también exige motivo para una corrección tardía');
+const recepcionNoPuede = await llamar('admin_huesped_quitar_con_motivo', { p_clave: rec, p_id: checkinCorregido, p_quitar: true, p_motivo: 'Prueba' });
+ok(!recepcionNoPuede.ok && recepcionNoPuede.error === 'solo_dueno', 'la recepción no obtiene permisos de corrección de check-in');
+const quitarAuditado = await llamar('admin_huesped_quitar_con_motivo', { p_clave: dueno, p_id: checkinCorregido, p_quitar: true, p_motivo: 'Duplicado sintético' });
+ok(quitarAuditado.ok, 'el dueño puede quitar con motivo y la operación no borra la fila');
+const auditCheckin = (await back.sql(`select accion, detalle from private.checkin_auditoria where checkin_id = $1 order by id desc limit 1`, [checkinCorregido]))[0];
+ok(auditCheckin.accion === 'huesped_quitar' && auditCheckin.detalle.anterior.activo === true && auditCheckin.detalle.nuevo.activo === false && auditCheckin.detalle.rol === 'admin' && auditCheckin.detalle.motivo === 'Duplicado sintético', 'la corrección conserva estado anterior/nuevo, actor, rol y motivo');
+const restaurarAuditado = await llamar('admin_huesped_quitar_con_motivo', { p_clave: dueno, p_id: checkinCorregido, p_quitar: false, p_motivo: 'Restauración sintética' });
+ok(restaurarAuditado.ok, 'la restauración también queda en el historial');
+const cronCheckin = await llamar('recepcion_cronologia', { p_clave: dueno, p_tipo: 'e', p_id: J.id });
+const eventosCheckin = Array.isArray(cronCheckin.eventos) ? cronCheckin.eventos : JSON.parse(cronCheckin.eventos ?? '[]');
+ok(eventosCheckin.filter((x) => x.tipo === 'correccion_checkin').length === 2 && eventosCheckin.every((x) => !String(x.actor ?? '').includes('undefined')), 'la cronología muestra ambas correcciones sin filtrar por quién las hizo');
+
 console.log('\n== 7. Pasar de la versión publicada hoy: nada cambia y nadie queda quitado');
 const viejo = await iniciarBackend({ puerto: 54393, estadias: false });
 await viejo.sql(`update private.checkin_config set activo = true, usos_max = 20 where id = 1`);
