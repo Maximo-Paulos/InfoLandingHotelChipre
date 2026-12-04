@@ -2591,7 +2591,7 @@ returns json language sql stable security definer set search_path = '' as $$
            '{}'::jsonb, e.reabierta_en, 72 from e where e.reabierta_en is not null
     union all select case when au.accion = 'salida_marcar' then 'salida_original'
                                            when au.accion in ('salida_correccion', 'salida_desmarcar') then 'correccion_salida'
-                                           else 'correccion_checkin' end,
+                                           else au.accion end,
            case au.accion when 'estadia_editar' then 'Se corrigió la reserva' when 'reserva_restaurar' then 'Reserva restaurada' when 'salida_desmarcar' then 'Se corrigió la salida (registro histórico)'
                           when 'salida_marcar' then 'Salida marcada' when 'salida_correccion' then 'Corrección de salida'
                           when 'huesped_quitar' then 'Corrección de check-in: huésped quitado' when 'huesped_restaurar' then 'Corrección de check-in: huésped restaurado'
@@ -3627,7 +3627,6 @@ revoke all on function private.anotada_guardar(text, boolean, bigint, text, date
 revoke all on function private.anotada_validar(text, date, text, int, int, int, int, numeric, numeric, numeric, numeric, date, text, private.reservas_anotadas) from public, anon, authenticated;
 revoke all on function private.estadia_crear(jsonb, text, numeric, text, int, date, numeric, date, int, int, int, int, text, text, bigint) from public, anon, authenticated;
 revoke all on function private.estadia_reabrir(bigint) from public, anon, authenticated;
-revoke all on function private.huesped_quitar(text, bigint, boolean) from public, anon, authenticated;
 revoke all on function private.huesped_quitar(text, bigint, boolean, text) from public, anon, authenticated;
 revoke all on function private.movimiento_recepcion_en_plazo(timestamptz, timestamptz) from public, anon, authenticated;
 revoke all on function private.recepcion_salida_marcar_core(text, bigint, boolean, text) from public, anon, authenticated;
