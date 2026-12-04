@@ -346,7 +346,7 @@ El resumen diario está preparado en `api/salidas-diarias.js`, `src/checkin/avis
 - Cuenta estadías activas con salida prevista hoy en Buenos Aires, sin devolver habitaciones ni datos de huéspedes.
 - Si hay salidas, reutiliza el envío push existente para dueño y recepción; el texto invita a registrar ingresos y salidas y el enlace abre Salidas. Con cero salidas no se manda aviso.
 - La tabla `private.push_salidas_diarias` deduplica por fecha local. Un segundo llamado ese día devuelve `duplicado`.
-- La ruta está apagada mientras falte `SALIDAS_CRON_SECRETO` o `PUSH_SECRETO`. No se añadió `vercel.json` ni se configuró ningún disparador: no hay ejecución programada activa.
+- La ruta está apagada mientras `SALIDAS_CRON_HABILITADO` no sea `true`, falte `SALIDAS_CRON_SECRETO` o `PUSH_SECRETO`, o no llegue el encabezado `x-vercel-cron-schedule`. No se añadió `vercel.json` ni se configuró ningún disparador: no hay ejecución programada activa.
 
 Si el dueño decide activarlo luego de comprobar el proyecto, el plan de Vercel y el esquema aislado, el horario propuesto es `0 13 * * *`: Vercel interpreta cron en UTC, que corresponde a las 10:00 de Buenos Aires actualmente. El cron se declararía para `/api/salidas-diarias`. La ruta y el RPC ya exigen secretos; el RPC también requiere la configuración de push existente (`push_config.url`, `push_config.secreto` y `pg_net`). Ver [documentación oficial de Vercel Cron](https://vercel.com/docs/schedules/cron-jobs). No se verificaron permisos, plan/cupo, ni la base de producción, y por eso no se agregó el disparador ni se aplicó SQL.
 
