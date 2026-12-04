@@ -10,7 +10,7 @@ Después del plazo, el dueño debe escribir un motivo. Una marca antigua con hor
 
 ### Check-ins
 
-Quitar y restaurar un check-in sigue siendo exclusivo del dueño. Después de diez minutos desde la hora confiable de alta, el dueño debe escribir el motivo. La fila no se borra ni cambia su hora de creación. Cada cambio agrega a auditoría el estado anterior y el nuevo, actor, rol y motivo; Cronología los muestra aunque cambie quién hizo la acción.
+Quitar y restaurar un check-in sigue siendo exclusivo del dueño. Después de diez minutos desde la hora confiable de alta, el dueño debe escribir el motivo. La fila no se borra ni cambia su hora de creación. Cada cambio agrega a auditoría el estado anterior y el nuevo, actor, rol y motivo; Cronología del dueño los muestra aunque cambie quién hizo la acción. Recepción conserva su visibilidad actual.
 
 ### Límite de cierre operativo
 
