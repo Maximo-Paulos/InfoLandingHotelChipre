@@ -2591,6 +2591,7 @@ returns json language sql stable security definer set search_path = '' as $$
            '{}'::jsonb, e.reabierta_en, 72 from e where e.reabierta_en is not null
     union all select case when au.accion = 'salida_marcar' then 'salida_original'
                                            when au.accion in ('salida_correccion', 'salida_desmarcar') then 'correccion_salida'
+                                           when au.accion in ('huesped_quitar', 'huesped_restaurar') then 'correccion_checkin'
                                            else au.accion end,
            case au.accion when 'estadia_editar' then 'Se corrigió la reserva' when 'reserva_restaurar' then 'Reserva restaurada' when 'salida_desmarcar' then 'Se corrigió la salida (registro histórico)'
                           when 'salida_marcar' then 'Salida marcada' when 'salida_correccion' then 'Corrección de salida'
