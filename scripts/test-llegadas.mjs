@@ -269,7 +269,7 @@ ok(!stM.reservas.some((x) => x.titular === 'Del Mostrador'), 'y mientras no entr
 console.log('\n== 11. La llegada rápida distingue hora real, noche y cobro');
 const crearRapida = (habitacion, nochesN, llegadaReal) => llamar('recepcion_reserva_nueva', {
   p_clave: rec, p_habitacion: habitacion, p_monto: 10000, p_moneda: 'ARS', p_medio_pago: EFECTIVO, p_fecha: hoy,
-  p_pago_hotel: 10000, p_noches: nochesN, p_canal: DIRECTO, p_categoria: DOBLE, p_huespedes: 1, p_llegada_real: llegadaReal
+  p_pago_hotel: 10000, p_fecha_sena: null, p_noches: nochesN, p_canal: DIRECTO, p_categoria: DOBLE, p_huespedes: 1, p_llegada_real: llegadaReal
 });
 const rapida00 = await crearRapida('901', 1, '2026-11-04T00:00:00-03:00');
 const rapida459 = await crearRapida('902', 1, '2026-11-04T04:59:00-03:00');
