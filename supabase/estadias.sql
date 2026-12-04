@@ -2602,7 +2602,7 @@ returns json language sql stable security definer set search_path = '' as $$
                 else coalesce(au.detalle ->> 'por', au.detalle ->> 'alias') end,
            au.detalle - 'estadia' - 'por' - 'alias' - 'rol', au.en, 95
       from private.checkin_auditoria au
-     where au.detalle ->> 'estadia' = p_estadia::text and au.accion in ('estadia_editar', 'salida_desmarcar', 'salida_marcar', 'salida_correccion', 'huesped_quitar', 'huesped_restaurar', 'reserva_completar', 'huesped_estadia') and (p_dueno or au.accion <> 'huesped_estadia') and (au.accion <> 'salida_marcar' or exists (select 1 from private.checkin_auditoria ax where ax.detalle ->> 'estadia' = p_estadia::text and ax.accion in ('salida_correccion', 'salida_desmarcar')))
+     where au.detalle ->> 'estadia' = p_estadia::text and au.accion in ('estadia_editar', 'salida_desmarcar', 'salida_marcar', 'salida_correccion', 'huesped_quitar', 'huesped_restaurar', 'reserva_completar', 'huesped_estadia') and (p_dueno or au.accion not in ('huesped_estadia', 'huesped_quitar', 'huesped_restaurar')) and (au.accion <> 'salida_marcar' or exists (select 1 from private.checkin_auditoria ax where ax.detalle ->> 'estadia' = p_estadia::text and ax.accion in ('salida_correccion', 'salida_desmarcar')))
     union all select 'reserva_restaurar', 'Reserva restaurada', au.en, null::date, coalesce(au.detalle ->> 'por', au.detalle ->> 'alias'), '{}'::jsonb, au.en, 96
       from private.checkin_auditoria au where p_dueno and au.accion = 'reserva_restaurar' and au.detalle ->> 'estadia' = p_estadia::text
   )
