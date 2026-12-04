@@ -163,7 +163,7 @@ ok((await abiertas()).some((x) => x.id === I.id && x.huespedes.length === 0), 'y
 
 console.log('\n== 6b. Correcciones de check-in: motivo, actor/rol y auditoría');
 const J = await conGente('612', 1, ['CorrecciónSintética']);
-const checkinCorregido = J.hu.CorrecciónSintética;
+const checkinCorregido = J.hu['CorrecciónSintética'];
 await back.sql(`update private.checkins set creado = clock_timestamp() - interval '10 minutes' where id = $1`, [checkinCorregido]);
 const checkinViejoSinMotivo = await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: checkinCorregido });
 ok(!checkinViejoSinMotivo.ok && checkinViejoSinMotivo.error === 'motivo_obligatorio', 'el endpoint compatible también exige motivo para una corrección tardía');
