@@ -124,12 +124,10 @@ const cr = await crono('e', eRico, rec);
 ok(cr.ok === true && !tipos(cr).includes('eliminada') && !tipos(cr).includes('huesped_quitado') && tipos(cr).includes('ingreso_a_mano') && tipos(cr).includes('cobro_extension'), 'recepción ve la cronología de lo que ve (con cobros y la marca de cargado a mano)');
 // El dueño elimina a un huésped y después la reserva: eso es solo del dueño
 const gQuitar = (await back.sql(`select id from private.checkins where estadia_id = $1 and origen = 'huesped'`, [eRico]))[0].id;
-await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: gQuitar, p_quitar: true });
+await llamar('admin_huesped_quitar_con_motivo', { p_clave: dueno, p_id: gQuitar, p_quitar: true, p_motivo: 'Corrección sintética de prueba' });
 c = await crono('e', eRico);
-const cr2 = await crono('e', eRico, rec);
-console.log('DIAG checkin chronology:', JSON.stringify({owner: {ok: c.ok, tipos: tipos(c), quitado: de(c, 'ingreso_real').map((e) => e.detalle.quitado)}, recepcion: {ok: cr2.ok, error: cr2.error, tipos: tipos(cr2)}}));
-ok(tipos(c).includes('huesped_quitado') && de(c, 'ingreso_real')[0].detalle.quitado === true && !tipos(cr2).includes('huesped_quitado') && !tipos(cr2).includes('ingreso_real'), 'si el dueño elimina a un huésped, el dueño ve el check-in y su eliminación; recepción no ve nada de eso');
-await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: gQuitar, p_quitar: false });
+const cr2 = await crono('e', eRico, rec);ok(tipos(c).includes('huesped_quitado') && de(c, 'ingreso_real')[0].detalle.quitado === true && !tipos(cr2).includes('huesped_quitado') && !tipos(cr2).includes('ingreso_real'), 'si el dueño elimina a un huésped, el dueño ve el check-in y su eliminación; recepción no ve nada de eso');
+await llamar('admin_huesped_quitar_con_motivo', { p_clave: dueno, p_id: gQuitar, p_quitar: false, p_motivo: 'Restauración sintética de prueba' });
 await llamar('admin_reserva_anular', { p_clave: dueno, p_id: eRico, p_anular: true });
 c = await crono('e', eRico);
 ok(tipos(c).includes('eliminada') && c.reserva.estado === 'eliminada', 'el dueño ve «Reserva eliminada (se puede restaurar)»');
