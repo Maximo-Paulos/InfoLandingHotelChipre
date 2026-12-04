@@ -125,16 +125,16 @@ function Pantalla({ clave, salir, inicial, periodoInicial }) {
                 <section className="est-ext" aria-label="Extensiones de estadía">
                   <h3>Extensiones de estadía</h3>
                   <div className="gr-cifras">
-                    <Cifra etiqueta="Cobrado por extensiones" valor={usd(res.extensiones.ingresosUsd)} sub={`${res.extensiones.nCobros} ${res.extensiones.nCobros === 1 ? 'cobro' : 'cobros'}, cada uno con su día y su medio de pago`} />
-                    <Cifra etiqueta="Promedio por extensión" valor={usd(res.extensiones.promedioUsd)} sub={res.extensiones.cuentan ? `lo cobrado ÷ ${res.extensiones.cuentan} ${res.extensiones.cuentan === 1 ? 'extensión' : 'extensiones'} con cobro` : (res.extensiones.sinCotizacion > 0 ? 'falta la cotización del dólar de esos días para convertir los cobros' : 'todavía no hay extensiones con cobro en este período')} />
+                    <Cifra etiqueta="Cobrado por extensiones" valor={Object.entries(res.extensiones.ingresosPorMoneda).map(([m, n]) => `${m} ${num(n)}`).join(' · ') || '—'} sub={`${res.extensiones.nCobros} ${res.extensiones.nCobros === 1 ? 'cobro' : 'cobros'}, cada uno con su día, medio y moneda`} />
+                    <Cifra etiqueta="Promedio por extensión" valor={Object.entries(res.extensiones.promedioPorMoneda).map(([m, n]) => `${m} ${num(n)}`).join(' · ') || '—'} sub="promedio separado por moneda; no convierte sin una tasa guardada" />
                     <Cifra etiqueta="Noches extendidas" valor={num(res.extensiones.noches)} sub={res.extensiones.pendientes ? `${res.extensiones.pendientes} con cobro pendiente` : 'las noches de más de las reservas'} />
-                    <Cifra etiqueta="Ingresos con extensiones" valor={usd(res.ingresosTotalUsd)} sub="reservas (cobro original) + cobros de extensiones" />
+                    <Cifra etiqueta="Ingresos reservas + extensiones USD" valor={usd(res.ingresosTotalUsd)} sub="los cobros ARS de extensiones se muestran aparte, sin conversión" />
                   </div>
                   <p className="ayuda">El promedio por extensión suma solo plata realmente cobrada (cobros vigentes de extensiones, cada uno con su día) y la divide por las extensiones que tienen esos cobros; una extensión con varios cobros cuenta una sola vez. No entran el pago original de la reserva, las extensiones a $0 ya cubiertas{res.extensiones.cubiertas > 0 ? ` (${res.extensiones.cubiertas} en este período)` : ''} ni la Factura aparte / Sin cobro.</p>
                   {res.extensiones.facturaAparte.extensiones > 0 && (
                     <p className="ayuda"><b>Factura aparte / Sin cobro:</b> {res.extensiones.facturaAparte.extensiones} {res.extensiones.facturaAparte.extensiones === 1 ? 'extensión' : 'extensiones'} ({res.extensiones.facturaAparte.noches} {res.extensiones.facturaAparte.noches === 1 ? 'noche' : 'noches'}) de obra social: no suman en ingresos ni en el promedio por extensión. Están en la Caja para conciliar.</p>
                   )}
-                  {res.extensiones.sinCotizacion > 0 && cotizaciones && <p className="ayuda">{res.extensiones.sinCotizacion} cobro{res.extensiones.sinCotizacion === 1 ? '' : 's'} de extensión en pesos quedó sin convertir (no hay cotización de esa fecha).</p>}
+                  {res.extensiones.ingresosPorMoneda.ARS > 0 && <p className="ayuda">Los cobros de extensiones en ARS quedan separados de los importes USD; no se convierten porque la tasa no está guardada en cada movimiento.</p>}
                 </section>
               )}
               <Tarjeta titulo="Ingresos" ayuda="Valor total de las habitaciones (lo cobrado en el hotel más las señas), en dólares, en cada tramo del período." tabla={tablaDe([unidad, 'Habitaciones', 'Ingresos'], res.serie.map((s) => [s.etiqueta, String(s.reservas), usd(s.ingresosUsd)]))}>

@@ -369,8 +369,8 @@ function Panel({ clave, rol, vista, salir }) {
     return { ok: true };
   };
   // Salidas: extiende una estadía (suma noches; lo cobrado es un cobro propio de la extensión, el pago original no se toca; el precio por noche puede ser otro). La puede hacer recepción o el dueño.
-  const extenderEstadia = async ({ noches, monto, medioPago, nota, cobertura, cobrar }) => {
-    const res = await recepcionEstadiaExtender(clave, extendiendo.id, noches, monto, medioPago, nota, { cobertura, cobrar });
+  const extenderEstadia = async ({ noches, monto, moneda, medioPago, nota, cobertura, cobrar }) => {
+    const res = await recepcionEstadiaExtender(clave, extendiendo.id, noches, monto, medioPago, nota, { cobertura, cobrar, moneda });
     if (!res.ok) {
       if (['no_existe', 'reserva_anulada', 'ya_salio', 'reserva_vencida', 'sin_huespedes', 'salida_desconocida'].includes(res.error)) { setExtendiendo(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); }
       return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };

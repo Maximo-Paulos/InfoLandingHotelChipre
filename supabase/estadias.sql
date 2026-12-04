@@ -2234,6 +2234,105 @@ begin
 end;
 $$;
 
+create or replace function public.recepcion_estadia_extender_moneda(p_clave text, p_id bigint, p_noches int, p_monto numeric, p_moneda text, p_medio_pago int default null, p_nota text default null,
+                                                              p_cobertura text default 'cobro', p_cobrar boolean default true, p_cobrado_en timestamptz default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  r text;
+  cfg private.checkin_config;
+  e private.estadias;
+  ca private.catalogo;
+  v_actor jsonb;
+  v_dueno boolean;
+  v_quien text;
+  v_hoy date := (now() at time zone 'America/Argentina/Buenos_Aires')::date;
+  v_salida date;
+  v_cobertura text := coalesce(p_cobertura, 'cobro');
+  v_monto numeric := 0;
+  v_medio int;
+  v_cobrado_en timestamptz;
+  v_nota text := nullif(btrim(coalesce(p_nota, '')), '');
+  v_moneda text := upper(coalesce(p_moneda, ''));
+  v_moneda_valida boolean := false;
+  v_err text[] := array[]::text[];
+  v_id bigint;
+  v_cobro bigint := null;
+  v_total int;
+begin
+  r := private.comprobar_recepcion(p_clave);
+  if r <> 'ok' then
+    return json_build_object('ok', false, 'error', r);
+  end if;
+  select * into cfg from private.checkin_config where id = 1;
+  v_actor := private.actor(p_clave);
+  v_dueno := coalesce((v_actor ->> 'dueno')::boolean, false);
+  v_quien := coalesce(v_actor ->> 'alias', case when v_dueno then 'Dueño' else 'Recepción' end);
+  select * into e from private.estadias where id = p_id for update;
+  if not found then
+    return json_build_object('ok', false, 'error', 'no_existe');
+  end if;
+  if e.anulada_en is not null then
+    return json_build_object('ok', false, 'error', 'reserva_anulada');
+  end if;
+  if e.salio_en is not null then
+    return json_build_object('ok', false, 'error', 'ya_salio');
+  end if;
+  if not exists (select 1 from private.checkins_activos c where c.estadia_id = e.id) then
+    return json_build_object('ok', false, 'error', 'sin_huespedes');
+  end if;
+  v_salida := private.estadia_salida(e.id);
+  if v_salida is null then
+    return json_build_object('ok', false, 'error', 'salida_desconocida'); -- reserva vieja sin noches: el dueño completa la salida que conoce
+  end if;
+  if not v_dueno and v_salida < v_hoy - cfg.dias_recepcion then
+    return json_build_object('ok', false, 'error', 'reserva_vencida');
+  end if;
+  v_total := coalesce(e.noches, 0) + private.estadia_noches_extra(e.id) + coalesce(p_noches, 0);
+  if p_noches is null or p_noches not between 1 and 60 or v_total > 365 then v_err := array_append(v_err, 'noches'); end if;
+  if v_nota is not null and (length(v_nota) > 200 or v_nota ~ '[[:cntrl:]]') then v_err := array_append(v_err, 'nota'); end if;
+  v_moneda_valida := v_moneda in ('ARS', 'USD');
+  if not v_moneda_valida then v_err := array_append(v_err, 'moneda'); end if;
+  if v_cobertura not in ('cobro', 'cubierta') then v_err := array_append(v_err, 'cobertura'); end if;
+  select * into ca from private.catalogo where id = e.canal_id;
+  if found and not ca.cobra then
+    v_cobertura := 'factura_aparte'; -- obra social: no se cobra acá, no genera cobros
+  elsif v_cobertura = 'cubierta' then
+    if coalesce(p_monto, 0) <> 0 then v_err := array_append(v_err, 'monto'); end if;
+  else
+    v_monto := round(coalesce(p_monto, 0), 2);
+    if p_monto is null or v_monto <= 0 or v_monto >= 1e12 then v_err := array_append(v_err, 'monto'); end if;
+  end if;
+  if v_cobertura = 'cobro' and coalesce(p_cobrar, true) then
+    v_medio := coalesce(p_medio_pago, e.medio_pago_id);
+    if not exists (select 1 from private.medios_pago m where m.id = v_medio and (m.activo or m.id = e.medio_pago_id)) then v_err := array_append(v_err, 'medio_pago'); end if;
+    r := private.cobrado_en_valido(p_cobrado_en, v_dueno);
+    if r = 'sin_permiso' then
+      return json_build_object('ok', false, 'error', 'sin_permiso');
+    elsif r <> 'ok' then
+      v_err := array_append(v_err, 'cobrado_en');
+    end if;
+    v_cobrado_en := coalesce(p_cobrado_en, now());
+  end if;
+  if array_length(v_err, 1) is not null then
+    return json_build_object('ok', false, 'error', 'datos_invalidos', 'campos', to_json(v_err));
+  end if;
+  insert into private.estadia_extensiones (estadia_id, noches, monto, moneda, cobertura, cargado_por, nota, salida_anterior)
+    values (e.id, p_noches, v_monto, v_moneda, v_cobertura, v_quien, v_nota, v_salida)
+    returning id into v_id;
+  if v_cobertura = 'cobro' and coalesce(p_cobrar, true) then
+    insert into private.estadia_cobros (extension_id, estadia_id, monto, moneda, medio_pago_id, cobrado_en, cargado_por)
+      values (v_id, e.id, v_monto, v_moneda, v_medio, v_cobrado_en, v_quien)
+      returning id into v_cobro;
+  end if;
+  perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'reserva_extender', null,
+                          jsonb_build_object('estadia', e.id, 'numero', e.numero, 'extension', v_id, 'noches', p_noches, 'monto', v_monto, 'moneda', v_moneda, 'cobertura', v_cobertura,
+                                             'cobro', v_cobro, 'salida_anterior', v_salida, 'salida_nueva', v_salida + p_noches, 'por', v_quien));
+  return json_build_object('ok', true, 'id', v_id, 'numero', e.numero, 'cobertura', v_cobertura, 'salida', v_salida + p_noches, 'noches_extra', private.estadia_noches_extra(e.id),
+                           'noches_total', case when e.noches is null then null else e.noches + private.estadia_noches_extra(e.id) end,
+                           'monto', v_monto, 'moneda', v_moneda, 'cobrado', private.extension_cobrado(v_id), 'saldo', v_monto - private.extension_cobrado(v_id));
+end;
+$$;
+
 -- Registra un COBRO de una extensión (propio: monto, medio, fecha/hora real y quién lo cobró). Una extensión admite varios cobros (por ejemplo, una parte en efectivo hoy y el resto por
 -- transferencia otro día); no puede cobrarse de más. Recepción y dueño; recepción solo en reservas que ve y solo «ahora». Anular un cobro es solo del dueño.
 create or replace function public.recepcion_extension_cobrar(p_clave text, p_extension bigint, p_monto numeric, p_medio_pago int, p_cobrado_en timestamptz default null, p_nota text default null)
@@ -3675,6 +3774,7 @@ revoke all on function private.cronologia_json(bigint, bigint, boolean) from pub
 revoke all on function private.reserva_fila_json(text, bigint) from public, anon, authenticated;
 revoke all on function public.recepcion_salidas(text) from public, anon, authenticated;
 revoke all on function public.recepcion_estadia_extender(text, bigint, int, numeric, int, text, text, boolean, timestamptz) from public, anon, authenticated;
+revoke all on function public.recepcion_estadia_extender_moneda(text, bigint, int, numeric, text, int, text, text, boolean, timestamptz) from public, anon, authenticated;
 revoke all on function public.recepcion_extension_cobrar(text, bigint, numeric, int, timestamptz, text) from public, anon, authenticated;
 revoke all on function public.admin_cobro_anular(text, bigint, boolean) from public, anon, authenticated;
 revoke all on function public.admin_extension_anular(text, bigint, boolean) from public, anon, authenticated;
@@ -3720,6 +3820,7 @@ grant execute on function public.admin_checkin_manual_anotada(text, bigint, json
 grant execute on function public.admin_checkin_manual_editar(text, bigint, jsonb) to anon, authenticated;
 grant execute on function public.recepcion_salidas(text) to anon, authenticated;
 grant execute on function public.recepcion_estadia_extender(text, bigint, int, numeric, int, text, text, boolean, timestamptz) to anon, authenticated;
+grant execute on function public.recepcion_estadia_extender_moneda(text, bigint, int, numeric, text, int, text, text, boolean, timestamptz) to anon, authenticated;
 grant execute on function public.recepcion_extension_cobrar(text, bigint, numeric, int, timestamptz, text) to anon, authenticated;
 grant execute on function public.admin_cobro_anular(text, bigint, boolean) to anon, authenticated;
 grant execute on function public.admin_extension_anular(text, bigint, boolean) to anon, authenticated;

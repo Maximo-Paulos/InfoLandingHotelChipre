@@ -79,8 +79,8 @@ export const recepcionSalidas = (clave) => rpc('recepcion_salidas', { p_clave: c
 // Extiende una estadía: suma `noches` y corre la salida. NO toca el pago original de la reserva: la plata de la extensión son COBROS propios de la extensión.
 //   monto: lo que cuesta la extensión (con el precio por noche que sea: puede ser distinto del de la reserva) · opciones: { cobertura: 'cobro' | 'cubierta' (a $0, ya cubierta), cobrar: true (registrar enseguida
 //   el cobro) | false (queda pendiente), cobradoEn: fecha/hora real del cobro (solo el dueño; recepción solo «ahora») }. En obra social (canal sin cobro) la base la deja como «factura aparte» y no genera cobros.
-export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null, { cobertura = 'cobro', cobrar = true, cobradoEn = null } = {}) =>
-  rpc('recepcion_estadia_extender', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null, p_cobertura: cobertura, p_cobrar: cobrar, p_cobrado_en: cobradoEn });
+export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null, { cobertura = 'cobro', cobrar = true, cobradoEn = null, moneda = 'ARS' } = {}) =>
+  rpc('recepcion_estadia_extender_moneda', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null, p_cobertura: cobertura, p_cobrar: cobrar, p_cobrado_en: cobradoEn, p_moneda: moneda });
 // Registra un cobro de una extensión (varios por extensión: de a partes, otro día, otro medio). Recepción solo «ahora»; el dueño puede indicar la fecha/hora real (ISO) de un cobro de antes.
 export const recepcionExtensionCobrar = (clave, extension, monto, medioPago, cobradoEn = null, nota = null) =>
   rpc('recepcion_extension_cobrar', { p_clave: clave, p_extension: extension, p_monto: monto, p_medio_pago: medioPago, p_cobrado_en: cobradoEn, p_nota: nota || null });

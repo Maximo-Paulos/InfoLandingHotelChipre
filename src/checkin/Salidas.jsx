@@ -101,9 +101,9 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
                   <li key={x.id} className={x.anulada ? 'deshecha' : ''}>
                     <span>
                       <b>+{nochesTexto(x.noches)}</b>{` · ${COBERTURA[x.cobertura] ?? x.cobertura}`}
-                      {x.cobertura === 'cobro' && ` · ${plata(x.monto, s.moneda)}${Number(x.noches) > 1 ? ` (${plata(x.precio_noche, s.moneda)} por noche)` : ''}`}
+                      {x.cobertura === 'cobro' && ` · ${plata(x.monto, x.moneda ?? s.moneda)}${Number(x.noches) > 1 ? ` (${plata(x.precio_noche, x.moneda ?? s.moneda)} por noche)` : ''}`}
                       <small>{` · salía ${fechaCorta(String(x.salida_anterior).slice(0, 10))}, ahora ${fechaCorta(String(x.salida_nueva).slice(0, 10))} · ${x.por ?? 'quién: sin dato'}, ${fechaHora(x.creado)}${x.nota ? ` · «${x.nota}»` : ''}`}</small>
-                      {x.cobertura === 'cobro' && !x.anulada && <small className={`sal-estado-cobro ${x.estado_cobro}`}>{` · ${ESTADO_COBRO[x.estado_cobro]}${x.estado_cobro === 'parcial' || x.estado_cobro === 'pendiente' ? `: falta ${plata(x.saldo, s.moneda)}` : ''}`}</small>}
+                      {x.cobertura === 'cobro' && !x.anulada && <small className={`sal-estado-cobro ${x.estado_cobro}`}>{` · ${ESTADO_COBRO[x.estado_cobro]}${x.estado_cobro === 'parcial' || x.estado_cobro === 'pendiente' ? `: falta ${plata(x.saldo, x.moneda ?? s.moneda)}` : ''}`}</small>}
                       {x.anulada && <small className="sal-deshecha"> · DESHECHA{x.anulada_por ? ` por ${x.anulada_por}` : ''}</small>}
                     </span>
                     {(x.cobros ?? []).length > 0 && (

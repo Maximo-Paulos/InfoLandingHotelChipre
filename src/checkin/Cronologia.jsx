@@ -34,7 +34,7 @@ export default function Cronologia({ clave, tipo, id, onCerrar, salir }) {
             {f.registro && <span className={`cro-chip registro-${f.registro}`}>{REGISTROS[f.registro]}</span>}
             {f.a_mano > 0 && <span className="cro-chip mano">{f.a_mano === f.con_checkin ? 'Cargado a mano' : `${f.a_mano} cargados a mano`}</span>}
           </p>
-          {f.monto != null && <p className="det cro-plata">Cobro original: {cobroLinea({ ...f, medio_pago: f.medio_pago ?? '' }).replace(/ · $/, '')}{f.extensiones > 0 ? ` · ${f.extensiones} ${f.extensiones === 1 ? 'extensión' : 'extensiones'}${Number(f.saldo_extensiones) > 0 ? ` · falta cobrar ${plata(f.saldo_extensiones, f.moneda)}` : ''}` : ''}</p>}
+          {f.monto != null && <p className="det cro-plata">Cobro original: {cobroLinea({ ...f, medio_pago: f.medio_pago ?? '' }).replace(/ · $/, '')}{f.extensiones > 0 ? ` · ${f.extensiones} ${f.extensiones === 1 ? 'extensión' : 'extensiones'}${Number(f.saldo_extensiones) > 0 ? ' · hay saldo pendiente en una o más monedas' : ''}` : ''}</p>}
 
           <h3 className="cro-tit">Las fechas, cada una por separado</h3>
           <dl className="cro-fechas">

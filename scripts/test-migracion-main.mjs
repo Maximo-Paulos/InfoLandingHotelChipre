@@ -216,6 +216,14 @@ const original = async (id) => (await b.sql(`select md5(concat_ws('|', monto, pa
 const hOrigA = await original(rA.id);
 const xA = await llamar('recepcion_estadia_extender', { p_clave: rec, p_id: rA.id, p_noches: 2, p_monto: 100000, p_medio_pago: null, p_nota: null, p_cobertura: 'cobro', p_cobrar: false, p_cobrado_en: null });
 ok(xA.ok === true && xA.noches_total === 5 && dia(xA.salida) === AR(4), 'se extiende la reserva de antes 2 noches (5 en total; sale en 4 días: llegó ayer + 5 noches)');
+const rUsd = await armar({ titular: 'Moneda de extensión independiente', ingreso: AR(-1), noches: 1, efectivo: 44000, sena: 0 });
+const hUsdOriginal = await original(rUsd.id);
+const badCurrency = await llamar('recepcion_estadia_extender_moneda', { p_clave: rec, p_id: rUsd.id, p_noches: 1, p_monto: 44, p_moneda: 'EUR', p_medio_pago: EFECTIVO, p_nota: null, p_cobertura: 'cobro', p_cobrar: true, p_cobrado_en: null });
+ok(badCurrency.error === 'datos_invalidos' && badCurrency.campos.includes('moneda'), 'el servidor rechaza monedas fuera de ARS/USD');
+const xUsd = await llamar('recepcion_estadia_extender_moneda', { p_clave: rec, p_id: rUsd.id, p_noches: 1, p_monto: 44, p_moneda: 'USD', p_medio_pago: TRANSFER, p_nota: 'extensión sintética USD', p_cobertura: 'cobro', p_cobrar: true, p_cobrado_en: null });
+const usdRows = await b.sql(`select x.moneda extension, c.moneda cobro, c.medio_pago_id from private.estadia_extensiones x join private.estadia_cobros c on c.extension_id = x.id where x.estadia_id = $1`, [rUsd.id]);
+ok(xUsd.ok === true && xUsd.moneda === 'USD' && usdRows.length === 1 && usdRows[0].extension === 'USD' && usdRows[0].cobro === 'USD' && Number(usdRows[0].medio_pago_id) === TRANSFER, 'la extensión USD y su cobro por transferencia persisten con moneda y medio independientes del original ARS');
+ok(await original(rUsd.id) === hUsdOriginal, 'la extensión en USD deja intactos monto, moneda y medio originales ARS');
 const extA = (await b.sql(`select id from private.estadia_extensiones where estadia_id = $1`, [rA.id]))[0].id;
 const ayer = new Date(Date.now() - 864e5).toISOString();
 const c1 = await llamar('recepcion_extension_cobrar', { p_clave: dueno, p_extension: extA, p_monto: 70000, p_medio_pago: TRANSFER, p_cobrado_en: ayer, p_nota: 'por transferencia, ayer' });
@@ -262,8 +270,14 @@ const an = await llamar('admin_cobro_anular', { p_clave: dueno, p_id: cobId, p_a
 const hechoA = (await llamar('admin_estadisticas', { p_clave: dueno })).cobros.filter((x) => x.estadia_id === rA.id).length;
 const vuelta = await llamar('admin_cobro_anular', { p_clave: dueno, p_id: cobId, p_anular: false });
 ok(an.ok === true && hechoA === 1 && vuelta.ok === true && (await llamar('admin_estadisticas', { p_clave: dueno })).cobros.filter((x) => x.estadia_id === rA.id).length === 2, 'el dueño sí puede anular un cobro (deja de contar) y volver a ponerlo; no se borra nada');
-ok(await n(`select count(*)::int n from private.estadia_cobros where anulado_en is null`) === 2 && await n(`select count(*)::int n from private.estadia_cobros`) === 2, '(los cobros siguen siendo los mismos 2 registros)');
+ok(await n(`select count(*)::int n from private.estadia_cobros where estadia_id = $1 and anulado_en is null`, [rA.id]) === 2 && await n(`select count(*)::int n from private.estadia_cobros where estadia_id = $1`, [rA.id]) === 2, '(los cobros de la reserva ARS siguen siendo los mismos 2 registros)');
 ok(await n(`select count(*)::int n from private.checkin_auditoria where accion in ('extension_cobrar', 'cobro_anular', 'cobro_restaurar', 'reserva_completar') `) >= 5, 'cada cobro, anulación y completado dejó su renglón en la auditoría');
+
+console.log('\n== 8. Rollback de funciones del lote');
+const SQL_ROLLBACK = leer('../supabase/migrations/20261204120000_release_preventivo.rollback.sql');
+await b.exec(SQL_ROLLBACK);
+const rolledBack = (await b.sql(`select to_regprocedure('public.recepcion_estadia_extender_moneda(text,bigint,integer,numeric,text,integer,text,text,boolean,timestamp with time zone)') is null as ext_gone, to_regprocedure('public.recepcion_estadia_extender(text,bigint,integer,numeric,integer,text,text,boolean,timestamp with time zone)') is not null as old_ext, to_regprocedure('public.recepcion_salida_corregir(text,bigint,boolean,text)') is null as salida_gone, to_regprocedure('public.recepcion_reserva_nueva(text,text,numeric,text,integer,date,numeric,date,integer,integer,integer,integer,timestamp with time zone)') is null as llegada_gone, (select count(*)::int from information_schema.columns where table_schema='private' and table_name='estadias' and column_name in ('llegada_real','noche_operativa')) as cols`))[0];
+ok(rolledBack.ext_gone && rolledBack.old_ext && rolledBack.salida_gone && rolledBack.llegada_gone && Number(rolledBack.cols) === 2 && await n(`select count(*)::int n from private.estadia_extensiones where estadia_id = $1`, [rUsd.id]) === 1, 'el rollback restaura RPC previos, retira variantes nuevas y conserva filas y columnas aditivas');
 
 await b.cerrar();
 if (fallas) { console.log(`\n${fallas} FALLA(S)`); process.exit(1); }
