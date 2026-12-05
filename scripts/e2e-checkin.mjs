@@ -363,7 +363,7 @@ await seccion('3. Check-in completo: recepción muestra el código, el huésped 
   await captura(rec.page, '32-recepcion-edicion');
   ok(await enfocado(rec.page, 'habitacion'), 'al abrir la edición el cursor ya está en Habitación (todavía sin habitación)');
   await rec.page.keyboard.type('204', { delay: 900 });
-  ok((await rec.page.getByRole('dialog').getByLabel('Habitación').inputValue()) === '204' && await enfocado(rec.page, 'habitacion'), 'escribir la habitación despacio no pierde el foco ni los números (la ventana se redibuja cada segundo)');
+  ok((await rec.page.getByRole('dialog').getByLabel('Habitación', { exact: true }).inputValue()) === '204' && await enfocado(rec.page, 'habitacion'), 'escribir la habitación despacio no pierde el foco ni los números (la ventana se redibuja cada segundo)');
   await rec.page.waitForTimeout(3500);
   ok(await enfocado(rec.page, 'habitacion'), 'ni cuando la pantalla de recepción se actualiza sola (consulta a la base cada 3 segundos)');
   ok((await rec.page.getByRole('button', { name: 'Guardar cambios' }).isVisible()), 'el botón "Guardar cambios" queda siempre a la vista');
@@ -379,7 +379,7 @@ await seccion('3. Check-in completo: recepción muestra el código, el huésped 
 
   // habitación inválida
   await rec.page.getByRole('button', { name: /Editar/ }).first().click();
-  await rec.page.getByRole('dialog').getByLabel('Habitación').fill('<b>');
+  await rec.page.getByRole('dialog').getByLabel('Habitación', { exact: true }).fill('<b>');
   await rec.page.getByRole('button', { name: 'Guardar cambios' }).click();
   await rec.page.getByText('La habitación puede tener hasta 12 letras o números').first().waitFor();
   ok(true, 'habitación inválida: se avisa');
@@ -494,7 +494,7 @@ await seccion('6. Ventana de edición: pasados los minutos, recepción ya no edi
   await nom.click();
   await adm.page.keyboard.type('Anita', { delay: 600 });
   ok((await nom.inputValue()) === 'Anita' && await enfocado(adm.page, 'nombre'), 'admin: escribir despacio en la edición tampoco pierde el foco');
-  await adm.page.getByRole('dialog').getByLabel('Habitación').fill('305');
+  await adm.page.getByRole('dialog').getByLabel('Habitación', { exact: true }).fill('305');
   await adm.page.getByRole('button', { name: 'Guardar cambios' }).click();
   await adm.page.getByText('Cambios guardados.').waitFor();
   const f = await sql1(`select datos ->> 'nombre' as n, habitacion, editado_por from private.checkins order by id desc limit 1`);
@@ -727,7 +727,7 @@ await seccion('10. Modo desarrollo (React en modo estricto, como con npm run dev
     await rec.page.getByRole('dialog').waitFor();
     ok(await enfocado(rec.page, 'habitacion'), 'en desarrollo: al tocar "Sin asignar" se abre la ventana con el cursor en Habitación');
     await rec.page.keyboard.type('306', { delay: 800 });
-    ok((await rec.page.getByRole('dialog').getByLabel('Habitación').inputValue()) === '306' && await enfocado(rec.page, 'habitacion'), 'en desarrollo: se escribe la habitación despacio sin perder el foco');
+    ok((await rec.page.getByRole('dialog').getByLabel('Habitación', { exact: true }).inputValue()) === '306' && await enfocado(rec.page, 'habitacion'), 'en desarrollo: se escribe la habitación despacio sin perder el foco');
     await rec.page.getByRole('button', { name: 'Guardar cambios' }).tap();
     await rec.page.getByRole('dialog').waitFor({ state: 'hidden', timeout: 10000 });
     ok(true, 'en desarrollo: tocar "Guardar cambios" cierra la ventana (no se queda en "Guardando…")');
@@ -767,7 +767,7 @@ await seccion('11. Medio de pago: recepción lo elige y el dueño edita la lista
   ok(await enfocado(rec.page, 'habitacion'), 'el cursor sigue abriendo en Habitación (lo primero que se carga)');
   await rec.page.keyboard.type('204', { delay: 700 });
   await selector.selectOption({ label: 'Efectivo' });
-  ok((await selector.inputValue()) === '1' && (await dlg.getByLabel('Habitación').inputValue()) === '204', 'se escribe la habitación y se elige "Efectivo" en el selector');
+  ok((await selector.inputValue()) === '1' && (await dlg.getByLabel('Habitación', { exact: true }).inputValue()) === '204', 'se escribe la habitación y se elige "Efectivo" en el selector');
   await captura(rec.page, '40-recepcion-medio-de-pago');
   await sinDesborde(rec.page, 'ventana de edición con el selector (celular)');
   await rec.page.getByRole('button', { name: 'Guardar cambios' }).tap();
@@ -922,7 +922,7 @@ await seccion('12. Planilla del admin: «Cargar más» muestra a todos los hués
   await fila70.locator('.hab-boton').tap();
   const dlg = adm.page.getByRole('dialog');
   await dlg.waitFor();
-  await dlg.getByLabel('Habitación').fill('777');
+  await dlg.getByLabel('Habitación', { exact: true }).fill('777');
   await adm.page.getByRole('button', { name: 'Guardar cambios' }).tap();
   await dlg.waitFor({ state: 'hidden' });
   await hasta(async () => /777/.test(await fila70.innerText().catch(() => '')), 8000);
@@ -1849,7 +1849,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
     if (response.url().includes('/rpc/recepcion_estadia_editar')) editStatus = response.status();
   };
   dueno.page.on('response', capturarEstado);
-  await editor.getByLabel('Habitación').fill('106');
+  await editor.getByLabel('Habitación', { exact: true }).fill('106');
   await editor.getByRole('button', { name: 'Guardar solo habitación' }).tap();
   await editor.getByRole('alert').filter({ hasText: 'Los demás cambios siguen sin guardar' }).waitFor();
   let estado = await sql1(`select habitacion, noches from private.estadias where id=$1`, [origen.id]);
@@ -1866,7 +1866,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   await filaActualizada.getByRole('button', { name: 'Corregir reserva' }).tap();
   editor = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 106' });
   await editor.waitFor();
-  await editor.getByLabel('Habitación').fill('107');
+  await editor.getByLabel('Habitación', { exact: true }).fill('107');
   await editor.getByLabel('Cantidad de noches').fill('4');
   await editor.getByRole('button', { name: 'Guardar cambios' }).tap();
   await editor.getByRole('alert').filter({ hasText: 'Para evitar un guardado parcial' }).waitFor();
@@ -1900,7 +1900,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   await grupo.getByRole('button', { name: 'Corregir reserva' }).tap();
   editor = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 107' });
   await editor.waitFor();
-  await editor.getByLabel('Habitación').waitFor();
+  await editor.getByLabel('Habitación', { exact: true }).waitFor();
   await editor.getByRole('button', { name: 'Cerrar' }).tap();
   await editor.waitFor({ state: 'detached' });
   await dueno.page.getByRole('button', { name: /Ver a .*QA-Origen/ }).tap();
