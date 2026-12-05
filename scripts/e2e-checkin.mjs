@@ -1859,7 +1859,7 @@ await seccion('20. Corregir habitación desde Reservas y la ficha de huésped', 
   const editorReservas = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 107' });
   await editorReservas.waitFor();
   await editorReservas.getByLabel('Cantidad de huéspedes').waitFor();
-  await editorReservas.getByLabel('Monto').waitFor();
+  await editorReservas.getByLabel('Valor total de la habitación').waitFor();
   await editorReservas.getByRole('button', { name: 'Cerrar' }).tap();
   ok(true, 'el dueño abre el editor completo desde Reservas después de los 10 minutos');
 
@@ -1872,7 +1872,7 @@ await seccion('20. Corregir habitación desde Reservas y la ficha de huésped', 
   const editorFicha = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 107' });
   await editorFicha.waitFor();
   await editorFicha.getByLabel('Cantidad de huéspedes').waitFor();
-  await editorFicha.getByLabel('Monto').waitFor();
+  await editorFicha.getByLabel('Valor total de la habitación').waitFor();
   await editorFicha.getByRole('button', { name: 'Cerrar' }).tap();
   await ficha.waitFor();
   await ficha.getByRole('button', { name: 'Corregir habitación de la reserva' }).tap();
