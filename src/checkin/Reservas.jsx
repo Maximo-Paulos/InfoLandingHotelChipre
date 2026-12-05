@@ -22,7 +22,7 @@ const personas = (n) => `${n} ${n === 1 ? 'huésped' : 'huéspedes'}`;
 //   clave · version (sube cuando algo cambió y la lista se vuelve a pedir) · salir() · dueno · apagado · trabajando (id de la reserva a la que se le está haciendo algo)
 //   onAbrir(anotada) · onAnotar() · onRapida() · onDarCodigo(estadiaId) · onCerrar(estadia) · onReabrir(estadia) · onCronologia({ tipo, id }) · onCheckinMano({ tipo, …reserva })
 //   solo el dueño: onEliminar({ tipo, …reserva }) · onRestaurar({ tipo, …lo eliminado }) · onRepetir(reserva) · onUnificar(pareja) · onDescartar(pareja)
-export default function Reservas({ clave, version = 0, salir, dueno = false, edicionActiva = false, edicionMin = 10, apagado = false, trabajando = null, onAbrir, onAnotar, onRapida, onDarCodigo, onCerrar, onReabrir, onEliminar, onRestaurar, onUnificar, onDescartar, onCheckinMano, onCronologia, onRepetir, onCorregirHabitacion, onEditarReserva }) {
+export default function Reservas({ clave, version = 0, salir, dueno = false, edicionActiva = false, edicionMin = 10, apagado = false, trabajando = null, onAbrir, onAnotar, onRapida, onDarCodigo, onCerrar, onReabrir, onEliminar, onRestaurar, onUnificar, onDescartar, onCheckinMano, onCronologia, onRepetir, onEditarReserva }) {
   const [datos, setDatos] = useState(null); // la última respuesta de la base
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
@@ -103,12 +103,6 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
         <>
           <button type="button" className="btn mini claro" onClick={() => onEditarReserva(x)} disabled={trabajando === claveTrab || !puedeEditarReserva(x)} title={!puedeEditarReserva(x) ? motivoBloqueoReserva(x) : undefined}>Corregir reserva</button>
           {!puedeEditarReserva(x) && <span className="muted">{motivoBloqueoReserva(x)}</span>}
-        </>
-      )}
-      {tipo === 'estadia' && onCorregirHabitacion && (
-        <>
-          <button type="button" className="btn mini claro" onClick={() => onCorregirHabitacion(x)} disabled={trabajando === claveTrab || !puedeCorregirHabitacion(x)} title={!puedeCorregirHabitacion(x) ? motivoBloqueoHabitacion(x) : undefined}>Corregir habitación</button>
-          {!puedeCorregirHabitacion(x) && <span className="muted">{motivoBloqueoHabitacion(x)}</span>}
         </>
       )}
       {dueno && <button type="button" className="btn mini claro" onClick={() => onRepetir({ tipo, ...x })}>Repetir</button>}

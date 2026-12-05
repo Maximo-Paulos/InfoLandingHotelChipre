@@ -1287,7 +1287,6 @@ declare
   cfg private.checkin_config;
   e private.estadias;
   v_habitacion text := private.habitacion_normal(p_habitacion);
-  v_disponibilidad text;
 begin
   select * into cfg from private.checkin_config where id = 1;
   select * into e from private.estadias where id = p_id for update;
@@ -1311,9 +1310,6 @@ begin
     perform private.habitacion_bloquear(v_habitacion);
     perform private.habitacion_bloquear(e.habitacion);
   end if;
-  v_disponibilidad := private.estadia_habitacion_disponibilidad(p_id, v_habitacion);
-  if v_disponibilidad is not null then return json_build_object('ok', false, 'error', v_disponibilidad); end if;
-
   update private.estadias set habitacion = v_habitacion, editado_en = now(), editado_por = p_quien where id = p_id;
   update private.checkins set habitacion = v_habitacion where estadia_id = p_id;
   perform private.auditar(case when p_dueno then 'admin' else 'recepcion' end, 'estadia_editar', null,

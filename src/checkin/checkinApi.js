@@ -64,8 +64,10 @@ export const adminReservaAnular = (clave, id, anular = true) => rpc('admin_reser
 // El dueño corrige el estado del check-in. El servidor aplica ventana, rol y motivo; se conserva el registro previo.
 export const adminHuespedQuitar = (clave, id, quitar = true, motivo = null) => rpc('admin_huesped_quitar_con_motivo', { p_clave: clave, p_id: id, p_quitar: quitar, p_motivo: motivo });
 export const adminHuespedesQuitados = (clave) => rpc('admin_huespedes_quitados', { p_clave: clave });
-export const recepcionEstadiaEditar = (clave, id, r) => rpc('recepcion_estadia_editar', { p_clave: clave, p_id: id, ...deReserva(r) });
-export const adminEstadiaEditar = (clave, id, r) => rpc('admin_estadia_editar', { p_clave: clave, p_id: id, ...deReserva(r) });
+const deReservaEdicion = (r) => { const { p_llegada_real, ...campos } = deReserva(r); return campos; };
+// La llegada real pertenece al alta rápida; el RPC de edición no acepta ese campo y nunca debe sobrescribirlo.
+export const recepcionEstadiaEditar = (clave, id, r) => rpc('recepcion_estadia_editar', { p_clave: clave, p_id: id, ...deReservaEdicion(r) });
+export const adminEstadiaEditar = (clave, id, r) => rpc('admin_estadia_editar', { p_clave: clave, p_id: id, ...deReservaEdicion(r) });
 // Corrección de habitación de una estadía: operación del servidor que no recibe ni escribe otros campos.
 export const recepcionEstadiaHabitacionCorregir = (clave, id, habitacion) =>
   rpc('recepcion_estadia_habitacion_corregir', { p_clave: clave, p_id: id, p_habitacion: habitacion });
@@ -181,9 +183,9 @@ export const MENSAJES = {
   demasiados_huespedes: 'Una reserva puede tener hasta 12 huéspedes. Con esos ya se pasa.',
   ya_salio: 'Esa reserva ya está marcada como salida. Si se queda, destildá «Ya salió» y extendela.',
   habitacion_estadia_salio: 'La reserva tiene una salida efectiva; no se cambió la habitación.',
-  habitacion_ocupada: 'No se puede guardar: la habitación tiene una estadía o reserva vigente para esas fechas.',
+  habitacion_ocupada: 'No se puede guardar: las fechas se superponen con otra reserva o una estadía anterior no tiene salida efectiva confirmada. Revisá Próximas y Salidas; no se guardó ningún cambio.',
   disponibilidad_desconocida: 'No se puede confirmar que esté libre: faltan fechas o una salida efectiva. No se guardó ningún cambio.',
-  usar_corregir_habitacion: 'La habitación se cambia desde «Corregir habitación» en Reservas. No se guardó ningún otro campo.',
+  usar_corregir_habitacion: 'No se guardó ningún cambio. Desde «Corregir reserva», guardá primero solo la habitación; los demás cambios quedan para un guardado aparte.',
   salida_desconocida: 'No se sabe cuándo sale esa reserva (es una reserva vieja sin noches). El dueño puede completar la salida que conoce.',
   excede_saldo: 'Ese cobro es más de lo que falta cobrar de la extensión.',
   extension_sin_cobro: 'Esa extensión no se cobra acá (ya está cubierta o se factura aparte).',

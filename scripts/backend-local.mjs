@@ -166,9 +166,14 @@ export async function iniciarBackend({ puerto = 54321, silencioso = true, estadi
       return responder(res, 400, { message: String(e.message ?? e) });
     }
   });
-  await new Promise((r) => servidor.listen(puerto, r));
+  await new Promise((resolve, reject) => {
+    servidor.once('error', reject);
+    servidor.listen(puerto, resolve);
+  });
+  const direccion = servidor.address();
+  const puertoReal = direccion && typeof direccion === 'object' ? direccion.port : puerto;
   return {
-    url: `http://localhost:${puerto}`,
+    url: `http://localhost:${puertoReal}`,
     llamar,
     sql: (sql, params) => db.query(sql, params).then((r) => r.rows),
     exec: (sql) => db.exec(sql),
