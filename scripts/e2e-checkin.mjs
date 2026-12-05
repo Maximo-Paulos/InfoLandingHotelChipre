@@ -1847,10 +1847,33 @@ await seccion('20. Corregir habitación desde Reservas y la ficha de huésped', 
   await dialogo.waitFor({ state: 'detached' });
   ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el dueño corrige la habitación desde Reservas cuando está libre');
 
+  await back.sql(`update private.estadias set creado=now()-interval '11 minutes' where id=$1`, [origen.id]);
+  await dueno.page.goto(BASE + '#/recepcion');
+  await dueno.page.getByRole('heading', { name: 'Reservas' }).waitFor();
+  const tabEditor = dueno.page.getByRole('tab', { name: /En estadía/ });
+  await tabEditor.waitFor();
+  await tabEditor.tap();
+  const filaEditor = dueno.page.locator('.pp-card', { hasText: '107' });
+  await filaEditor.waitFor();
+  await filaEditor.getByRole('button', { name: 'Corregir reserva' }).tap();
+  const editorReservas = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 107' });
+  await editorReservas.waitFor();
+  await editorReservas.getByLabel('Cantidad de huéspedes').waitFor();
+  await editorReservas.getByLabel('Monto').waitFor();
+  await editorReservas.getByRole('button', { name: 'Cerrar' }).tap();
+  ok(true, 'el dueño abre el editor completo desde Reservas después de los 10 minutos');
+
   await dueno.page.goto(BASE + '#/recepcion/huespedes');
   await dueno.page.getByRole('heading', { name: 'Huéspedes cargados' }).waitFor();
   await dueno.page.getByRole('button', { name: /Ver a .*QA-Origen/ }).tap();
   const ficha = dueno.page.getByRole('dialog');
+  await ficha.waitFor();
+  await ficha.getByRole('button', { name: 'Corregir reserva' }).tap();
+  const editorFicha = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 107' });
+  await editorFicha.waitFor();
+  await editorFicha.getByLabel('Cantidad de huéspedes').waitFor();
+  await editorFicha.getByLabel('Monto').waitFor();
+  await editorFicha.getByRole('button', { name: 'Cerrar' }).tap();
   await ficha.waitFor();
   await ficha.getByRole('button', { name: 'Corregir habitación de la reserva' }).tap();
   const desdeFicha = dueno.page.getByRole('dialog', { name: 'Corregir habitación' });

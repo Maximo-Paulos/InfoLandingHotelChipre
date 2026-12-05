@@ -599,7 +599,7 @@ function Panel({ clave, rol, vista, salir }) {
             <Reservas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} edicionActiva={Boolean(estado?.config?.edicion_activa)} edicionMin={estado?.config?.edicion_min ?? 10} apagado={!activo} trabajando={trabajando}
               onAbrir={(a) => { setAviso(''); setHaciendoCheckin(a); }} onAnotar={() => { setAviso(''); duplicadaAvisada.current = ''; setAnotando('nueva'); }} onRapida={() => { setAviso(''); duplicadaAvisada.current = ''; setRapida(true); }}
               onDarCodigo={darCodigo} onCerrar={cerrarEstadia} onReabrir={reabrirEstadia} onEliminar={eliminarReserva} onRestaurar={restaurarReserva} onUnificar={setUnificando} onDescartar={descartarPar}
-              onCheckinMano={(x) => { setAviso(''); setCargandoMano(x); }} onCronologia={setCronologia} onRepetir={repetirReserva} onCorregirHabitacion={setEditandoHabitacion} />
+              onCheckinMano={(x) => { setAviso(''); setCargandoMano(x); }} onCronologia={setCronologia} onRepetir={repetirReserva} onCorregirHabitacion={setEditandoHabitacion} onEditarReserva={setEditandoReserva} />
           </>
         )}
 
@@ -619,7 +619,7 @@ function Panel({ clave, rol, vista, salir }) {
                 ? `Podés corregir los datos y la reserva durante ${estado.config.edicion_min} minutos desde que el huésped envía el formulario.`
                 : 'Por ahora recepción no puede editar los datos. Si hay que corregir algo, avisale al administrador.'}
             </p>
-            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={(e) => setEditandoReserva(e)} reservaEditable={(e) => (estado.config.edicion_activa ? Math.max(0, e.editable_seg - (ahora - estado.recibido) / 1000) : 0) > 0} onCorregirHabitacionReserva={setEditandoHabitacion} puedeCorregirHabitacionReserva={puedeCorregirHabitacion} motivoBloqueoHabitacionReserva={motivoBloqueoHabitacion} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
+            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={(e) => setEditandoReserva(e)} reservaEditable={(e) => rol === 'admin' || (estado.config.edicion_activa && Number.isFinite(e.editable_seg) && Math.max(0, e.editable_seg - (ahora - estado.recibido) / 1000) > 0)} onCorregirHabitacionReserva={setEditandoHabitacion} puedeCorregirHabitacionReserva={puedeCorregirHabitacion} motivoBloqueoHabitacionReserva={motivoBloqueoHabitacion} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
           </>
         )}
       </main>

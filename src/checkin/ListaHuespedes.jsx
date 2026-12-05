@@ -75,6 +75,8 @@ export default function ListaHuespedes({ grupos, onEditar, onFotos, onEditarRese
           reservas={onAsignar && (reservas?.length || ficha.estadia_id) ? (reservas ?? []) : null}
           onAsignar={onAsignar && ((f, id) => { setFicha(null); onAsignar(f, id); })}
           onCorregirHabitacion={onCorregirHabitacionReserva && ((f) => { setFicha(null); onCorregirHabitacionReserva(f.estadia); })}
+          onEditarReserva={onEditarReserva && ((f) => { setFicha(null); onEditarReserva(f.estadia); })}
+          reservaEditable={reservaEditable}
           puedeCorregirHabitacion={puedeCorregirHabitacionReserva && ((f) => puedeCorregirHabitacionReserva(f.estadia))}
           motivoBloqueoHabitacion={motivoBloqueoHabitacionReserva && ((f) => motivoBloqueoHabitacionReserva(f.estadia))}
         />
@@ -89,7 +91,7 @@ function Dato({ etiqueta, children }) {
 }
 
 // La ficha de una persona (una hoja que sube desde abajo).
-function Ficha({ fila, puedeEditar, onCerrar, onEditar, onFotos, reservas, onAsignar, onCorregirHabitacion, puedeCorregirHabitacion, motivoBloqueoHabitacion }) {
+function Ficha({ fila, puedeEditar, onCerrar, onEditar, onFotos, reservas, onAsignar, onEditarReserva, reservaEditable, onCorregirHabitacion, puedeCorregirHabitacion, motivoBloqueoHabitacion }) {
   const d = fila.datos ?? {};
   const fotos = fotosDe(fila);
   const tel = d.telefono ? String(d.telefono) : '';
@@ -127,6 +129,13 @@ function Ficha({ fila, puedeEditar, onCerrar, onEditar, onFotos, reservas, onAsi
             {fila.estadia_id && <option value="ninguna">Dejar sin reserva</option>}
             {reservas.filter((r) => r.id !== fila.estadia_id).map((r) => <option key={r.id} value={r.id}>Hab. {r.habitacion} · {r.canal_cobra === false ? 'sin cobro' : plata(r.monto, r.moneda)} · {huespedesTexto(r)}</option>)}
           </select>
+        </div>
+      )}
+      {onEditarReserva && fila.estadia && (!reservaEditable || reservaEditable(fila.estadia)) && (
+        <div className="ficha-acciones">
+          <button type="button" className="btn mini claro" onClick={() => onEditarReserva(fila)}>
+            Corregir reserva
+          </button>
         </div>
       )}
       {onCorregirHabitacion && fila.estadia && (
