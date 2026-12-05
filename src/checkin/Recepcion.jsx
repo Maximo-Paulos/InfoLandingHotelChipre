@@ -510,6 +510,23 @@ function Panel({ clave, rol, vista, salir }) {
   ].some(([nuevo, anterior, numerico]) => numerico
     ? (nuevo == null ? null : Number(nuevo)) !== (anterior == null ? null : Number(anterior))
     : String(nuevo ?? '') !== String(anterior ?? ''));
+  const abrirEditorReserva = (reserva) => {
+    const id = Number(reserva?.id);
+    const detalladas = [
+      ...(estado?.huespedes ?? []).map((h) => h.estadia),
+      ...(estado?.reservas_abiertas ?? []).map((x) => x.estadia)
+    ].filter(Boolean);
+    const completa = detalladas.find((e) => Number(e.id) === id) ?? reserva;
+    const camposNecesarios = ['habitacion', 'monto', 'moneda', 'medio_pago_id', 'fecha_cobro', 'pago_hotel', 'fecha_sena', 'noches', 'canal_id', 'categoria_id', 'esperados'];
+    const tieneDatosCompletos = camposNecesarios.every((k) => Object.prototype.hasOwnProperty.call(completa ?? {}, k));
+    if (!tieneDatosCompletos) {
+      setAviso('No se cargaron todos los datos de esta reserva. Actualizá la pantalla antes de corregirla.');
+      return;
+    }
+    setAviso('');
+    setEditandoReserva(completa);
+  };
+
   const guardarReserva = async (r) => {
     if (cambioHabitacion(r)) {
       if (cambioOtrosCampos(r)) {
@@ -616,7 +633,7 @@ function Panel({ clave, rol, vista, salir }) {
             <Reservas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} edicionActiva={Boolean(estado?.config?.edicion_activa)} edicionMin={estado?.config?.edicion_min ?? 10} apagado={!activo} trabajando={trabajando}
               onAbrir={(a) => { setAviso(''); setHaciendoCheckin(a); }} onAnotar={() => { setAviso(''); duplicadaAvisada.current = ''; setAnotando('nueva'); }} onRapida={() => { setAviso(''); duplicadaAvisada.current = ''; setRapida(true); }}
               onDarCodigo={darCodigo} onCerrar={cerrarEstadia} onReabrir={reabrirEstadia} onEliminar={eliminarReserva} onRestaurar={restaurarReserva} onUnificar={setUnificando} onDescartar={descartarPar}
-              onCheckinMano={(x) => { setAviso(''); setCargandoMano(x); }} onCronologia={setCronologia} onRepetir={repetirReserva} onEditarReserva={setEditandoReserva} />
+              onCheckinMano={(x) => { setAviso(''); setCargandoMano(x); }} onCronologia={setCronologia} onRepetir={repetirReserva} onEditarReserva={abrirEditorReserva} />
           </>
         )}
 
@@ -636,7 +653,7 @@ function Panel({ clave, rol, vista, salir }) {
                 ? `Podés corregir los datos y la reserva durante ${estado.config.edicion_min} minutos desde que el huésped envía el formulario.`
                 : 'Por ahora recepción no puede editar los datos. Si hay que corregir algo, avisale al administrador.'}
             </p>
-            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={(e) => setEditandoReserva(e)} reservaEditable={(e) => rol === 'admin' || (estado.config.edicion_activa && Number.isFinite(e.editable_seg) && Math.max(0, e.editable_seg - (ahora - estado.recibido) / 1000) > 0)} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
+            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={abrirEditorReserva} reservaEditable={(e) => rol === 'admin' || (estado.config.edicion_activa && Number.isFinite(e.editable_seg) && Math.max(0, e.editable_seg - (ahora - estado.recibido) / 1000) > 0)} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
           </>
         )}
       </main>
