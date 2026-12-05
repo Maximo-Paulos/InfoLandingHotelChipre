@@ -1899,9 +1899,9 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   await dueno.page.getByRole('heading', { name: 'Huéspedes cargados' }).waitFor();
   const grupo = dueno.page.locator('.rg').filter({ hasText: '107' }).first();
   await grupo.waitFor();
-  ok(await grupo.getByRole('button', { name: 'Corregir reserva' }).count() === 1
+  ok(await grupo.getByRole('button', { name: /Corregir la reserva/ }).count() === 1
     && await grupo.getByRole('button', { name: 'Corregir habitación' }).count() === 0, 'el bloque de reserva en Huéspedes expone una sola acción antes de abrir la ficha');
-  await grupo.getByRole('button', { name: 'Corregir reserva' }).tap();
+  await grupo.getByRole('button', { name: /Corregir la reserva/ }).tap();
   editor = dueno.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
   await editor.waitFor();
   await editor.getByLabel('Habitación', { exact: true }).waitFor();
