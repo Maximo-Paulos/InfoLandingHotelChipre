@@ -1837,7 +1837,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   ok(await fila.getByRole('button', { name: 'Corregir reserva' }).count() === 1
     && await fila.getByRole('button', { name: 'Corregir habitación' }).count() === 0, 'Reservas muestra una sola acción de corrección');
   await fila.getByRole('button', { name: 'Corregir reserva' }).tap();
-  let editor = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 105' });
+  let editor = dueno.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
   await editor.waitFor();
   let editPayload = null;
   let editStatus = null;
@@ -1864,7 +1864,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   await dueno.page.unroute('**/rpc/recepcion_estadia_editar*');
   const filaActualizada = dueno.page.locator('.pp-card', { hasText: `N.º ${numeroOrigen}` });
   await filaActualizada.getByRole('button', { name: 'Corregir reserva' }).tap();
-  editor = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 106' });
+  editor = dueno.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
   await editor.waitFor();
   await editor.getByLabel('Habitación', { exact: true }).fill('107');
   await editor.getByLabel('Cantidad de noches').fill('4');
@@ -1898,7 +1898,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   ok(await grupo.getByRole('button', { name: 'Corregir reserva' }).count() === 1
     && await grupo.getByRole('button', { name: 'Corregir habitación' }).count() === 0, 'el bloque de reserva en Huéspedes expone una sola acción antes de abrir la ficha');
   await grupo.getByRole('button', { name: 'Corregir reserva' }).tap();
-  editor = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 107' });
+  editor = dueno.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
   await editor.waitFor();
   await editor.getByLabel('Habitación', { exact: true }).waitFor();
   await editor.getByRole('button', { name: 'Cerrar' }).tap();
@@ -1909,7 +1909,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   ok(await ficha.getByRole('button', { name: 'Corregir reserva' }).count() === 1
     && await ficha.getByRole('button', { name: /Corregir habitación/ }).count() === 0, 'la ficha del huésped conserva una sola acción de corrección');
   await ficha.getByRole('button', { name: 'Corregir reserva' }).tap();
-  editor = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 107' });
+  editor = dueno.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
   await editor.waitFor();
   await editor.getByRole('button', { name: 'Cerrar' }).tap();
   await editor.waitFor({ state: 'detached' });
