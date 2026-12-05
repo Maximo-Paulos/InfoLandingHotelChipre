@@ -10,8 +10,8 @@ await b.sql(`update private.checkin_config set activo=true, edicion_activa=true,
 await b.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
 await b.exec(read('../supabase/migrations/20261205150000_corregir_habitacion.sql'));
 await b.exec(read('../supabase/migrations/20261205150000_corregir_habitacion.sql'));
-await b.exec(read('../supabase/migrations/20261205230000_habitacion_corregir_sin_bloqueo_solape.sql'));
-await b.exec(read('../supabase/migrations/20261205230000_habitacion_corregir_sin_bloqueo_solape.sql'));
+await b.exec(read('../supabase/migrations/20261205221800_habitacion_corregir_sin_bloqueo_solape.sql'));
+await b.exec(read('../supabase/migrations/20261205221800_habitacion_corregir_sin_bloqueo_solape.sql'));
 const rec = (await b.llamar('sesion_entrar', { p_clave: CLAVE_RECEPCION })).token;
 const dueno = (await b.llamar('sesion_entrar', { p_clave: CLAVE_ADMIN })).token;
 const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
@@ -34,7 +34,7 @@ await b.sql(`update private.estadias set creado=now()-interval '11 minutes' wher
 ok((await b.llamar('recepcion_estadia_habitacion_corregir', { p_clave: rec, p_id: a, p_habitacion: '109' })).error === 'fuera_de_tiempo', 'el endpoint migra el límite de recepción al servidor');
 ok((await b.llamar('recepcion_estadia_habitacion_corregir', { p_clave: dueno, p_id: a, p_habitacion: '109' })).ok === true, 'el dueño conserva permiso sin límite');
 const objetivoRollback = await crear('110');
-await b.exec(read('../supabase/migrations/20261205230000_habitacion_corregir_sin_bloqueo_solape.rollback.sql'));
+await b.exec(read('../supabase/migrations/20261205221800_habitacion_corregir_sin_bloqueo_solape.rollback.sql'));
 ok((await b.llamar('recepcion_estadia_habitacion_corregir', { p_clave: rec, p_id: objetivoRollback, p_habitacion: '108' })).error === 'habitacion_ocupada', 'el rollback restaura el rechazo de solapes');
 const cuentaAntesRollbackBase = (await b.sql(`select count(*)::int n from private.estadias`))[0].n;
 await b.exec(read('../supabase/migrations/20261205150000_corregir_habitacion.rollback.sql'));
