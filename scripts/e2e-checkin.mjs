@@ -1849,7 +1849,7 @@ await seccion('20. Corregir habitación desde Reservas y la ficha de huésped', 
 
   await dueno.page.goto(BASE + '#/recepcion/huespedes');
   await dueno.page.getByRole('heading', { name: 'Huéspedes cargados' }).waitFor();
-  await dueno.page.getByRole('button', { name: /Ver a QA-Origen/ }).tap();
+  await dueno.page.getByRole('button', { name: /Ver a .*QA-Origen/ }).tap();
   const ficha = dueno.page.getByRole('dialog');
   await ficha.waitFor();
   await ficha.getByRole('button', { name: 'Corregir habitación de la reserva' }).tap();
