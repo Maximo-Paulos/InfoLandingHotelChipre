@@ -105,12 +105,6 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
           {!puedeEditarReserva(x) && <span className="muted">{motivoBloqueoReserva(x)}</span>}
         </>
       )}
-      {tipo === 'estadia' && onCorregirHabitacion && (
-        <>
-          <button type="button" className="btn mini claro" onClick={() => onCorregirHabitacion(x)} disabled={trabajando === claveTrab || !puedeCorregirHabitacion(x)} title={!puedeCorregirHabitacion(x) ? motivoBloqueoHabitacion(x) : undefined}>Corregir habitación</button>
-          {!puedeCorregirHabitacion(x) && <span className="muted">{motivoBloqueoHabitacion(x)}</span>}
-        </>
-      )}
       {dueno && <button type="button" className="btn mini claro" onClick={() => onRepetir({ tipo, ...x })}>Repetir</button>}
       {dueno && <button type="button" className="btn mini claro" onClick={() => onEliminar({ tipo, ...x })} disabled={trabajando === claveTrab}>{trabajando === claveTrab ? 'Un momento…' : 'Eliminar'}</button>}
     </div>
