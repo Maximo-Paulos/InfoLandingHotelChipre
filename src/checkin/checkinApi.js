@@ -66,6 +66,9 @@ export const adminHuespedQuitar = (clave, id, quitar = true, motivo = null) => r
 export const adminHuespedesQuitados = (clave) => rpc('admin_huespedes_quitados', { p_clave: clave });
 export const recepcionEstadiaEditar = (clave, id, r) => rpc('recepcion_estadia_editar', { p_clave: clave, p_id: id, ...deReserva(r) });
 export const adminEstadiaEditar = (clave, id, r) => rpc('admin_estadia_editar', { p_clave: clave, p_id: id, ...deReserva(r) });
+// Corrección de habitación de una estadía: operación del servidor que no recibe ni escribe otros campos.
+export const recepcionEstadiaHabitacionCorregir = (clave, id, habitacion) =>
+  rpc('recepcion_estadia_habitacion_corregir', { p_clave: clave, p_id: id, p_habitacion: habitacion });
 export const adminHuespedEstadia = (clave, id, estadia) => rpc('admin_huesped_estadia', { p_clave: clave, p_id: id, p_estadia: estadia });
 export const adminEstadisticas = (clave, desde = null, hasta = null) => rpc('admin_estadisticas', { p_clave: clave, p_desde: desde, p_hasta: hasta });
 // Avisos en el celular (notificaciones push): cada celular activa los suyos; el dueño decide si el aviso lleva el nombre y si el check-in le llega también a recepción.
@@ -140,7 +143,7 @@ export const MENSAJES = {
   sesion_invalida: 'La sesión venció.',
   datos_invalidos: 'Hay datos que no son válidos. Revisalos.',
   habitacion_invalida: 'La habitación puede tener hasta 12 letras o números.',
-  fuera_de_tiempo: 'Ya pasó el tiempo para editar este huésped. Pedile al administrador que lo corrija.',
+  fuera_de_tiempo: 'Ya pasó el tiempo para editar. Pedile al administrador que lo corrija.',
   no_existe: 'Ese huésped ya no está en la lista. Actualizá la pantalla.',
   clave_corta: 'La clave tiene que tener al menos 8 caracteres.',
   config_invalida: 'Algún valor de la configuración no es válido.',
@@ -177,6 +180,10 @@ export const MENSAJES = {
   misma_reserva: 'Elegiste la misma reserva dos veces.',
   demasiados_huespedes: 'Una reserva puede tener hasta 12 huéspedes. Con esos ya se pasa.',
   ya_salio: 'Esa reserva ya está marcada como salida. Si se queda, destildá «Ya salió» y extendela.',
+  habitacion_estadia_salio: 'La reserva tiene una salida efectiva; no se cambió la habitación.',
+  habitacion_ocupada: 'No se puede guardar: la habitación tiene una estadía o reserva vigente para esas fechas.',
+  disponibilidad_desconocida: 'No se puede confirmar que esté libre: faltan fechas o una salida efectiva. No se guardó ningún cambio.',
+  usar_corregir_habitacion: 'La habitación se cambia desde «Corregir habitación» en Reservas. No se guardó ningún otro campo.',
   salida_desconocida: 'No se sabe cuándo sale esa reserva (es una reserva vieja sin noches). El dueño puede completar la salida que conoce.',
   excede_saldo: 'Ese cobro es más de lo que falta cobrar de la extensión.',
   extension_sin_cobro: 'Esa extensión no se cobra acá (ya está cubierta o se factura aparte).',

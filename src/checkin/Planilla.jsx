@@ -19,7 +19,7 @@ const fotosDe = (f) => (Array.isArray(f.fotos) ? f.fotos : f.foto_id ? [{ foto_i
 //   onAgregarMano(estadia): si viene (solo el dueño), la cabecera tiene «Sumar a mano» para cargar a un huésped que no hizo el check-in, con los datos que haya
 //   reservas: [{ id, habitacion, ... }] y onAsignar(fila, estadiaId | null): si vienen, cada huésped se puede mover a otra reserva, o dejar sin reserva con null (solo el dueño)
 //   onFotos(fila): si viene, cada fila tiene un botón para ver y agregar sus fotos (el dueño también puede quitarlas; recepción no)
-export default function Planilla({ filas, onEditar, onFotos, onEditarReserva, onAgregarMano, reservaEditable, reservas, onAsignar, restante, vacio = 'Todavía no hay huéspedes cargados.' }) {
+export default function Planilla({ filas, onEditar, onFotos, onEditarReserva, onCorregirHabitacionReserva, puedeCorregirHabitacionReserva, motivoBloqueoHabitacionReserva, onAgregarMano, reservaEditable, reservas, onAsignar, restante, vacio = 'Todavía no hay huéspedes cargados.' }) {
   const [lib, setLib] = useState(null);
   useEffect(() => {
     let vivo = true;
@@ -37,7 +37,7 @@ export default function Planilla({ filas, onEditar, onFotos, onEditarReserva, on
 
   if (!filas.length) return <p className="planilla-vacia">{vacio}</p>;
   // En el celular no hay tabla: una lista corta por reserva, y la ficha de cada persona al tocarla.
-  if (celular) return <ListaHuespedes grupos={grupos} onEditar={onEditar} onFotos={onFotos} onEditarReserva={onEditarReserva} onAgregarMano={onAgregarMano} reservaEditable={reservaEditable} reservas={reservas} onAsignar={onAsignar} restante={restante} vacio={vacio} />;
+  if (celular) return <ListaHuespedes grupos={grupos} onEditar={onEditar} onFotos={onFotos} onEditarReserva={onEditarReserva} onCorregirHabitacionReserva={onCorregirHabitacionReserva} puedeCorregirHabitacionReserva={puedeCorregirHabitacionReserva} motivoBloqueoHabitacionReserva={motivoBloqueoHabitacionReserva} onAgregarMano={onAgregarMano} reservaEditable={reservaEditable} reservas={reservas} onAsignar={onAsignar} restante={restante} vacio={vacio} />;
   return (
     <div className="planilla-scroll" role="region" aria-label="Planilla de huéspedes" tabIndex={0}>
       {/* En el celular cada fila se ve como una tarjeta (ver styles.css), por eso los roles explícitos: así se sigue leyendo como tabla. */}
@@ -73,6 +73,10 @@ export default function Planilla({ filas, onEditar, onFotos, onEditarReserva, on
                       {onEditarReserva && (!reservaEditable || reservaEditable(g.estadia)) && (
                         <button type="button" className="btn mini claro" onClick={() => onEditarReserva(g.estadia)}><Icon name="lapiz" size={16} sw={1.8} /> Corregir reserva</button>
                       )}
+                      {onCorregirHabitacionReserva && <>
+                        <button type="button" className="btn mini claro" onClick={() => onCorregirHabitacionReserva(g.estadia)} disabled={!puedeCorregirHabitacionReserva?.(g.estadia)} title={!puedeCorregirHabitacionReserva?.(g.estadia) ? motivoBloqueoHabitacionReserva?.(g.estadia) : undefined}>Corregir habitación</button>
+                        {!puedeCorregirHabitacionReserva?.(g.estadia) && <span className="muted">{motivoBloqueoHabitacionReserva?.(g.estadia)}</span>}
+                      </>}
                       {onAgregarMano && <button type="button" className="btn mini claro" onClick={() => onAgregarMano(g.estadia)}>Sumar huésped a mano</button>}
                     </>
                   ) : <span className="pendiente">Sin reserva (check-ins de antes)</span>}

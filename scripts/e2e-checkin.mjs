@@ -1806,6 +1806,109 @@ await seccion('19. Continuar el check-in tardío en la misma reserva', async () 
   await recep.ctx.close();
 });
 
+await seccion('20. Corregir habitación desde Reservas y la ficha de huésped', async () => {
+  await reiniciar();
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
+  const canal = (await sql1(`select id from private.catalogo where tipo = 'canal' and nombre = 'Directo'`)).id;
+  const categoria = (await sql1(`select id from private.catalogo where tipo = 'categoria' and nombre = 'Doble'`)).id;
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const crear = async (habitacion) => back.llamar('recepcion_reserva_nueva', {
+    p_clave: CLAVE_RECEPCION, p_habitacion: habitacion, p_monto: 100000, p_moneda: 'ARS', p_medio_pago: 2,
+    p_fecha: hoy, p_noches: 2, p_canal: canal, p_categoria: categoria, p_huespedes: 1
+  });
+  const destino = await crear('106');
+  ok(destino.ok === true, 'se prepara una reserva sintética que ocupa la habitación destino');
+  await huespedPorApi({ nombre: 'QA-Destino', apellido: 'Prueba', email: 'qa-destino@example.test', doc_numero: '30123460', anio_nac: 1990 });
+  const origen = await crear('105');
+  ok(origen.ok === true, 'se prepara una reserva sintética de origen con check-in');
+  await huespedPorApi({ nombre: 'QA-Origen', apellido: 'Prueba', email: 'qa-origen@example.test', doc_numero: '30123461', anio_nac: 1990 });
+
+  const antes = await sql1(`select e.id, e.monto, e.medio_pago_id, e.fecha_cobro, e.noches,
+      (select array_agg(c.id order by c.id)::text from private.checkins c where c.estadia_id=e.id) as checkins
+    from private.estadias e where e.id=$1`, [origen.id]);
+  const dueno = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await entrarAdmin(dueno.page, '#/recepcion');
+  await dueno.page.getByRole('heading', { name: 'Reservas' }).waitFor();
+  const tabEstadia = dueno.page.getByRole('tab', { name: /En estadía/ });
+  await tabEstadia.waitFor();
+  await tabEstadia.tap();
+  const fila = dueno.page.locator('.pp-card', { hasText: '105' });
+  await fila.waitFor();
+  await fila.getByRole('button', { name: 'Corregir habitación' }).tap();
+  const dialogo = dueno.page.getByRole('dialog', { name: 'Corregir habitación' });
+  await dialogo.waitFor();
+  await dialogo.getByLabel('Nueva habitación').fill('106');
+  await dialogo.getByRole('button', { name: 'Guardar habitación' }).tap();
+  await dialogo.getByRole('alert').filter({ hasText: 'habitación tiene una estadía o reserva vigente' }).waitFor();
+  ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '105', 'desde Reservas el conflicto se explica y no cambia la reserva');
+  await dialogo.getByLabel('Nueva habitación').fill('107');
+  await dialogo.getByRole('button', { name: 'Guardar habitación' }).tap();
+  await dialogo.waitFor({ state: 'detached' });
+  ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el dueño corrige la habitación desde Reservas cuando está libre');
+
+  await back.sql(`update private.estadias set creado=now()-interval '11 minutes' where id=$1`, [origen.id]);
+  await dueno.page.goto(BASE + '#/recepcion');
+  await dueno.page.getByRole('heading', { name: 'Reservas' }).waitFor();
+  const tabEditor = dueno.page.getByRole('tab', { name: /En estadía/ });
+  await tabEditor.waitFor();
+  await tabEditor.tap();
+  const filaEditor = dueno.page.locator('.pp-card', { hasText: '107' });
+  await filaEditor.waitFor();
+  await filaEditor.getByRole('button', { name: 'Corregir reserva' }).tap();
+  const editorReservas = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 107' });
+  await editorReservas.waitFor();
+  await editorReservas.getByLabel('Cantidad de huéspedes').waitFor();
+  await editorReservas.getByLabel('Valor total de la habitación').waitFor();
+  await editorReservas.getByRole('button', { name: 'Cerrar' }).tap();
+  await editorReservas.waitFor({ state: 'detached' });
+  ok(true, 'el dueño abre el editor completo desde Reservas después de los 10 minutos');
+
+  await dueno.page.goto(BASE + '#/recepcion/huespedes');
+  await dueno.page.getByRole('heading', { name: 'Huéspedes cargados' }).waitFor();
+  await dueno.page.getByRole('button', { name: /Ver a .*QA-Origen/ }).tap();
+  const ficha = dueno.page.getByRole('dialog');
+  await ficha.waitFor();
+  await ficha.getByRole('button', { name: 'Corregir reserva' }).tap();
+  const editorFicha = dueno.page.getByRole('dialog', { name: 'Corregir la reserva de la 107' });
+  await editorFicha.waitFor();
+  await editorFicha.getByLabel('Cantidad de huéspedes').waitFor();
+  await editorFicha.getByLabel('Valor total de la habitación').waitFor();
+  await editorFicha.getByRole('button', { name: 'Cerrar' }).tap();
+  await editorFicha.waitFor({ state: 'detached' });
+  await dueno.page.getByRole('button', { name: /Ver a .*QA-Origen/ }).tap();
+  await ficha.waitFor();
+  ok(true, 'el detalle del huésped abre el mismo editor completo después de los 10 minutos');
+  await ficha.getByRole('button', { name: 'Corregir habitación de la reserva' }).tap();
+  const desdeFicha = dueno.page.getByRole('dialog', { name: 'Corregir habitación' });
+  await desdeFicha.waitFor();
+  await desdeFicha.getByLabel('Nueva habitación').fill('108');
+  await desdeFicha.getByRole('button', { name: 'Guardar habitación' }).tap();
+  await desdeFicha.waitFor({ state: 'detached' });
+  const despues = await sql1(`select e.habitacion, e.monto, e.medio_pago_id, e.fecha_cobro, e.noches,
+      (select array_agg(c.id order by c.id)::text from private.checkins c where c.estadia_id=e.id) as checkins,
+      (select count(*)::int from private.checkin_auditoria a where a.accion='estadia_editar' and a.detalle->>'estadia'=$1::text) as auditoria
+    from private.estadias e where e.id=$1::bigint`, [origen.id]);
+  ok(despues.habitacion === '108' && antes.id === origen.id && ['monto','medio_pago_id','fecha_cobro','noches','checkins'].every((k) => String(despues[k]) === String(antes[k])), 'la ficha del huésped abre la misma reserva y deja intactos pago, noches e identidades de check-in');
+  ok(despues.auditoria >= 2, 'ambos cambios quedan auditados sin crear otra reserva');
+  ok(dueno.errores.length === 0, 'las dos entradas de dueño no generan errores de interfaz');
+  await dueno.ctx.close();
+
+  await back.sql(`update private.estadias set creado=now()-interval '11 minutes' where id=$1`, [origen.id]);
+  const rec = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await recepcionLogin(rec.page);
+  const tabRecep = rec.page.getByRole('tab', { name: /En estadía/ });
+  await tabRecep.waitFor();
+  await tabRecep.tap();
+  const filaRecep = rec.page.locator('.pp-card', { hasText: '108' });
+  await filaRecep.waitFor();
+  const corregir = filaRecep.getByRole('button', { name: 'Corregir habitación' });
+  ok(await corregir.isDisabled() && (await filaRecep.innerText()).includes('Pasaron los 10 minutos para recepción'), 'recepción ve el motivo y no puede editar fuera de los 10 minutos');
+  ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '108', 'el bloqueo de recepción no modifica la reserva');
+  ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
+  await rec.ctx.close();
+});
+
 await navegador.close();
 web.close();
 await back.cerrar();

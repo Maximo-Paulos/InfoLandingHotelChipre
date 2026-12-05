@@ -18,6 +18,7 @@ ok(actorTexto({ actor: 'Lucía' }) === 'por Lucía' && actorTexto({ actor: null 
 console.log('\n== 2. El detalle de cada tipo de evento');
 ok(detalleTexto({ tipo: 'llegada_prevista', detalle: { noches: 3 } })[0] === '3 noches anotadas', 'llegada prevista: las noches anotadas');
 ok(detalleTexto({ tipo: 'sena', detalle: { monto: 50000, moneda: 'ARS' } })[0].startsWith('Seña ARS 50.000'), 'seña con su monto');
+ok(detalleTexto({ tipo: 'estadia_editar', detalle: { campos: ['habitacion'], habitacion_anterior: '105', habitacion_nueva: '106' } })[0] === 'Habitación: 105 → 106', 'la corrección muestra el dato anterior y el nuevo');
 const ext = detalleTexto({ tipo: 'extension', detalle: { noches: 2, cobertura: 'cobro', monto: 125000, moneda: 'ARS', salida_anterior: '2026-12-04', salida_nueva: '2026-12-06' } });
 ok(ext[0] === '+2 noches · ARS 125.000' && ext[1] === 'Salía vie 04/12 · ahora sale dom 06/12', 'extensión: noches, monto y la salida anterior y la nueva');
 ok(detalleTexto({ tipo: 'extension', detalle: { noches: 1, cobertura: 'cubierta', monto: 0, moneda: 'ARS' } })[0] === '+1 noche · a $0, ya cubierta', 'extensión a $0 ya cubierta se dice como tal (no como cobro)');
