@@ -55,10 +55,10 @@ export const detalleTexto = (e) => [e.titular, e.categoria, nochesTexto(e.noches
 //     moneda, monto, sena, pago, fecha_sena, medio_pago } (ver cobro.js). Todo se puede corregir. No es una reserva que se corrige: no cambia los textos ni exige menos.
 //   monto = valor TOTAL de la habitación · pagoHotel = lo que pagó en el hotel (con seña es menos que el total; la seña es la diferencia)
 //   Un canal que no cobra (obra social) no pide monto: la reserva se guarda en 0 y se factura aparte.
-export default function ReservaForm({ inicial = null, prefill = null, medios, canales = [], categorias = [], onGuardar, texto = 'Guardar', alCancelar = null, llegadaRapida = false }) {
+export default function ReservaForm({ inicial = null, prefill = null, medios, canales = [], categorias = [], onGuardar, onGuardarSoloHabitacion = null, texto = 'Guardar', alCancelar = null, llegadaRapida = false }) {
   const id = useId();
-  const opciones = inicial && !medios.some((m) => m.id === inicial.medio_pago_id)
-    ? [...medios, { id: inicial.medio_pago_id, nombre: `${inicial.medio_pago} (ya no se ofrece)` }]
+  const opciones = inicial && inicial.medio_pago_id != null && !medios.some((m) => String(m.id) === String(inicial.medio_pago_id))
+    ? [...medios, { id: inicial.medio_pago_id, nombre: inicial.medio_pago ? `${inicial.medio_pago} (ya no se ofrece)` : 'Medio de pago guardado (no disponible)' }]
     : medios;
   // Lo que ya tenía la reserva se sigue mostrando aunque el dueño lo haya quitado de la lista.
   const opcionesCanal = inicial?.canal_id != null && !canales.some((c) => c.id === inicial.canal_id)
@@ -70,6 +70,7 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
   const conSenaInicial = inicial != null && Number(inicial.pago_hotel ?? inicial.monto) < Number(inicial.monto);
   const pf = inicial ? null : prefill; // lo que viene completado (solo en una reserva nueva)
   const num = (x) => (x == null ? '' : String(Number(x)).replace('.', ','));
+  const normalizarHabitacionFormulario = (x) => String(x ?? '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('es-AR');
   const [v, setV] = useState(() => ({
     habitacion: inicial?.habitacion ?? pf?.habitacion ?? '', monto: inicial && inicial.canal_cobra !== false ? String(Number(inicial.monto)).replace('.', ',') : num(pf?.monto), moneda: inicial?.moneda ?? pf?.moneda ?? 'ARS',
     medio_pago: String(inicial?.medio_pago_id ?? pf?.medio_pago ?? medios[0]?.id ?? ''), fecha: inicial?.fecha_cobro ?? hoyAR(),
@@ -152,8 +153,36 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
       if (r.campos?.length) setErrores(Object.fromEntries(r.campos.map((c) => [c, MENSAJES[c] ?? 'Revisalo.'])));
       setAviso(r.mensaje || 'No se pudo guardar.');
       enfocarPrimerError(form.current);
-    } catch {
-      setAviso('No se pudo conectar. Revisá tu conexión e intentá de nuevo.');
+    } catch (e) {
+      setAviso(mensajeFallaGuardado(e));
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const mensajeFallaGuardado = (e) => e?.name === 'RpcHttpError'
+    ? `El servidor respondió HTTP ${e.status}. No se pudo confirmar el guardado; actualizá la reserva antes de volver a intentar.`
+    : e?.name === 'TimeoutError'
+      ? 'La solicitud superó el tiempo de espera. No se pudo confirmar el guardado; actualizá la reserva antes de volver a intentar.'
+      : 'No se pudo confirmar el guardado. Actualizá la reserva antes de volver a intentar.';
+
+  const guardarSoloHabitacion = async () => {
+    if (!onGuardarSoloHabitacion || enviando) return;
+    const habitacion = v.habitacion.replace(/\s+/g, ' ').trim();
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} ._/-]{0,11}$/u.test(habitacion)) {
+      setErrores((x) => ({ ...x, habitacion: MENSAJES.habitacion }));
+      setAviso('Revisá el campo Habitación.');
+      enfocarPrimerError(form.current);
+      return;
+    }
+    setEnviando(true);
+    setAviso('');
+    try {
+      const r = await onGuardarSoloHabitacion({ habitacion });
+      if (!r.ok) setAviso(r.mensaje || 'No se pudo guardar la habitación.');
+      else setAviso(r.mensaje || 'Habitación guardada. Los demás cambios siguen sin guardar.');
+    } catch (e) {
+      setAviso(mensajeFallaGuardado(e));
     } finally {
       setEnviando(false);
     }
@@ -207,6 +236,9 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
       )}
       {aviso && <p className="ed-error" role="alert">{aviso}</p>}
       <div className="btns modal-pie">
+        {inicial && onGuardarSoloHabitacion && normalizarHabitacionFormulario(v.habitacion) !== normalizarHabitacionFormulario(inicial.habitacion) && (
+          <button type="button" className="btn claro" onClick={guardarSoloHabitacion} disabled={enviando}>Guardar solo habitación</button>
+        )}
         <button type="submit" className="btn" disabled={enviando}>{enviando ? 'Guardando…' : texto}</button>
         {alCancelar && <button type="button" className="btn claro" onClick={alCancelar} disabled={enviando}>Cancelar</button>}
       </div>
