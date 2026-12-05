@@ -26,7 +26,12 @@ export async function rpc(nombre, cuerpo) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${nombre}`, {
     method: 'POST', headers: cabeceras, body: JSON.stringify(cuerpo), cache: 'no-store', signal: AbortSignal.timeout(TOPE_MS)
   });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok) {
+    const error = new Error(`HTTP ${r.status}`);
+    error.name = 'RpcHttpError';
+    error.status = r.status;
+    throw error;
+  }
   return r.json();
 }
 
