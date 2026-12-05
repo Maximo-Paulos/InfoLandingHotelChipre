@@ -63,7 +63,7 @@ const web = http.createServer((req, res) => {
 });
 await new Promise((r) => web.listen(PUERTO_WEB, r));
 
-const back = await iniciarBackend({ puerto: PUERTO_BACK });
+const back = await iniciarBackend({ puerto: PUERTO_BACK, estadias: true });
 const reiniciar = () => fetch(`${back.url}/__test/reiniciar`, { method: 'POST' });
 // La cámara es simulada: en vez de la real, el navegador "ve" un documento sobre una mesa (scripts/fixtures/camara/documento.mjpeg).
 const navegador = await chromium.launch({
