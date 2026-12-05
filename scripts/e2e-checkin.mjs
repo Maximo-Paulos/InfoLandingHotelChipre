@@ -63,7 +63,7 @@ const web = http.createServer((req, res) => {
 });
 await new Promise((r) => web.listen(PUERTO_WEB, r));
 
-const back = await iniciarBackend({ puerto: PUERTO_BACK });
+const back = await iniciarBackend({ puerto: PUERTO_BACK, estadias: true });
 const reiniciar = () => fetch(`${back.url}/__test/reiniciar`, { method: 'POST' });
 // La cámara es simulada: en vez de la real, el navegador "ve" un documento sobre una mesa (scripts/fixtures/camara/documento.mjpeg).
 const navegador = await chromium.launch({
@@ -1749,6 +1749,61 @@ await seccion('18. Equipo: cada persona con su alias y su clave, y «habilitó»
   ok(/solamente el dueño/.test(await papa.page.getByRole('alert').innerText()), 'y si entra a Equipo por la dirección, la base le dice que es solo del dueño');
   await captura(papa.page, '67-equipo-solo-dueno');
   for (const c of [due, jorge, mara, papa]) await c.ctx.close();
+});
+
+
+await seccion('19. Continuar el check-in tardío en la misma reserva', async () => {
+  await reiniciar();
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  await configurar({ activo: true, usos_max: 20 });
+  const canal = (await sql1(`select id from private.catalogo where tipo = 'canal' and nombre = 'Directo'`)).id;
+  const categoria = (await sql1(`select id from private.catalogo where tipo = 'categoria' and nombre = 'Doble'`)).id;
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const abierta = await back.llamar('recepcion_reserva_nueva', {
+    p_clave: CLAVE_RECEPCION, p_habitacion: 'QA-TARDIA-1', p_monto: 100000, p_moneda: 'ARS',
+    p_medio_pago: 2, p_fecha: hoy, p_noches: 1, p_canal: canal, p_categoria: categoria, p_huespedes: 2
+  });
+  ok(abierta.ok === true, 'se prepara una reserva sintética de dos huéspedes');
+  await huespedPorApi({ nombre: 'QA-Primero', apellido: 'Prueba', email: 'qa-primero@example.test', doc_numero: '30123450', anio_nac: 1990 });
+
+  const recep = await contexto({ isMobile: true, hasTouch: true });
+  await recepcionLogin(recep.page);
+  const tabEstadia = recep.page.getByRole('tab', { name: /En estadía/ });
+  await tabEstadia.waitFor();
+  await tabEstadia.tap();
+  const fila = recep.page.locator('.pp-card', { hasText: 'QA-TARDIA-1' });
+  await fila.waitFor();
+  const boton = fila.getByRole('button', { name: 'Dar código' });
+  await boton.scrollIntoViewIfNeeded();
+  const antesY = await recep.page.evaluate(() => window.scrollY);
+  await boton.tap();
+  const dialogo = recep.page.getByRole('dialog', { name: 'Continuar check-in de esta reserva' });
+  await dialogo.waitFor();
+  ok((await dialogo.innerText()).includes('No crees una reserva nueva') && (await dialogo.locator('.codigo-grande').count()) === 1, 'abre un diálogo claro con el código y la instrucción de continuar la reserva');
+  ok(await recep.page.evaluate(() => document.activeElement?.getAttribute('role') === 'dialog'), 'el foco accesible pasa al diálogo');
+  ok(Math.abs((await recep.page.evaluate(() => window.scrollY)) - antesY) <= 1, 'Dar código conserva el desplazamiento de la lista');
+
+  const botonNuevo = dialogo.getByRole('button', { name: 'Actualizar código ahora' });
+  await botonNuevo.tap();
+  await hasta(async () => !(await botonNuevo.isDisabled()));
+  ok((await dialogo.locator('.codigo-grande').count()) === 1, 'se puede renovar el código desde el diálogo sin salir del flujo');
+
+  const codigoEnDialogo = await dialogo.locator('.codigo-grande').innerText();
+  await dialogo.getByRole('button', { name: 'Volver a reservas' }).tap();
+  await dialogo.waitFor({ state: 'detached' });
+  ok(await recep.page.evaluate(() => document.activeElement?.textContent?.includes('Dar código')), 'al volver, el foco regresa al botón de la reserva');
+  ok((await tabEstadia.getAttribute('aria-selected')) === 'true', 'se conserva la pestaña En estadía');
+
+  await huespedPorApi({ nombre: 'QA-Tardio', apellido: 'Prueba', email: 'qa-tardio@example.test', doc_numero: '30123451', anio_nac: 1990 });
+  const resumen = await sql1(`select count(*)::int as estadias from private.estadias where habitacion = 'QA-TARDIA-1'`);
+  const checkins = await sql1(`select count(*)::int as checkins from private.checkins where estadia_id = $1`, [abierta.id]);
+  ok(resumen.estadias === 1 && checkins.checkins === 2, 'la segunda llegada queda en la misma reserva sin duplicarla');
+
+  // El valor solo se compara dentro de esta prueba sintética; nunca se incluye en la salida del test.
+  ok(Boolean(codigoEnDialogo), 'el diálogo mantiene el código disponible para la llegada tardía');
+  await sinDesborde(recep.page, 'recepción móvil');
+  ok(recep.errores.length === 0, 'el flujo no genera errores de interfaz');
+  await recep.ctx.close();
 });
 
 await navegador.close();

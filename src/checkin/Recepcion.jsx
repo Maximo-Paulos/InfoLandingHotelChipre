@@ -83,6 +83,7 @@ function Panel({ clave, rol, vista, salir }) {
   const [nuevo, setNuevo] = useState(false);
   const [rapida, setRapida] = useState(false); // la ventana de «Reserva rápida (sin nombre)»
   const [trabajando, setTrabajando] = useState(null); // la reserva de la lista a la que se le está dando código o que se está anulando
+  const [codigoEntregadoId, setCodigoEntregadoId] = useState(null); // diálogo para continuar una reserva existente
   const [editandoReserva, setEditandoReserva] = useState(null);
   const [anotando, setAnotando] = useState(null); // 'nueva' o la llegada que se está corrigiendo: el formulario de reserva anotada
   const [aviso, setAviso] = useState(''); // lo que pasó al anotar (por ejemplo, que se pisa con otra reserva de la misma habitación)
@@ -238,15 +239,17 @@ function Panel({ clave, rol, vista, salir }) {
       setError('No se pudo conectar. Revisá tu conexión.');
     }
   };
-  // Le vuelve a dar código a una reserva abierta de la lista (por ejemplo, para el huésped que llegó más tarde).
+  // Reabre la misma reserva para continuar el check-in de quien llegó más tarde.
   const darCodigo = async (id) => {
     setTrabajando(id);
     try {
       const r = await recepcionReservaAbrir(clave, id);
       setError(r.ok ? '' : textoCodigo(r.error));
       setVersion((v) => v + 1);
-      await refrescar();
-      if (r.ok) window.scrollTo({ top: 0 }); // con el código dado, el código para el huésped aparece arriba
+      if (r.ok) {
+        const actualizada = await refrescar();
+        if (String(actualizada?.reserva?.estadia?.id) === String(id)) setCodigoEntregadoId(String(id));
+      }
     } catch {
       setError('No se pudo conectar. Revisá tu conexión.');
     } finally {
@@ -602,6 +605,25 @@ function Panel({ clave, rol, vista, salir }) {
           </>
         )}
       </main>
+
+      {codigoEntregadoId && String(estado?.reserva?.estadia?.id) === codigoEntregadoId && (
+        <Modal titulo="Continuar check-in de esta reserva" onCerrar={() => setCodigoEntregadoId(null)}>
+          <section className="codigo-panel codigo-entrega" aria-label="Código para continuar el check-in">
+            <p className="aclara">¿Llegó otra persona más tarde? Continuá esta reserva abierta para mantener a todos en el mismo historial. No crees una reserva nueva para sumar a alguien.</p>
+            <p className="reserva-cab"><b>Hab. {estado.reserva.estadia.habitacion}</b>{estado.reserva.estadia.numero != null && <> · <b>N.º {estado.reserva.estadia.numero}</b></>}<br />{huespedesTexto(estado.reserva.estadia, estado.reserva.huespedes.length)}</p>
+            <p className="etq">Código para el próximo huésped</p>
+            {restanteCodigo > 0
+              ? <p className="codigo-grande" aria-label={`Código ${estado.codigo.valor.split('').join(' ')}`}>{agruparCodigo(estado.codigo.valor)}</p>
+              : <p className="codigo-grande generando" role="status">Generando…</p>}
+            <p className="codigo-meta">Usado {estado.codigo.usos} de {estado.codigo.usos_max} · Ya ingresaron {estado.reserva.huespedes.length} de {estado.reserva.estadia.esperados}</p>
+            {error && <p className="ed-error" role="alert">{error}</p>}
+            <div className="btns reserva-btns">
+              <button type="button" className="btn mini claro" onClick={codigoNuevo} disabled={nuevo}><Icon name="refrescar" size={18} sw={1.8} /> {nuevo ? 'Generando…' : 'Actualizar código ahora'}</button>
+              <button type="button" className="btn mini" onClick={() => setCodigoEntregadoId(null)}>Volver a reservas</button>
+            </div>
+          </section>
+        </Modal>
+      )}
 
       {rapida && (
         <Modal titulo="Reserva rápida (sin nombre)" onCerrar={() => setRapida(false)}>
