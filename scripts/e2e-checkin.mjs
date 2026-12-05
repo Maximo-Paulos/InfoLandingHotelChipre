@@ -1856,7 +1856,11 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   ok(estado.habitacion === '106' && estado.noches === 2, 'la corrección deja guardar un destino ya asignado sin modificar noches');
   await editor.getByLabel('Cantidad de noches').fill('3');
   await editor.getByRole('button', { name: 'Guardar cambios' }).tap();
-  await editor.waitFor({ state: 'detached' });
+  const resultadoGuardado = await editor.waitFor({ state: 'detached', timeout: 5000 }).then(() => 'cerrado').catch(async () => {
+    const alertas = await editor.getByRole('alert').allInnerTexts().catch(() => []);
+    return `abierto; HTTP=${editStatus}; alertas=${alertas.join(' | ')}`;
+  });
+  if (resultadoGuardado !== 'cerrado') throw new Error(`guardado general no cerró el editor: ${resultadoGuardado}`);
   estado = await sql1(`select habitacion, noches from private.estadias where id=$1`, [origen.id]);
   ok(estado.habitacion === '106' && estado.noches === 3 && editStatus === 200, 'el guardado general responde 200 y aplica el cambio no financiero');
   ok(editPayload && !Object.hasOwn(editPayload, 'p_llegada_real'), 'el RPC de edición no recibe el argumento exclusivo de llegada rápida que causaba el 404 en PostgREST');
