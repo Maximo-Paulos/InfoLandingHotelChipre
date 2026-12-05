@@ -1861,7 +1861,7 @@ await seccion('20. Corregir habitación desde Reservas y la ficha de huésped', 
   const despues = await sql1(`select e.habitacion, e.monto, e.medio_pago_id, e.fecha_cobro, e.noches,
       (select array_agg(c.id order by c.id)::text from private.checkins c where c.estadia_id=e.id) as checkins,
       (select count(*)::int from private.checkin_auditoria a where a.accion='estadia_editar' and a.detalle->>'estadia'=$1::text) as auditoria
-    from private.estadias e where e.id=$1`, [origen.id]);
+    from private.estadias e where e.id=$1::bigint`, [origen.id]);
   ok(despues.habitacion === '108' && antes.id === origen.id && ['monto','medio_pago_id','fecha_cobro','noches','checkins'].every((k) => String(despues[k]) === String(antes[k])), 'la ficha del huésped abre la misma reserva y deja intactos pago, noches e identidades de check-in');
   ok(despues.auditoria >= 2, 'ambos cambios quedan auditados sin crear otra reserva');
   ok(dueno.errores.length === 0, 'las dos entradas de dueño no generan errores de interfaz');
