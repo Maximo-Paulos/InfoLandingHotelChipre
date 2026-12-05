@@ -73,10 +73,6 @@ export default function Planilla({ filas, onEditar, onFotos, onEditarReserva, on
                       {onEditarReserva && (!reservaEditable || reservaEditable(g.estadia)) && (
                         <button type="button" className="btn mini claro" onClick={() => onEditarReserva(g.estadia)}><Icon name="lapiz" size={16} sw={1.8} /> Corregir reserva</button>
                       )}
-                      {onCorregirHabitacionReserva && <>
-                        <button type="button" className="btn mini claro" onClick={() => onCorregirHabitacionReserva(g.estadia)} disabled={!puedeCorregirHabitacionReserva?.(g.estadia)} title={!puedeCorregirHabitacionReserva?.(g.estadia) ? motivoBloqueoHabitacionReserva?.(g.estadia) : undefined}>Corregir habitación</button>
-                        {!puedeCorregirHabitacionReserva?.(g.estadia) && <span className="muted">{motivoBloqueoHabitacionReserva?.(g.estadia)}</span>}
-                      </>}
                       {onAgregarMano && <button type="button" className="btn mini claro" onClick={() => onAgregarMano(g.estadia)}>Sumar huésped a mano</button>}
                     </>
                   ) : <span className="pendiente">Sin reserva (check-ins de antes)</span>}
