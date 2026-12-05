@@ -48,7 +48,7 @@ export default function Cronologia({ clave, tipo, id, onCerrar, salir }) {
             {datos.eventos.map((e, i) => (
               <li key={`${e.tipo}-${i}`} className={`cro-ev tipo-${e.tipo}`}>
                 <span className="cro-cuando">{momentoTexto(e)}</span>
-                <b className="cro-etq">{e.etiqueta}</b>
+                <b className="cro-etq">{e.tipo === 'estadia_editar' && e.detalle?.habitacion_anterior && e.detalle?.habitacion_nueva ? 'Se corrigió la habitación' : e.etiqueta}</b>
                 {detalleTexto(e).map((l) => <span key={l} className="cro-det">{l}</span>)}
                 <span className={`cro-actor${e.actor ? '' : ' sin'}`}>{actorTexto(e)}</span>
               </li>

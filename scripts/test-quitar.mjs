@@ -51,10 +51,12 @@ const A = await conGente('107', 2, ['Ana', 'Beto']); // recepción puso 2, pero 
 ok((await abiertas()).every((x) => x.id !== A.id), 'con 2 de 2 la reserva está completa y recepción no la ve');
 let r = await llamar('admin_estadia_editar', { p_clave: dueno, p_id: A.id, p_habitacion: '107', p_monto: 100000, p_moneda: 'ARS', p_medio_pago: 2, p_fecha: hoy, p_noches: 2, p_canal: CANAL, p_categoria: CAT, p_huespedes: 3 });
 ok(r.ok && (await abiertas()).some((x) => x.id === A.id && x.estadia.esperados === 3 && x.estadia.con_checkin === 2), 'el dueño la sube a 3: vuelve a estar abierta (2 de 3)');
-r = await llamar('admin_estadia_editar', { p_clave: dueno, p_id: A.id, p_habitacion: '108', p_monto: 120000, p_moneda: 'USD', p_medio_pago: 1, p_fecha: hoy, p_noches: 3, p_canal: CANAL, p_categoria: CAT, p_huespedes: 3 });
+r = await llamar('admin_estadia_editar', { p_clave: dueno, p_id: A.id, p_habitacion: '107', p_monto: 120000, p_moneda: 'USD', p_medio_pago: 1, p_fecha: hoy, p_noches: 3, p_canal: CANAL, p_categoria: CAT, p_huespedes: 3 });
 const fa = await fila(A.id);
-ok(r.ok && fa.habitacion === '108' && Number(fa.monto) === 120000 && fa.moneda === 'USD' && fa.noches === 3, 'y puede corregir también habitación, monto, moneda, noches y medio de pago');
-ok((await n(`select count(*)::int n from private.checkins where estadia_id = $1 and habitacion = '108'`, [A.id])) === 2, 'la habitación nueva pasa a los huéspedes');
+ok(r.ok && fa.habitacion === '107' && Number(fa.monto) === 120000 && fa.moneda === 'USD' && fa.noches === 3, 'el editor general corrige monto, moneda, noches y medio de pago sin cambiar habitación');
+r = await llamar('recepcion_estadia_habitacion_corregir', { p_clave: dueno, p_id: A.id, p_habitacion: '108' });
+ok(r.ok && (await fila(A.id)).habitacion === '108', 'el dueño corrige la habitación mediante la acción con disponibilidad validada');
+ok((await n(`select count(*)::int n from private.checkins where estadia_id = $1 and habitacion = '108' and medio_pago_id = 1`, [A.id])) === 2, 'la habitación cambia para los huéspedes y conserva el medio de pago actual');
 
 console.log('\n== 2. Quitar a una persona de una reserva');
 const B = await conGente('204', 3, ['Caro', 'Dani', 'Eli']); // completa: 3 de 3

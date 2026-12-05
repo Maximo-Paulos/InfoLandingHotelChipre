@@ -102,10 +102,11 @@ await llamar('admin_reserva_min', { p_clave: dueno, p_min: 10 });
 
 console.log('\n== 6. Corregir una reserva');
 const id107 = (await back.sql(`select id from private.estadias where habitacion = '107'`))[0].id;
-r = await llamar('recepcion_estadia_editar', { p_clave: rec, p_id: id107, p_habitacion: '108', p_monto: 90000, p_moneda: 'ARS', p_medio_pago: 1, p_fecha: hoy, ...NUEVOS });
-ok(r.ok === true, 'recepción corrige dentro de la ventana de edición');
-filas = await back.sql(`select habitacion, medio_pago_id from private.checkins where estadia_id = $1`, [id107]);
-ok(filas.length === 2 && filas.every((f) => f.habitacion === '108' && f.medio_pago_id === 1), 'la habitación y el medio pasan a todos los huéspedes');
+const mediosAntesCorregir = await back.sql(`select medio_pago_id from private.checkins where estadia_id = $1 order by id`, [id107]);
+r = await llamar('recepcion_estadia_habitacion_corregir', { p_clave: rec, p_id: id107, p_habitacion: '108' });
+ok(r.ok === true, 'recepción corrige la habitación con la acción dedicada dentro de la ventana');
+filas = await back.sql(`select habitacion, medio_pago_id from private.checkins where estadia_id = $1 order by id`, [id107]);
+ok(filas.length === 2 && filas.every((f) => f.habitacion === '108') && filas.every((f, i) => f.medio_pago_id === mediosAntesCorregir[i].medio_pago_id), 'la habitación se actualiza para los huéspedes sin cambiar sus medios de pago');
 await back.sql(`update private.estadias set creado = now() - interval '2 hours' where id = $1`, [id107]);
 r = await llamar('recepcion_estadia_editar', { p_clave: rec, p_id: id107, p_habitacion: '108', p_monto: 91000, p_moneda: 'ARS', p_medio_pago: 1, p_fecha: hoy, ...NUEVOS });
 ok(r.ok === false && r.error === 'fuera_de_tiempo', 'pasada la ventana, recepción ya no');

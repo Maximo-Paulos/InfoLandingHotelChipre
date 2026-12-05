@@ -67,6 +67,7 @@ const permitidas = {
   recepcion_entrar: 'entra al panel',
   recepcion_estadia_cerrar: 'cierra una reserva con menos huéspedes (no borra nada; solo el dueño la reabre)',
   recepcion_estadia_editar: 'corrige una reserva (durante la ventana de edición; queda en el registro)',
+  recepcion_estadia_habitacion_corregir: 'corrige solo habitación con disponibilidad y permiso verificados en el servidor',
   recepcion_cronologia: 'lee la cronología de una reserva que ve (sin lo que es del dueño: eliminaciones y restauraciones)',
   recepcion_estadia_extender: 'extiende una estadía: suma noches; la plata va como cobros propios de la extensión, sin tocar el pago original (queda en el registro; deshacerla es SOLO del dueño)',
   recepcion_estadia_extender_moneda: 'extiende una estadía con moneda propia validada en servidor; el original permanece intacto',

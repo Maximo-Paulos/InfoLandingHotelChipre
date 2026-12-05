@@ -45,7 +45,9 @@ export function detalleTexto(ev) {
     case 'cierre_admin': return [d.esperados ? `Se esperaban ${d.esperados}; ya no se espera a los que faltan` : null].filter(Boolean);
     case 'completado': return [d.salida_conocida ? `Salida conocida: ${diaTexto(d.salida_conocida)}` : null, d.noches ? `Noches: ${d.noches}` : null].filter(Boolean);
     case 'eliminada': return d.unificada_con != null ? [`Unificada con la N.º ${d.unificada_con}`] : [];
-    case 'estadia_editar': return d.campos?.length ? [`Cambió: ${d.campos.join(', ')}`] : [];
+    case 'estadia_editar': return d.habitacion_anterior != null && d.habitacion_nueva != null
+      ? [`Habitación: ${d.habitacion_anterior} → ${d.habitacion_nueva}`]
+      : d.campos?.length ? [`Cambió: ${d.campos.join(', ')}`] : [];
     case 'salida_original': return [d.nuevo?.salio_en ? `Salida registrada: ${momentoAR(d.nuevo.salio_en)}` : null].filter(Boolean);
     case 'correccion_salida': return [
       d.anterior?.salio_en ? `Antes: salida marcada ${momentoAR(d.anterior.salio_en)}` : 'Antes: no había una salida marcada',
