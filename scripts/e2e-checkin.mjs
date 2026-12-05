@@ -1764,7 +1764,7 @@ await seccion('19. Continuar el check-in tardío en la misma reserva', async () 
     p_medio_pago: 2, p_fecha: hoy, p_noches: 1, p_canal: canal, p_categoria: categoria, p_huespedes: 2
   });
   ok(abierta.ok === true, 'se prepara una reserva sintética de dos huéspedes');
-  await huespedPorApi({ nombre: 'QA-Primero', apellido: 'Prueba', email: 'qa-primero@example.test', doc_numero: '30123450' });
+  await huespedPorApi({ nombre: 'QA-Primero', apellido: 'Prueba', email: 'qa-primero@example.test', doc_numero: '30123450', anio_nac: 1990 });
 
   const recep = await contexto({ isMobile: true, hasTouch: true });
   await recepcionLogin(recep.page);
@@ -1794,7 +1794,7 @@ await seccion('19. Continuar el check-in tardío en la misma reserva', async () 
   ok(await recep.page.evaluate(() => document.activeElement?.textContent?.includes('Dar código')), 'al volver, el foco regresa al botón de la reserva');
   ok((await tabEstadia.getAttribute('aria-selected')) === 'true', 'se conserva la pestaña En estadía');
 
-  await huespedPorApi({ nombre: 'QA-Tardio', apellido: 'Prueba', email: 'qa-tardio@example.test', doc_numero: '30123451' });
+  await huespedPorApi({ nombre: 'QA-Tardio', apellido: 'Prueba', email: 'qa-tardio@example.test', doc_numero: '30123451', anio_nac: 1990 });
   const resumen = await sql1(`select count(*)::int as estadias from private.estadias where habitacion = 'QA-TARDIA-1'`);
   const checkins = await sql1(`select count(*)::int as checkins from private.checkins where estadia_id = $1`, [abierta.id]);
   ok(resumen.estadias === 1 && checkins.checkins === 2, 'la segunda llegada queda en la misma reserva sin duplicarla');
