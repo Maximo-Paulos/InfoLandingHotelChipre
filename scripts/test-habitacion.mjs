@@ -26,6 +26,7 @@ const nueva = async (habitacion, quien = rec) => {
 const corregir = (id, habitacion, quien = rec) => llamar('recepcion_estadia_habitacion_corregir', { p_clave: quien, p_id: id, p_habitacion: habitacion });
 const crono = (id, quien = dueno) => llamar('recepcion_cronologia', { p_clave: quien, p_tipo: 'e', p_id: id });
 const e105 = await nueva('105');
+await nueva('106'); // destino ocupado sintético: la corrección no debe bloquearse por el solape
 
 // Crea un huésped sintético y una extensión/cobro para comprobar que no se tocan.
 await back.sql(`insert into private.checkins (grupo, idioma, datos, consentimiento, habitacion, estadia_id)
@@ -56,18 +57,18 @@ const editarGeneral = await llamar('recepcion_estadia_editar', { p_clave: rec, p
   p_pago_hotel: 90000, p_fecha_sena: hoy, p_noches: 3, p_canal: canal, p_categoria: categoria, p_huespedes: 2 });
 ok(editarGeneral.error === 'usar_corregir_habitacion' && (await back.sql(`select habitacion from private.estadias where id=$1`, [e105]))[0].habitacion === '106', 'la edición general devuelve el flujo dedicado y no cambia la habitación');
 
-// Cualquier estadía vigente o llegada anotada que solape bloquea; un registro cancelado no.
+// La corrección no bloquea por solapes; el alta conserva su validación de disponibilidad.
 const objetivo = await nueva('110');
 await nueva('111');
 r = await corregir(objetivo, '111');
-ok(r.error === 'habitacion_ocupada' && (await back.sql(`select habitacion from private.estadias where id=$1`, [objetivo]))[0].habitacion === '110', 'conflicto con otra estadía rechaza sin mutación');
+ok(r.ok === true && (await back.sql(`select habitacion from private.estadias where id=$1`, [objetivo]))[0].habitacion === '111', 'la corrección permite destino ocupado y conserva la misma reserva');
 const anotada = await llamar('admin_anotada_guardar', { p_clave: dueno, p_id: null, p_titular: 'Prueba sintética', p_ingreso: hoy, p_habitacion: '112', p_noches: 3,
   p_categoria: categoria, p_canal: canal, p_huespedes: 1, p_efectivo: 1000, p_transferencia: null, p_usd: null, p_sena: 0, p_fecha_sena: null, p_nota: null });
 r = await corregir(objetivo, '112');
-ok(r.error === 'habitacion_ocupada', 'reserva anotada vigente también bloquea el destino');
+ok(r.ok === true && (await back.sql(`select habitacion from private.estadias where id=$1`, [objetivo]))[0].habitacion === '112', 'la corrección tampoco se bloquea por una reserva anotada vigente');
 await llamar('admin_anotada_cancelar', { p_clave: dueno, p_id: anotada.id, p_cancelar: true });
 r = await corregir(objetivo, '112');
-ok(r.ok === true, 'una reserva anotada cancelada no bloquea');
+ok(r.ok === true, 'una reserva anotada cancelada tampoco bloquea');
 
 // Cierre administrativo no es salida efectiva y no bloquea la corrección. Check-in y efectivo permanecen intactos.
 const cerrada = await nueva('113');
@@ -116,10 +117,10 @@ ok((await corregir(futura, '127', dueno)).ok === true, 'una estadía con salida 
 const ocupanteIncierto = await nueva('130');
 await back.sql(`update private.estadias set noches=null, salida_conocida=null where id=$1`, [ocupanteIncierto]);
 const paraIncierto = await nueva('131');
-ok((await corregir(paraIncierto, '130', dueno)).error === 'disponibilidad_desconocida', 'una reserva destino antigua sin fecha suficiente bloquea con estado desconocido');
+ok((await corregir(paraIncierto, '130', dueno)).ok === true, 'fechas destino desconocidas no bloquean la corrección manual de habitación');
 const desconocida = await nueva('124');
 await back.sql(`update private.estadias set noches=null, salida_conocida=null where id=$1`, [desconocida]);
-ok((await corregir(desconocida, '125', dueno)).error === 'disponibilidad_desconocida', 'si la salida propia es desconocida, el servidor no inventa fechas');
+ok((await corregir(desconocida, '125', dueno)).ok === true, 'la corrección permite el cambio aunque no haya fechas propias para evaluar solape');
 
 // La autorización la evalúa el servidor aunque alguien invoque directamente el RPC.
 ok((await llamar('recepcion_estadia_habitacion_corregir', { p_clave: 'clave incorrecta', p_id: e105, p_habitacion: '126' })).ok === false, 'clave inválida no puede usar el endpoint');
@@ -128,11 +129,13 @@ const reservasUi = fs.readFileSync(new URL('../src/checkin/Reservas.jsx', import
 const panelUi = fs.readFileSync(new URL('../src/checkin/Recepcion.jsx', import.meta.url), 'utf8');
 const planillaUi = fs.readFileSync(new URL('../src/checkin/Planilla.jsx', import.meta.url), 'utf8');
 const movilUi = fs.readFileSync(new URL('../src/checkin/ListaHuespedes.jsx', import.meta.url), 'utf8');
-const editorUi = fs.readFileSync(new URL('../src/checkin/CorregirHabitacion.jsx', import.meta.url), 'utf8');
+const editorUi = fs.readFileSync(new URL('../src/checkin/ReservaForm.jsx', import.meta.url), 'utf8');
 const apiUi = fs.readFileSync(new URL('../src/checkin/checkinApi.js', import.meta.url), 'utf8');
-ok(reservasUi.includes('const puedeCorregirHabitacion = (x) => dueno ||') && reservasUi.includes('${edicionMin} minutos para recepción') && panelUi.includes('const motivoBloqueoHabitacion'), 'Reservas muestra el límite configurado para recepción y deja el permiso del dueño fuera de esa ventana');
-ok(planillaUi.includes('motivoBloqueoHabitacionReserva') && movilUi.includes('onCorregirHabitacion={') && movilUi.includes('Corregir habitación de la reserva'), 'el acceso también está en el detalle de huésped en escritorio y móvil y explica por qué se bloquea');
-ok(editorUi.includes('Nueva habitación') && !editorUi.includes('p_monto') && apiUi.includes("p_habitacion: habitacion"), 'el editor dedicado solo envía habitación y no toca campos de cobro');
+ok(reservasUi.includes('Corregir reserva') && !reservasUi.includes('Corregir habitación') && panelUi.includes('onGuardarSoloHabitacion'), 'Reservas tiene una sola acción; el editor evita guardar habitación y otros campos parcialmente');
+ok(planillaUi.includes('onEditarReserva') && !planillaUi.includes('onCorregirHabitacionReserva') && movilUi.includes('Corregir reserva') && !movilUi.includes('Corregir habitación'), 'Huéspedes expone una sola acción de corrección en desktop y móvil');
+ok(editorUi.includes('Guardar solo habitación') && apiUi.includes("p_habitacion: habitacion"), 'el editor conserva los demás cambios visibles y usa la RPC dedicada para habitación');
+ok(editorUi.includes('Medio de pago guardado (no disponible)') && editorUi.includes('RpcHttpError') && editorUi.includes('No se pudo confirmar el guardado'), 'el editor no muestra un medio undefined y distingue fallos HTTP de resultado no confirmado');
+ok(apiUi.includes('deReservaEdicion') && apiUi.includes('p_llegada_real') && apiUi.includes('recepcion_estadia_editar'), 'los RPC de edición excluyen la hora de llegada que solo acepta el RPC de alta');
 
 await back.cerrar();
 if (fallas) { console.log(`\n${fallas} FALLA(S)`); process.exit(1); }
