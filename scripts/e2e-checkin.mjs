@@ -1861,6 +1861,7 @@ await seccion('20. Corregir habitación desde Reservas y la ficha de huésped', 
   await editorReservas.getByLabel('Cantidad de huéspedes').waitFor();
   await editorReservas.getByLabel('Valor total de la habitación').waitFor();
   await editorReservas.getByRole('button', { name: 'Cerrar' }).tap();
+  await editorReservas.waitFor({ state: 'detached' });
   ok(true, 'el dueño abre el editor completo desde Reservas después de los 10 minutos');
 
   await dueno.page.goto(BASE + '#/recepcion/huespedes');
@@ -1874,7 +1875,10 @@ await seccion('20. Corregir habitación desde Reservas y la ficha de huésped', 
   await editorFicha.getByLabel('Cantidad de huéspedes').waitFor();
   await editorFicha.getByLabel('Valor total de la habitación').waitFor();
   await editorFicha.getByRole('button', { name: 'Cerrar' }).tap();
+  await editorFicha.waitFor({ state: 'detached' });
+  await dueno.page.getByRole('button', { name: /Ver a .*QA-Origen/ }).tap();
   await ficha.waitFor();
+  ok(true, 'el detalle del huésped abre el mismo editor completo después de los 10 minutos');
   await ficha.getByRole('button', { name: 'Corregir habitación de la reserva' }).tap();
   const desdeFicha = dueno.page.getByRole('dialog', { name: 'Corregir habitación' });
   await desdeFicha.waitFor();
