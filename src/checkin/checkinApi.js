@@ -58,7 +58,12 @@ export const adminReservasUnificar = (clave, a, b, conservar = null) => rpc('adm
 export const adminRepetidaDescartar = (clave, a, b) => rpc('admin_repetida_descartar', { p_clave: clave, p_a: a, p_b: b });
 export const adminAnotadaCancelar = (clave, id, cancelar = true) => rpc('admin_anotada_cancelar', { p_clave: clave, p_id: id, p_cancelar: cancelar });
 // Hace el check-in de una reserva anotada: arma la reserva con el cobro que se eligió (mismos datos que «Nueva reserva») y da el primer código.
-export const recepcionLlegadaIniciar = (clave, id, r) => rpc('recepcion_llegada_iniciar', { p_clave: clave, p_id: id, ...deReserva(r) });
+// «Llegada anotada» usa una firma distinta de reserva rápida: el RPC de check-in no acepta p_llegada_real.
+const deReservaLlegadaAnotada = (r) => {
+  const { p_llegada_real: _llegadaReal, ...campos } = deReserva(r);
+  return campos;
+};
+export const recepcionLlegadaIniciar = (clave, id, r) => rpc('recepcion_llegada_iniciar', { p_clave: clave, p_id: id, ...deReservaLlegadaAnotada(r) });
 // El dueño elimina una reserva (con huéspedes también: se van con ella) o la restaura. Nunca borra: queda guardada y se puede restaurar.
 export const adminReservaAnular = (clave, id, anular = true) => rpc('admin_reserva_anular', { p_clave: clave, p_id: id, p_anular: anular });
 // El dueño corrige el estado del check-in. El servidor aplica ventana, rol y motivo; se conserva el registro previo.
