@@ -4,7 +4,7 @@
 // Usa la base de prueba en memoria con schema.sql + checkin.sql + estadias.sql y llama a las funciones como lo hace la guía (rol "anon").
 // La parte 9 arma una base como la publicada hoy (scripts/fixtures/estadias-v10.sql), con reservas ya cargadas, y le aplica el archivo nuevo dos veces.
 import fs from 'node:fs';
-const SQL_SALIDAS_HOY = fs.readFileSync(new URL('../supabase/migrations/20261207130000_salidas_reales_hoy.sql', import.meta.url), 'utf8');
+const SQL_SALIDAS_HOY = fs.readFileSync(new URL('../supabase/migrations/20261207142251_salidas_reales_hoy.sql', import.meta.url), 'utf8');
 import { CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION, iniciarBackend } from './backend-local.mjs';
 
 let fallas = 0;
