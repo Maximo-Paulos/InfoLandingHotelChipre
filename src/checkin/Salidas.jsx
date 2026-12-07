@@ -198,8 +198,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
       {!datos && !error && <p className="intro" role="status">Cargando…</p>}
       {buscando && datos && <p className="pp-cuenta" role="status">{total} {total === 1 ? 'reserva encontrada' : 'reservas encontradas'} en total</p>}
 
-      {datos && !hayAlgo && <p className="ab-vacio" role="status">Todavía no hay reservas con huéspedes que salgan en estos días. Cuando haya un check-in con las noches cargadas, aparece acá cuándo se va.</p>}
-      {datos && hayAlgo && SECCIONES.map((x) => seccion(x, x.id === 'hoy' || x.id === 'salidasHoy'))}
+      {datos && SECCIONES.map((x) => seccion(x, x.id === 'hoy' || x.id === 'salidasHoy'))}
     </div>
   );
 }
