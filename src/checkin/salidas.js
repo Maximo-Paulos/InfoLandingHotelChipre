@@ -60,8 +60,18 @@ export function clasificarSalidas(datos, buscar = '') {
     else c.proximas.push(s);
   }
   c.atrasadas.sort((a, b) => a.dias_para - b.dias_para || a.id - b.id);
-  c.salidasHoy.sort((a, b) => String(b.salio_en).localeCompare(String(a.salio_en)));
-  c.salieron.sort((a, b) => String(b.salio_en).localeCompare(String(a.salio_en)));
+  const fechaEvento = (s) => {
+    const t = Date.parse(s.salio_en);
+    return Number.isFinite(t) ? t : null;
+  };
+  const ordenarEventos = (a, b) => {
+    const ta = fechaEvento(a), tb = fechaEvento(b);
+    if (ta == null && tb != null) return 1;
+    if (ta != null && tb == null) return -1;
+    return ta != null ? tb - ta : b.id - a.id;
+  };
+  c.salidasHoy.sort(ordenarEventos);
+  c.salieron.sort(ordenarEventos);
   const conteo = Object.fromEntries(SECCIONES.map((x) => [x.id, c[x.id].length]));
   return { ...c, conteo };
 }
