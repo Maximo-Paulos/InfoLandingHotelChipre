@@ -60,7 +60,6 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
   const c = useMemo(() => clasificarSalidas(datos, buscar), [datos, buscar]);
   const k = useMemo(() => resumenSalidas(datos), [datos]);
   const buscando = buscar.trim() !== '';
-  const hayAlgo = (datos?.salidas?.length ?? 0) > 0 || (datos?.sin_fecha?.length ?? 0) > 0;
   const total = SECCIONES.reduce((t, x) => t + c.conteo[x.id], 0);
 
   const tarjeta = (s) => {
