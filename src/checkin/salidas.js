@@ -8,9 +8,28 @@ import { normalizar } from './proximas.js';
 
 export const redondear = (n) => Math.round(n * 100) / 100;
 
+const ZONA_HOTEL = 'America/Argentina/Buenos_Aires';
+
+// Fecha y hora del evento real, expresadas en hora local del hotel. Devuelve null si falta o no es válida.
+export function salidaRealEnArgentina(valor) {
+  if (!valor) return null;
+  const fecha = new Date(valor);
+  if (!Number.isFinite(fecha.getTime())) return null;
+  const partesFecha = new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONA_HOTEL, year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(fecha);
+  const campo = (partes, tipo) => partes.find((x) => x.type === tipo)?.value;
+  const dia = `${campo(partesFecha, 'year')}-${campo(partesFecha, 'month')}-${campo(partesFecha, 'day')}`;
+  const hora = new Intl.DateTimeFormat('es-AR', {
+    timeZone: ZONA_HOTEL, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(fecha);
+  return { fecha: dia, hora };
+}
+
 // Hoy y las próximas primero. Una salida prevista anterior no registrada no confirma que la habitación siga ocupada.
 export const SECCIONES = [
-  { id: 'hoy', texto: 'Hoy', ayuda: 'Salen hoy. Cuando dejen la habitación, tocá «Ya salió». Si se quedan, tocá «Extender».' },
+  { id: 'hoy', texto: 'Pendientes de hoy', ayuda: 'Salidas previstas para hoy que todavía no se registraron. Cuando dejen la habitación, tocá «Ya salió». Si se quedan, tocá «Extender».' },
+  { id: 'salidasHoy', texto: 'Salidas registradas hoy', ayuda: 'Salidas confirmadas hoy, según la fecha y hora real del registro.' },
   { id: 'manana', texto: 'Mañana', ayuda: 'Salen mañana.' },
   { id: 'pasado', texto: 'Pasado mañana', ayuda: 'Salen pasado mañana.' },
   { id: 'proximas', texto: 'Más adelante', ayuda: 'Salen dentro de 3 días o más.' },
@@ -26,19 +45,33 @@ const personas = (lista) => lista.reduce((s, x) => s + (Number(x.con_checkin) ||
 export function clasificarSalidas(datos, buscar = '') {
   const palabras = normalizar(buscar).split(' ').filter(Boolean);
   const coincide = (s) => !palabras.length || palabras.every((p) => normalizar([s.titular, s.habitacion, s.numero, s.canal, s.categoria, ...(s.ingresaron ?? [])].filter((x) => x != null && x !== '').join(' ')).includes(p));
-  const c = { atrasadas: [], hoy: [], manana: [], pasado: [], proximas: [], sinfecha: [], salieron: [] };
+  const c = { atrasadas: [], hoy: [], salidasHoy: [], manana: [], pasado: [], proximas: [], sinfecha: [], salieron: [] };
   for (const s of datos?.sin_fecha ?? []) if (coincide(s) && !s.salio_en) c.sinfecha.push(s);
   for (const s of datos?.salidas ?? []) {
     if (!coincide(s)) continue;
-    if (s.salio_en) c.salieron.push(s);
-    else if (s.dias_para < 0) c.atrasadas.push(s);
+    if (s.salio_en) {
+      const salidaReal = salidaRealEnArgentina(s.salio_en);
+      if (salidaReal?.fecha === datos?.hoy) c.salidasHoy.push(s);
+      else c.salieron.push(s); // Incluye registros históricos o con fecha real desconocida.
+    } else if (s.dias_para < 0) c.atrasadas.push(s);
     else if (s.dias_para === 0) c.hoy.push(s);
     else if (s.dias_para === 1) c.manana.push(s);
     else if (s.dias_para === 2) c.pasado.push(s);
     else c.proximas.push(s);
   }
   c.atrasadas.sort((a, b) => a.dias_para - b.dias_para || a.id - b.id);
-  c.salieron.sort((a, b) => String(b.salio_en).localeCompare(String(a.salio_en)));
+  const fechaEvento = (s) => {
+    const t = Date.parse(s.salio_en);
+    return Number.isFinite(t) ? t : null;
+  };
+  const ordenarEventos = (a, b) => {
+    const ta = fechaEvento(a), tb = fechaEvento(b);
+    if (ta == null && tb != null) return 1;
+    if (ta != null && tb == null) return -1;
+    return ta != null ? tb - ta : b.id - a.id;
+  };
+  c.salidasHoy.sort(ordenarEventos);
+  c.salieron.sort(ordenarEventos);
   const conteo = Object.fromEntries(SECCIONES.map((x) => [x.id, c[x.id].length]));
   return { ...c, conteo };
 }
@@ -48,7 +81,7 @@ export function resumenSalidas(datos) {
   const c = clasificarSalidas(datos);
   const hoy = c.hoy.length;
   const atr = c.atrasadas.length;
-  const hechasHoy = c.salieron.filter((s) => s.dias_para <= 0).length;
+  const hechasHoy = c.salidasHoy.length;
   return {
     estado: hoy ? 'hoy' : 'tranquilo',
     hoy, huespedesHoy: personas(c.hoy), atrasadas: atr, manana: c.manana.length, huespedesManana: personas(c.manana), salieronHoy: hechasHoy, sinFecha: c.sinfecha.length,

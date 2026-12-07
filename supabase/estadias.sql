@@ -2263,7 +2263,8 @@ begin
               from private.estadias e
              where e.anulada_en is null
                and exists (select 1 from private.checkins_activos c where c.estadia_id = e.id)
-               and private.estadia_salida(e.id) between v_hoy - v_dias and v_hoy + v_dias
+               and (private.estadia_salida(e.id) between v_hoy - v_dias and v_hoy + v_dias
+                    or (e.salio_en at time zone 'America/Argentina/Buenos_Aires')::date = v_hoy)
              order by 2, 1 limit 300) t),
     'sin_fecha', (
     select coalesce(json_agg(private.salida_json(t.id) order by t.id desc), '[]'::json)

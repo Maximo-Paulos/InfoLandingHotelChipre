@@ -1,6 +1,6 @@
 // Las cuentas de «Salidas» y «Extender estadía» (qué salida va en cada sección, el cartel de arriba, el precio por noche de arranque y lo que muestra la ventana al extender). Sin pantalla ni red.
 //   node scripts/test-salidas-cuentas.mjs
-import { SECCIONES, clasificarSalidas, cuentaExtension, extensionesTexto, precioNocheSugerido, resumenSalidas, vigentes } from '../src/checkin/salidas.js';
+import { SECCIONES, clasificarSalidas, cuentaExtension, extensionesTexto, precioNocheSugerido, resumenSalidas, salidaRealEnArgentina, vigentes } from '../src/checkin/salidas.js';
 
 let fallas = 0;
 const ok = (c, m) => { console.log(`${c ? 'OK    ' : 'FALLA '}${m}`); if (!c) fallas += 1; };
@@ -16,12 +16,12 @@ const datos = { hoy: '2026-12-03', salidas: [S(1, -3), S(2, -1), S(3, 0), S(4, 0
   sin_fecha: [S(20, null, { noches: null, noches_total: null, salida: null, salida_fuente: null, titular: 'Vieja' })] };
 
 console.log('\n== 1. Qué va en cada sección');
-ok(SECCIONES.map((x) => x.id).join() === 'hoy,manana,pasado,proximas,atrasadas,sinfecha,salieron', 'hoy es la primera sección; las salidas previas sin registrar quedan después de las próximas');
+ok(SECCIONES.map((x) => x.id).join() === 'hoy,salidasHoy,manana,pasado,proximas,atrasadas,sinfecha,salieron', 'pendientes y salidas confirmadas de hoy son las dos primeras secciones; el histórico queda disponible');
 const c = clasificarSalidas(datos);
 ok(JSON.stringify(ids(c.atrasadas)) === '[1,2]', 'atrasadas: las que tenían que salir antes de hoy, la más atrasada primero');
 ok(JSON.stringify(ids(c.hoy)) === '[3,4]' && JSON.stringify(ids(c.manana)) === '[5]' && JSON.stringify(ids(c.pasado)) === '[6]' && JSON.stringify(ids(c.proximas)) === '[7,8]', 'hoy, mañana, pasado mañana y más adelante (3 días o más)');
-ok(JSON.stringify(ids(c.salieron)) === '[9,10]', 'las tildadas como salidas van aparte (la más reciente primero), aunque fueran de hoy o atrasadas');
-ok(c.conteo.atrasadas === 2 && c.conteo.hoy === 2 && c.conteo.salieron === 2 && c.conteo.proximas === 2 && c.conteo.sinfecha === 1 && JSON.stringify(ids(c.sinfecha)) === '[20]', 'las cantidades de cada sección; la reserva vieja sin salida conocida está aparte (no se inventa su salida)');
+ok(JSON.stringify(ids(c.salidasHoy)) === '[9]' && JSON.stringify(ids(c.salieron)) === '[10]', 'las salidas con fecha real de hoy aparecen aparte; las anteriores quedan en histórico');
+ok(c.conteo.atrasadas === 2 && c.conteo.hoy === 2 && c.conteo.salidasHoy === 1 && c.conteo.salieron === 1 && c.conteo.proximas === 2 && c.conteo.sinfecha === 1 && JSON.stringify(ids(c.sinfecha)) === '[20]', 'las cantidades de cada sección; la reserva vieja sin salida conocida está aparte (no se inventa su salida)');
 ok(clasificarSalidas(null).conteo.hoy === 0 && clasificarSalidas({}).atrasadas.length === 0, 'sin datos no falla');
 
 console.log('\n== 2. Buscar');
@@ -37,10 +37,29 @@ ok(r.estado === 'hoy' && r.atrasadas === 2 && r.hoy === 2 && r.huespedesHoy === 
 ok(JSON.stringify(r.quienes) === '["Hab. 203","Hab. 204"]', 'el aviso de hoy enumera solo las habitaciones que salen hoy');
 r = resumenSalidas({ salidas: [S(3, 0), S(5, 1)] });
 ok(r.estado === 'hoy' && r.hoy === 1 && r.atrasadas === 0, 'sin atrasadas, con salidas hoy: «hoy»');
-r = resumenSalidas({ salidas: [S(5, 1), S(9, 0, { salio_en: 'x' })] });
+r = resumenSalidas({ hoy: '2026-12-03', salidas: [S(5, 1), S(9, 0, { salio_en: '2026-12-03T10:00:00Z' })] });
 ok(r.estado === 'tranquilo' && r.hoy === 0 && r.salieronHoy === 1, 'si ya salieron todos los de hoy: tranquilo');
 ok(resumenSalidas({ salidas: [S(2, -1)] }).estado === 'tranquilo', 'si solo hay salidas previas sin registrar no se muestra una salida pendiente de hoy');
 ok(resumenSalidas(null).estado === 'tranquilo', 'sin datos, tranquilo');
+
+console.log('\n== 3b. Fecha local de salidas registradas');
+ok(salidaRealEnArgentina('2026-12-04T02:59:59Z')?.fecha === '2026-12-03', 'un segundo antes de medianoche AR sigue siendo el día previo');
+ok(salidaRealEnArgentina('2026-12-04T03:00:00Z')?.fecha === '2026-12-04', 'medianoche AR abre el día nuevo');
+ok(salidaRealEnArgentina('2026-12-04T03:00:00Z')?.hora === '00:00', 'la hora real se presenta en la zona Buenos Aires');
+ok(salidaRealEnArgentina('fecha-inválida') === null && salidaRealEnArgentina(null) === null, 'fecha faltante o inválida no se presenta como una hora inventada');
+const hoyAR = { hoy: '2026-12-03', salidas: [
+  S(31, 3, { salio_en: '2026-12-04T02:59:59Z', extensiones: [ext(310, 1, 30000), ext(311, 1, 25000)] }),
+  S(32, -2, { salio_en: '2026-12-04T02:00:00Z' }),
+  S(33, 0, { salio_en: '2026-12-04T03:00:00Z' }),
+  S(34, 0, { salio_en: '2026-12-03T02:59:59Z' }),
+  S(35, 0, { salio_en: 'fecha-inválida' }),
+  S(36, 0)
+] };
+const hc = clasificarSalidas(hoyAR);
+ok(JSON.stringify(ids(hc.salidasHoy)) === '[31,32]', 'clasifica por fecha real local, aunque el día previsto sea anterior o posterior, ordenadas de más reciente a más antigua');
+ok(JSON.stringify(ids(hc.salieron)) === '[33,34,35]', 'una salida de otra fecha o con fecha real desconocida queda en histórico');
+ok(JSON.stringify(ids(hc.hoy)) === '[36]' && hc.salidasHoy.length === 2, 'lo pendiente usa el criterio existente y no duplica salidas ya registradas');
+ok(resumenSalidas(hoyAR).salieronHoy === 2, 'el conteo de hoy se basa en fecha real y cada reserva cuenta una vez aunque tenga extensiones');
 
 console.log('\n== 4. El precio por noche de arranque');
 ok(precioNocheSugerido(S(1, 0)) === 50000, 'sin extensiones: el de la reserva ORIGINAL (100.000 por 2 noches = 50.000 por noche)');

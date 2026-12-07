@@ -3,7 +3,7 @@ import { recepcionSalidas, textoCodigo } from './checkinApi.js';
 import { cuando, fechaCorta } from './Llegadas.jsx';
 import { numeroTexto } from './proximas.js';
 import { cobroLinea, nochesTexto, plata } from './ReservaForm.jsx';
-import { SECCIONES, clasificarSalidas, extensionesTexto, resumenSalidas } from './salidas.js';
+import { SECCIONES, clasificarSalidas, extensionesTexto, resumenSalidas, salidaRealEnArgentina } from './salidas.js';
 import { fechaHora } from './util.js';
 import { COBERTURA } from './cronologia.js';
 
@@ -60,12 +60,12 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
   const c = useMemo(() => clasificarSalidas(datos, buscar), [datos, buscar]);
   const k = useMemo(() => resumenSalidas(datos), [datos]);
   const buscando = buscar.trim() !== '';
-  const hayAlgo = (datos?.salidas?.length ?? 0) > 0 || (datos?.sin_fecha?.length ?? 0) > 0;
   const total = SECCIONES.reduce((t, x) => t + c.conteo[x.id], 0);
 
   const tarjeta = (s) => {
     const ocupado = trabajando === s.id;
     const salio = !!s.salio_en;
+    const salidaReal = salidaRealEnArgentina(s.salio_en);
     const sinFecha = !s.salida;
     const ext = s.extensiones ?? [];
     const resumenExt = extensionesTexto(s, plata);
@@ -83,7 +83,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
             {s.numero != null && <span className="pp-num">{numeroTexto(s)}</span>}
           </span>
           <span className={`sal-cuando ${clase}`}>
-            {salio ? `Salió${s.salio_por ? ` · lo marcó ${s.salio_por}` : ''}`
+            {salio ? `Salió${salidaReal ? ` · ${salidaReal.fecha === datos?.hoy ? 'hoy' : fechaCorta(salidaReal.fecha)} · ${salidaReal.hora}` : ''}${s.salio_por ? ` · lo marcó ${s.salio_por}` : ''}`
               : sinFecha ? 'No se sabe cuándo sale (reserva vieja sin noches)'
               : s.dias_para < 0 ? `Salida no registrada · prevista ${fechaCorta(s.salida)}${s.salida_hora ? ` · ${s.salida_hora}` : ''}`
               : `Sale ${cuando(s.dias_para).toLowerCase()} · ${fechaCorta(s.salida)}${s.salida_hora ? ` · ${s.salida_hora}` : ''}`}
@@ -151,8 +151,8 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
     const detalle = pendiente || x.id === 'salieron';
     const cuerpo = (
       <>
-        {x.id !== 'hoy' || lista.length ? <p className="sec-ayuda">{x.ayuda}</p> : null}
-        {!lista.length ? <p className="ab-vacio" role="status">{buscando ? `Nada coincide con «${buscar.trim()}».` : 'Hoy no sale nadie.'}</p> : <ul className="ll-lista">{lista.map(tarjeta)}</ul>}
+        <p className="sec-ayuda">{x.ayuda}</p>
+        {!lista.length ? <p className="ab-vacio" role="status">{buscando ? `Nada coincide con «${buscar.trim()}».` : x.id === 'salidasHoy' ? 'Todavía no se registraron salidas de hoy.' : x.id === 'hoy' ? 'No hay salidas pendientes para hoy.' : 'No hay reservas en esta sección.'}</p> : <ul className="ll-lista">{lista.map(tarjeta)}</ul>}
       </>
     );
     return detalle ? (
@@ -174,14 +174,14 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
         <section className={`hub-resumen ${k.estado === 'tranquilo' ? '' : 'esperando'}`} aria-label="Salidas de hoy">
           {k.estado === 'hoy' && (
             <>
-              <b>Hoy salen {reservas(k.hoy)} ({personas(k.huespedesHoy)})</b>
+              <b>Hoy: {reservas(k.hoy)} pendientes · {reservas(k.salieronHoy)} registradas</b>
               <span>{k.quienes.join(' · ')}</span>
               {k.manana > 0 && <span className="hub-aparte">Mañana salen {reservas(k.manana)} ({personas(k.huespedesManana)}).</span>}
             </>
           )}
           {k.estado === 'tranquilo' && (
             <>
-              <b>No quedan salidas previstas para hoy</b>
+              <b>Hoy: {reservas(k.hoy)} pendientes · {reservas(k.salieronHoy)} registradas</b>
               {k.manana > 0 && <span>Mañana salen {reservas(k.manana)} ({personas(k.huespedesManana)}).</span>}
             </>
           )}
@@ -197,8 +197,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
       {!datos && !error && <p className="intro" role="status">Cargando…</p>}
       {buscando && datos && <p className="pp-cuenta" role="status">{total} {total === 1 ? 'reserva encontrada' : 'reservas encontradas'} en total</p>}
 
-      {datos && !hayAlgo && <p className="ab-vacio" role="status">Todavía no hay reservas con huéspedes que salgan en estos días. Cuando haya un check-in con las noches cargadas, aparece acá cuándo se va.</p>}
-      {datos && hayAlgo && SECCIONES.map((x) => seccion(x, x.id === 'hoy'))}
+      {datos && SECCIONES.map((x) => seccion(x, x.id === 'hoy' || x.id === 'salidasHoy'))}
     </div>
   );
 }
