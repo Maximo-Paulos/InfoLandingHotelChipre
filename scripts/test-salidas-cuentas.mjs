@@ -56,7 +56,7 @@ const hoyAR = { hoy: '2026-12-03', salidas: [
   S(36, 0)
 ] };
 const hc = clasificarSalidas(hoyAR);
-ok(JSON.stringify(ids(hc.salidasHoy)) === '[32,31]', 'clasifica por fecha real local, aunque el día previsto sea anterior o posterior');
+ok(JSON.stringify(ids(hc.salidasHoy)) === '[31,32]', 'clasifica por fecha real local, aunque el día previsto sea anterior o posterior, ordenadas de más reciente a más antigua');
 ok(JSON.stringify(ids(hc.salieron)) === '[33,34,35]', 'una salida de otra fecha o con fecha real desconocida queda en histórico');
 ok(JSON.stringify(ids(hc.hoy)) === '[36]' && hc.salidasHoy.length === 2, 'lo pendiente usa el criterio existente y no duplica salidas ya registradas');
 ok(resumenSalidas(hoyAR).salieronHoy === 2, 'el conteo de hoy se basa en fecha real y cada reserva cuenta una vez aunque tenga extensiones');
