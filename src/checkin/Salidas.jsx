@@ -152,7 +152,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
     const cuerpo = (
       <>
         <p className="sec-ayuda">{x.ayuda}</p>
-        {!lista.length ? <p className="ab-vacio" role="status">{buscando ? `Nada coincide con «${buscar.trim()}».` : x.id === 'salidasHoy' ? 'Todavía no se registraron salidas de hoy.' : x.id === 'hoy' ? 'No hay salidas pendientes para hoy.' : 'No hay reservas en esta sección.'}</p> : <ul className="ll-lista">{lista.map(tarjeta)}</ul>
+        {!lista.length ? <p className="ab-vacio" role="status">{buscando ? `Nada coincide con «${buscar.trim()}».` : x.id === 'salidasHoy' ? 'Todavía no se registraron salidas de hoy.' : x.id === 'hoy' ? 'No hay salidas pendientes para hoy.' : 'No hay reservas en esta sección.'}</p> : <ul className="ll-lista">{lista.map(tarjeta)}</ul>}
       </>
     );
     return detalle ? (
