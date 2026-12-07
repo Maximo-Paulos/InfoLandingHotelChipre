@@ -4,13 +4,17 @@
 // Usa la base de prueba en memoria con schema.sql + checkin.sql + estadias.sql y llama a las funciones como lo hace la guía (rol "anon").
 // La parte 9 arma una base como la publicada hoy (scripts/fixtures/estadias-v10.sql), con reservas ya cargadas, y le aplica el archivo nuevo dos veces.
 import fs from 'node:fs';
+const SQL_SALIDAS_HOY = fs.readFileSync(new URL('../supabase/migrations/20261207130000_salidas_reales_hoy.sql', import.meta.url), 'utf8');
 import { CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION, iniciarBackend } from './backend-local.mjs';
 
 let fallas = 0;
 const ok = (c, m) => { console.log(`${c ? 'OK    ' : 'FALLA '}${m}`); if (!c) fallas += 1; };
 
 const back = await iniciarBackend({ puerto: 54421, estadias: true });
+await back.exec(SQL_SALIDAS_HOY);
+await back.exec(SQL_SALIDAS_HOY); // La migración debe ser idempotente, también sobre la función del esquema actual.
 await back.sql(`update private.checkin_config set activo = true, usos_max = 20, dias_recepcion = 5 where id = 1`);
+
 await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
 let ipN = 1;
 const llamar = (n, a) => back.llamar(n, a, `203.0.113.${(ipN++ % 250) + 1}`);
@@ -54,6 +58,7 @@ const pasadoS = await estadia({ ingreso: hoy, noches: 2, titular: 'Sale pasado' 
 const atrasada = await estadia({ ingreso: AR(-4), noches: 2, titular: 'Atrasada' });
 const lejana = await estadia({ ingreso: AR(-10), noches: 2, titular: 'Salió hace 8 días' });
 const larga = await estadia({ ingreso: hoy, noches: 20, titular: 'Se queda 20 noches' });
+await back.sql(`update private.estadias set salio_en = now(), salio_por = 'Prueba sintética' where id = $1`, [larga.id]);
 // la que salió hace 8 días es una reserva VIEJA de verdad: se arma con la fecha de alta y de check-in de hace 10 días
 await back.sql(`update private.estadias set creado = now() - interval '10 days' where id = $1`, [lejana.id]);
 await back.sql(`update private.checkins set creado = now() - interval '10 days' where estadia_id = $1`, [lejana.id]);
@@ -65,10 +70,13 @@ ok(sHoy && dia(sHoy.llegada) === AR(-2) && dia(sHoy.salida) === hoy && sHoy.dias
 ok(porId(rs.salidas, mananaS.id)?.dias_para === 1, 'la que llegó ayer por 2 noches sale mañana');
 ok(porId(rs.salidas, pasadoS.id)?.dias_para === 2, 'la que llegó hoy por 2 noches sale pasado mañana');
 ok(porId(rs.salidas, atrasada.id)?.dias_para === -2, 'la que tenía que salir hace 2 días y nadie tildó figura como atrasada (-2)');
-ok(!porId(rs.salidas, lejana.id) && !porId(rs.salidas, larga.id), 'lo que salió hace 8 días y lo que sale dentro de 20 no se ven (fuera de los 5 días)');
+ok(!porId(rs.salidas, lejana.id) && porId(rs.salidas, larga.id)?.dias_para === 20 && !!porId(rs.salidas, larga.id)?.salio_en, 'la reserva prevista dentro de 20 días se incluye si su salida real fue hoy, aun fuera del rango de 5 días; la antigua sin salida queda fuera');
+const salidaHoyRec = porId(rs.salidas, larga.id);
+const salidaHoyAR = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(salidaHoyRec.salio_en));
+ok(salidaHoyAR === hoy && salidaHoyRec.salio_por === 'Prueba sintética', 'la salida real conserva hora y actor sintéticos y su fecha local de Buenos Aires es hoy');
 ok(JSON.stringify(rs.salidas.map((s) => s.id).filter((id) => [hoyS.id, mananaS.id, pasadoS.id, atrasada.id].includes(id))) === JSON.stringify([atrasada.id, hoyS.id, mananaS.id, pasadoS.id]), 'vienen ordenadas: atrasada, hoy, mañana, pasado');
 const rd = await salidas(dueno);
-ok(rd.limitada === false && porId(rd.salidas, lejana.id)?.dias_para === -8 && porId(rd.salidas, larga.id)?.dias_para === 20, 'el dueño ve más lejos (60 días): también la de hace 8 días y la de dentro de 20');
+ok(rd.limitada === false && porId(rd.salidas, lejana.id)?.dias_para === -8 && porId(rd.salidas, larga.id)?.dias_para === 20 && !!porId(rd.salidas, larga.id)?.salio_en, 'el dueño conserva su rango extendido y también recibe la salida real de hoy, con el mismo filtro de servidor');
 ok(sHoy.titular === 'Sale hoy' && JSON.stringify(sHoy.ingresaron) === '["Ana Gómez"]' && sHoy.con_checkin === 1 && sHoy.habitacion === hoyS.hab && sHoy.numero === hoyS.numero, 'cada una trae su titular, su habitación, su número y quiénes están');
 ok(num(sHoy.monto) === 100000 && sHoy.moneda === 'ARS' && sHoy.noches === 2 && sHoy.noches_extra === 0 && sHoy.noches_total === 2 && sHoy.salida_fuente === 'noches' && sHoy.llegada_fuente === 'anotada' && sHoy.extensiones.length === 0 && sHoy.salio_en === null, 'trae lo cobrado, la salida con de dónde sale, y sin extensiones ni «salió»');
 
