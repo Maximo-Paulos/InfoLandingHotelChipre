@@ -145,9 +145,9 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
         {cabeceraReserva(a, 'anotada', a.dias_para < 0 ? 'Llegada pendiente' : 'Próxima')}
         <div className="reserva-caja-cuerpo">
           <b className="reserva-caja-titular">{a.titular || 'Reserva anotada'}</b>
-          <span className="pp-det">{[nochesTexto(a.noches), personas(a.esperados), a.categoria].filter(Boolean).join(' · ')}</span>
+          <span className="pp-det">{[nochesTexto(a.noches), a.categoria].filter(Boolean).join(' · ')}</span>
           <span className="pp-det">Llegada prevista {fechaCorta(a.fecha_ingreso)}</span>
-          <span className="pp-det">{personas(a.esperados)} previstos · todavía sin check-in</span>
+          <span className="pp-det">{Number(a.esperados) === 1 ? '1 huésped previsto' : `${a.esperados} huéspedes previstos`} · Sin check-in</span>
           {a.dias_para < 0 && <span className="pp-estado">Todavía no llegó</span>}
           {candidatas.length > 0 && <span className="pp-duda">{dudaTexto(candidatas, a.habitacion)} Revisá las reservas parecidas.</span>}
           {candidatas.length === 0 && otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras, dueno)}</span>}
