@@ -2024,7 +2024,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     });
     if (!r.ok) throw new Error('no se pudo preparar fixture activa');
     fixtureN += 1;
-    await huespedPorApi({ nombre: 'QA', apellido: 'Prueba', email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN) });
+    await huespedPorApi({ nombre: 'QA', apellido: 'Prueba', email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN), anio_nac: 1990 });
     return r.id;
   };
   await crearActiva('905');
