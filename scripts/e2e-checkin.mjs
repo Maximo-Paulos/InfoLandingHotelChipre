@@ -2029,8 +2029,8 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     await huespedPorApi({ nombre: 'QA', apellido: 'FicticioApellidoCompuestoMuyLargo', email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN), anio_nac: 1990 });
     return r.id;
   };
-  await crearActiva('905');
-  await crearActiva('906');
+  const activaA = await crearActiva('905');
+  const activaB = await crearActiva('906');
   const tercera = await crearActiva('907');
   // La duplicación se crea solo en el backend local de prueba, sin depender de reglas de stock de producción.
   await back.sql(`update private.estadias set habitacion='906' where id=$1`, [tercera]);
@@ -2056,7 +2056,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     ok(!r.actions || (r.actions.x >= r.card.x && r.actions.right <= r.card.right), `${width}px ${nombre}: acciones de check-in quedan dentro de la tarjeta`);
     ok(!r.footer || (r.footer.x >= r.card.x && r.footer.right <= r.card.right), `${width}px ${nombre}: cronología y papelera quedan dentro de la tarjeta`);
     ok(!r.overlapFab, `${width}px ${nombre}: el botón + no tapa acciones visibles`);
-    ok(r.railSeparate && r.railAboveNav, `${width}px ${nombre}: el rail + está fuera del scroll y encima de la navegación inferior`);
+    ok(nombre === 'Huéspedes' ? !r.rail : r.railSeparate && r.railAboveNav, `${width}px ${nombre}: rail separado de la lista solo en Inicio/Reservas`);
     ok(r.editTarget && r.footerTargets, `${width}px ${nombre}: lápiz, cronología y papelera conservan targets de 44 px`);
     ok(r.documentWidth <= r.viewport + 1, `${width}px ${nombre}: no hay desborde horizontal del documento`);
   };
@@ -2109,6 +2109,26 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     await grupos.first().waitFor();
     ok(await due.page.locator('.rg-editar').count() >= 3, `${width}px: Huéspedes conserva Corregir reserva en cada reserva del bloque`);
     for (let i = 0; i < await grupos.count(); i += 1) await layout(due.page, width, grupos.nth(i), 'Huéspedes');
+    if (width === 430) {
+      const filaHuesped = due.page.locator('.hf').filter({ hasText: 'FicticioApellidoCompuestoMuyLargo' }).first();
+      await filaHuesped.waitFor();
+      await filaHuesped.tap();
+      const ficha = due.page.getByRole('dialog');
+      const asignar = ficha.locator('#ficha-asignar');
+      await asignar.waitFor();
+      const idCheckin = (await sql1('select id from private.checkins where estadia_id=$1 order by id limit 1', [activaA])).id;
+      ok(await asignar.locator('option[value="ninguna"]').count() === 0, 'la interfaz móvil ya no ofrece dejar un huésped sin reserva');
+      await asignar.selectOption(String(activaB));
+      const despuesDeMover = await hasta(async () => Number((await sql1('select estadia_id from private.checkins where id=$1', [idCheckin])).estadia_id) === Number(activaB));
+      ok(despuesDeMover, 'mover huésped entre dos reservas fixture conserva una asociación explícita');
+      const rpcNulo = await back.llamar('admin_huesped_estadia', { p_clave: CLAVE_ADMIN, p_id: idCheckin, p_estadia: null });
+      const trasRpc = await sql1('select estadia_id from private.checkins where id=$1', [idCheckin]);
+      console.log(`RPC admin_huesped_estadia en backend local sintético: ${rpcNulo.ok ? 'aceptó' : 'rechazó'} p_estadia=NULL`);
+      ok(rpcNulo.ok === false || trasRpc.estadia_id == null, 'el fixture informa de forma comprobable si el RPC aún permite desvincular; no se invoca en producción');
+      await due.page.reload();
+      await due.page.getByRole('region', { name: 'Huéspedes sin reserva vinculada' }).waitFor();
+      ok(await due.page.locator('.rg').filter({ hasText: 'no es una reserva' }).count() === 1, 'un huésped sin vínculo se conserva en su grupo aparte y no se presenta como reserva');
+    }
     await sinDesborde(due.page, `${width}px vistas móviles`);
     ok(due.errores.length === 0, `${width}px: sin errores de interfaz`);
     await due.ctx.close();
