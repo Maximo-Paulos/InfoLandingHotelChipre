@@ -123,7 +123,6 @@ export default function Planilla({ filas, onEditar, onFotos, onEditarReserva, on
                   {onAsignar && (reservas?.length > 0 || f.estadia_id) && (
                     <select className="asignar" aria-label={`${f.estadia_id ? 'Mover' : 'Asignar'} a ${nombreCompleto(f)} ${f.estadia_id ? 'a otra reserva' : 'a una reserva'}`} value="" onChange={(e) => e.target.value && onAsignar(f, e.target.value === 'ninguna' ? null : Number(e.target.value))}>
                       <option value="">{f.estadia_id ? 'Mover a otra reserva…' : 'Asignar a reserva…'}</option>
-                      {f.estadia_id && <option value="ninguna">Dejar sin reserva</option>}
                       {(reservas ?? []).filter((r) => r.id !== f.estadia_id).map((r) => <option key={r.id} value={r.id}>Hab. {r.habitacion} · {r.canal_cobra === false ? 'sin cobro' : plata(r.monto, r.moneda)} · {huespedesTexto(r)}</option>)}
                     </select>
                   )}
