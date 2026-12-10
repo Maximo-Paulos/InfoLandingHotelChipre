@@ -2058,6 +2058,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     await entrarAdmin(due.page, '#/recepcion');
     await due.page.getByRole('heading', { name: 'Reservas' }).waitFor();
     const tabs = due.page.getByRole('tablist', { name: 'Secciones de reservas' });
+    await tabs.waitFor(); // Esperar la respuesta sintética antes de medir las pestañas.
     for (const label of ['Falta llegar', 'En estadía', 'Próximas', 'Historial']) {
       const tab = tabs.getByRole('tab', { name: new RegExp(label) });
       ok(await tab.isVisible(), `${width}px: pestaña ${label} visible, incluida Historial`);
