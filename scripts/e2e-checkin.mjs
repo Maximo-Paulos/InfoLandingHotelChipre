@@ -2080,12 +2080,12 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     const conteo = (await tabs.getByRole('tab', { name: /En estadía/ }).innerText()).replace(/\s+/g, ' ');
     ok(/En estadía\s*2/.test(conteo), `${width}px: el badge cuenta dos habitaciones únicas, no tres reservas`);
     ok(await activos.count() === 3, `${width}px: las tres reservas siguen visibles aunque dos ocupen la misma habitación`);
-    await layout(due.page, width, activos.first(), 'En estadía');
+    for (let i = 0; i < await activos.count(); i += 1) await layout(due.page, width, activos.nth(i), 'En estadía');
     await due.page.goto(BASE + '#/recepcion/huespedes');
     const grupos = due.page.locator('.rg');
     await grupos.first().waitFor();
     ok(await due.page.locator('.rg-editar').count() >= 3, `${width}px: Huéspedes conserva Corregir reserva en cada reserva del bloque`);
-    await layout(due.page, width, grupos.first(), 'Huéspedes');
+    for (let i = 0; i < await grupos.count(); i += 1) await layout(due.page, width, grupos.nth(i), 'Huéspedes');
     await sinDesborde(due.page, `${width}px vistas móviles`);
     ok(due.errores.length === 0, `${width}px: sin errores de interfaz`);
     await due.ctx.close();
