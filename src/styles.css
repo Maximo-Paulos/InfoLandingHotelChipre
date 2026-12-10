@@ -1202,7 +1202,7 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .reserva-icono .svg{width:22px;height:22px}
 .reserva-icono:disabled{opacity:.48;cursor:not-allowed}
 .reserva-icono:focus-visible{outline:3px solid var(--verde);outline-offset:2px}
-.reserva-eliminar{border-color:rgba(158,82,45,.25);background:#F8E4C1;color:var(--terracota-texto)}
+.reserva-eliminar{border-color:#B84B45;background:#F4D9D5;color:#762F2B}
 .rg-cab .rg-sumar{grid-column:1/-1;grid-row:auto;justify-self:start}
 .rg-cab .rg-editar{grid-column:2;grid-row:1;justify-self:end;width:48px;height:48px;padding:0;justify-content:center}
 .rg-cab .rg-editar .svg{width:22px;height:22px}
@@ -1317,3 +1317,6 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
   .reservas-hub .hub-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}
   .reservas-hub .hub-tabs button{flex:initial;min-width:0;white-space:normal}
 }
+
+/* Las pestañas permanecen en el flujo: nunca flotan sobre las tarjetas al desplazar la lista. */
+.reservas-hub .hub-tabs{position:static;top:auto;z-index:auto;overflow:visible;background:transparent}
