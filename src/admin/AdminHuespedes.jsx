@@ -134,6 +134,7 @@ function Contenido({ clave, salir }) {
     return { ok: true };
   };
   const asignar = async (fila, estadia) => {
+    if (estadia == null) { setError('No se puede desvincular un huésped de su reserva.'); return; }
     setAviso('');
     try {
       const res = await adminHuespedEstadia(clave, fila.id, estadia);
