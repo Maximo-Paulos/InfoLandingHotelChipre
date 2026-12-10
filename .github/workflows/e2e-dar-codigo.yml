@@ -34,4 +34,4 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium
       - name: Ejecutar solo el escenario sintético
-        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" SOLO=19,20,21 node scripts/e2e-checkin.mjs
+        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" SOLO=19,20,21,22 node scripts/e2e-checkin.mjs
