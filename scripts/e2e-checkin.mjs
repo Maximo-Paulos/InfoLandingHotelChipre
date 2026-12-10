@@ -2038,7 +2038,8 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     await cardLocator.scrollIntoViewIfNeeded();
     const r = await cardLocator.evaluate((card) => {
       const list = card.closest('ul') ?? card.parentElement;
-      const edit = card.querySelector('.reserva-editar, .rg-editar');
+      const edit = card.querySelector('.reserva-editar, .rg-editar:not(.rg-sumar)');
+      const sumar = card.querySelector('.rg-sumar');
       const actions = card.querySelector('.reserva-caja-acciones');
       const footer = card.querySelector('.reserva-caja-pie');
       const rail = document.querySelector('.crear-reserva-rail');
@@ -2047,15 +2048,16 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
       const scroll = document.querySelector('.page.personal > .card');
       const box = (e) => { const b=e?.getBoundingClientRect(); return b && {x:b.x,y:b.y,right:b.right,bottom:b.bottom,width:b.width,height:b.height}; };
       const intersects=(a,b)=>Boolean(a&&b&&a.x<b.right&&a.right>b.x&&a.y<b.bottom&&a.bottom>b.y);
-      return {card:box(card),list:box(list),edit:box(edit),actions:box(actions),footer:box(footer),rail:box(rail),fab:box(fab),nav:box(nav),scroll:box(scroll),
+      return {card:box(card),list:box(list),edit:box(edit),sumar:box(sumar),actions:box(actions),footer:box(footer),rail:box(rail),fab:box(fab),nav:box(nav),scroll:box(scroll),
         documentWidth:document.documentElement.scrollWidth, viewport:document.documentElement.clientWidth,
-        overlapFab:intersects(box(fab),box(edit))||intersects(box(fab),box(actions))||intersects(box(fab),box(footer)),railSeparate:!!rail&&!!scroll&&rail.parentElement===document.querySelector('.page.personal')&&rail.getBoundingClientRect().top>=scroll.getBoundingClientRect().bottom-1,railAboveNav:!!rail&&!!nav&&rail.getBoundingClientRect().bottom<=nav.getBoundingClientRect().top+1,editTarget:!edit||edit.getBoundingClientRect().width>=44&&edit.getBoundingClientRect().height>=44,footerTargets:[...card.querySelectorAll('.reserva-icono')].every(e=>e.getBoundingClientRect().width>=44&&e.getBoundingClientRect().height>=44)};
+        overlapFab:intersects(box(fab),box(edit))||intersects(box(fab),box(actions))||intersects(box(fab),box(footer)),overlapSumar:intersects(box(edit),box(sumar)),railSeparate:!!rail&&!!scroll&&rail.parentElement===document.querySelector('.page.personal')&&rail.getBoundingClientRect().top>=scroll.getBoundingClientRect().bottom-1,railAboveNav:!!rail&&!!nav&&rail.getBoundingClientRect().bottom<=nav.getBoundingClientRect().top+1,editTarget:!edit||edit.getBoundingClientRect().width>=44&&edit.getBoundingClientRect().height>=44,footerTargets:[...card.querySelectorAll('.reserva-icono')].every(e=>e.getBoundingClientRect().width>=44&&e.getBoundingClientRect().height>=44)};
     });
     ok(r.card && r.list && r.card.width >= r.list.width - 2, `${width}px ${nombre}: la tarjeta ocupa todo el ancho de la lista`);
     ok(!r.edit || (r.edit.x >= r.card.x && r.edit.right <= r.card.right), `${width}px ${nombre}: Corregir reserva queda dentro de la tarjeta`);
     ok(!r.actions || (r.actions.x >= r.card.x && r.actions.right <= r.card.right), `${width}px ${nombre}: acciones de check-in quedan dentro de la tarjeta`);
     ok(!r.footer || (r.footer.x >= r.card.x && r.footer.right <= r.card.right), `${width}px ${nombre}: cronología y papelera quedan dentro de la tarjeta`);
     ok(!r.overlapFab, `${width}px ${nombre}: el botón + no tapa acciones visibles`);
+    if (nombre === 'Huéspedes') ok(!r.overlapSumar, `${width}px Huéspedes: «Sumar a mano» no tapa «Corregir reserva»`);
     ok(nombre === 'Huéspedes' ? !r.rail : r.railSeparate && r.railAboveNav, `${width}px ${nombre}: rail separado de la lista solo en Inicio/Reservas`);
     ok(r.editTarget && r.footerTargets, `${width}px ${nombre}: lápiz, cronología y papelera conservan targets de 44 px`);
     ok(r.documentWidth <= r.viewport + 1, `${width}px ${nombre}: no hay desborde horizontal del documento`);
@@ -2148,6 +2150,31 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     ok(due.errores.length === 0, `${width}px: sin errores de interfaz`);
     await due.ctx.close();
   }
+  const llegadaParaProbar = await guardarAnotada('QA-LLEGADA-CODIGO-SINTETICA', hoy, '908');
+  ok(llegadaParaProbar.ok, 'se prepara una llegada anotada de hoy para comprobar el panel de código');
+  const codigoMobile = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await entrarAdmin(codigoMobile.page, '#/recepcion');
+  const scrollerCodigo = codigoMobile.page.locator('.page.personal > main.card');
+  await scrollerCodigo.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const tarjetaLlegada = codigoMobile.page.locator('.pp-item', { hasText: 'QA-LLEGADA-CODIGO-SINTETICA' });
+  await tarjetaLlegada.getByRole('button', { name: 'Dar código' }).tap();
+  const cobroLlegada = codigoMobile.page.getByRole('dialog');
+  await cobroLlegada.getByRole('heading', { name: /Cobro/ }).waitFor();
+  await cobroLlegada.locator('[role="radiogroup"][aria-labelledby="forma-etq"]').getByRole('radio', { name: /Efectivo/ }).tap();
+  await cobroLlegada.locator('[role="radiogroup"][aria-labelledby="medio-etq"]').getByRole('radio').first().tap();
+  await cobroLlegada.locator('.confirma input').check();
+  await cobroLlegada.getByRole('button', { name: 'Hacer el check-in y dar el código' }).tap();
+  const panelCodigo = codigoMobile.page.locator('.codigo-panel[aria-label="Código para el huésped"]');
+  await panelCodigo.waitFor();
+  const geometriaCodigo = await codigoMobile.page.evaluate(() => {
+    const card=document.querySelector('.page.personal > main.card');
+    const panel=document.querySelector('.codigo-panel[aria-label="Código para el huésped"]');
+    const a=card.getBoundingClientRect(), b=panel.getBoundingClientRect();
+    return {scrollTop:card.scrollTop, top:b.top, bottom:b.bottom, areaTop:a.top, areaBottom:a.bottom};
+  });
+  ok(geometriaCodigo.scrollTop <= 1 && geometriaCodigo.top >= geometriaCodigo.areaTop && geometriaCodigo.top < geometriaCodigo.areaBottom, 'móvil: tras check-in desde lista desplazada, el panel de código vuelve a quedar visible bajo el encabezado');
+  await codigoMobile.ctx.close();
+
   const desktop = await contexto({ viewport: { width: 1440, height: 900 } });
   await entrarAdmin(desktop.page, '#/recepcion');
   const desktopTabs = desktop.page.getByRole('tablist', { name: 'Secciones de reservas' });
