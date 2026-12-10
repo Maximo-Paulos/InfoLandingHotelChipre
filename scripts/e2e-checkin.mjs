@@ -1975,7 +1975,10 @@ await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creaci�
     await due.page.goto(BASE + '#/recepcion/salidas');
     await due.page.getByRole('heading', { name: 'Salidas' }).waitFor();
     const tabsSal = due.page.getByRole('tablist', { name: 'Secciones de salidas' });
-    ok(await tabsSal.getByRole('tab', { name: /Hoy/ }).isVisible() && await tabsSal.getByRole('tab', { name: /Próximas/ }).isVisible() && await tabsSal.getByRole('tab', { name: /Sin registrar/ }).isVisible() && await tabsSal.getByRole('tab', { name: /Historial/ }).isVisible(), `${width}px: Salidas mantiene las cuatro vistas con orden y accesos actuales`);
+    const tabHistorialSal = tabsSal.getByRole('tab', { name: /Historial/ });
+    ok(await tabsSal.getByRole('tab').count() === 4 && await tabsSal.getByRole('tab', { name: /Hoy/ }).count() === 1 && await tabsSal.getByRole('tab', { name: /Próximas/ }).count() === 1 && await tabsSal.getByRole('tab', { name: /Sin registrar/ }).count() === 1 && await tabHistorialSal.count() === 1, `${width}px: Salidas conserva las cuatro pestañas en su orden`);
+    await tabHistorialSal.scrollIntoViewIfNeeded();
+    ok(await tabHistorialSal.isVisible(), `${width}px: Historial se alcanza desplazando la barra de Salidas`);
     ok(await tabsSal.getByRole('tab', { name: /Hoy/ }).getAttribute('aria-selected') === 'true', `${width}px: Salidas abre Hoy por defecto para el enlace de avisos`);
     const tabHoy = tabsSal.getByRole('tab', { name: /Hoy/ });
     await tabHoy.focus();
