@@ -2141,10 +2141,17 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
       const rpcNulo = await back.llamar('admin_huesped_estadia', { p_clave: CLAVE_ADMIN, p_id: idCheckin, p_estadia: null });
       const trasRpc = await sql1('select estadia_id from private.checkins where id=$1', [idCheckin]);
       console.log(`RPC admin_huesped_estadia en backend local sintético: ${rpcNulo.ok ? 'aceptó' : 'rechazó'} p_estadia=NULL`);
-      ok(rpcNulo.ok === false || trasRpc.estadia_id == null, 'fixture registra si el RPC aún permite desvincular; no se invoca en producción');
+      ok(rpcNulo.ok === false && trasRpc.estadia_id === activaA, 'el RPC rechaza desvincular y preserva el vínculo del huésped sintético');
+
+      // Fixture legado sintético insertado directamente en el backend efímero para verificar
+      // la presentación de NULL histórico sin pedir al RPC ahora protegido que lo cree.
+      await back.sql(`insert into private.checkins (grupo, idioma, datos, consentimiento)
+        values (nextval('private.checkin_grupo_seq'), 'es',
+          '{"nombre":"QA-Legado-SinReserva","apellido":"Sintetico"}'::jsonb,
+          '{"aceptado":true,"manual":true}'::jsonb)`);
       await due.page.reload();
       await due.page.getByRole('region', { name: 'Huéspedes sin reserva vinculada' }).waitFor();
-      ok(await due.page.locator('.rg').filter({ hasText: 'no es una reserva' }).count() === 1, 'un huésped sin vínculo queda rotulado como registro anterior, no como reserva');
+      ok(await due.page.locator('.rg').filter({ hasText: 'QA-Legado-SinReserva' }).filter({ hasText: 'no es una reserva' }).count() === 1, 'un huésped legado sin vínculo queda rotulado como registro anterior, no como reserva');
     }
     await sinDesborde(due.page, `${width}px vistas móviles`);
     ok(due.errores.length === 0, `${width}px: sin errores de interfaz`);
