@@ -2092,14 +2092,19 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     await tabs.getByRole('tab', { name: /Próximas/ }).tap();
     if (width === 390) {
       const topFlow = await due.page.evaluate(() => {
-        const h=document.querySelector('.hub-resumen')?.getBoundingClientRect();
-        const t=document.querySelector('.hub-tabs')?.getBoundingClientRect();
-        const c=document.querySelector('.pp-item')?.getBoundingClientRect();
-        const position=getComputedStyle(document.querySelector('.hub-tabs')).position;
-        return {position,headerBottom:h?.bottom,tabTop:t?.top,tabBottom:t?.bottom,firstCardTop:c?.top};
+        const root=document.querySelector('.reservas-hub');
+        const tabs=root?.querySelector('.hub-tabs');
+        const banner=root?.querySelector('.hub-resumen');
+        const card=root?.querySelector('.pp-item');
+        const t=tabs?.getBoundingClientRect();
+        const b=banner?.getBoundingClientRect();
+        const c=card?.getBoundingClientRect();
+        const position=tabs ? getComputedStyle(tabs).position : '';
+        return {position,isFirst:root?.firstElementChild===tabs,tabBottom:t?.bottom,bannerTop:b?.top,firstCardTop:c?.top};
       });
       ok(topFlow.position !== 'sticky' && topFlow.position !== 'fixed', '390px: tabs en flujo normal, no superpuestas al desplazar');
-      ok((topFlow.headerBottom == null || topFlow.headerBottom <= topFlow.tabTop + 1) && topFlow.tabBottom <= topFlow.firstCardTop + 1, '390px: tabs contiguas tras cabecera y antes de la primera tarjeta');
+      ok(topFlow.isFirst && topFlow.tabBottom <= topFlow.bannerTop + 1, '390px reposo: tabs inmediatamente bajo el encabezado y antes de los avisos');
+      ok(topFlow.tabBottom <= topFlow.firstCardTop + 1, '390px reposo: tabs antes de la primera tarjeta');
       await captura(due.page, 'reservas-proximas-390-reposo');
     }
     for (const name of ['QA-PROXIMA-A-NombreCompuestoMuyLargo-Ficticio', 'QA-PROXIMA-B-ApellidoExtensoDePrueba']) {
