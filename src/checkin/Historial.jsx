@@ -115,7 +115,7 @@ export default function Historial({ clave, version = 0, salir, onCronologia, onR
                 {fechas.map((t) => <span key={t} className="pp-det hist-fecha">{t}</span>)}
               </button>
               <div className="pp-acciones">
-                <button type="button" className="btn mini claro" onClick={() => onRepetir(f)} disabled={ocupado}>Repetir</button>
+                {onRepetir && <button type="button" className="btn mini claro" onClick={() => onRepetir(f)} disabled={ocupado}>Repetir</button>}
                 {f.estado !== 'eliminada' && f.estado !== 'cancelada' && <button type="button" className="btn mini claro" onClick={() => onEliminar(f)} disabled={ocupado}>{ocupado ? 'Un momento…' : 'Eliminar'}</button>}
               </div>
             </li>

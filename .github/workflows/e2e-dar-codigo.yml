@@ -4,11 +4,20 @@ on:
     paths:
       - 'src/checkin/Recepcion.jsx'
       - 'src/checkin/Reservas.jsx'
+      - 'src/checkin/Salidas.jsx'
+      - 'src/checkin/salidas.js'
+      - 'src/checkin/hub.js'
+      - 'src/checkin/CrearReservaMenu.jsx'
       - 'src/checkin/Planilla.jsx'
       - 'src/checkin/ListaHuespedes.jsx'
       - 'src/checkin/CorregirHabitacion.jsx'
       - 'src/checkin/checkinApi.js'
+      - 'src/App.jsx'
+      - 'src/admin/AdminInicio.jsx'
+      - 'src/styles.css'
       - 'scripts/e2e-checkin.mjs'
+      - 'scripts/test-hub.mjs'
+      - 'scripts/test-salidas.mjs'
       - '.github/workflows/e2e-dar-codigo.yml'
 permissions:
   contents: read
@@ -25,4 +34,4 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium
       - name: Ejecutar solo el escenario sintético
-        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" SOLO=19,20 node scripts/e2e-checkin.mjs
+        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" SOLO=19,20,21 node scripts/e2e-checkin.mjs

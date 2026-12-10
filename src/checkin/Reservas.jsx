@@ -4,6 +4,7 @@ import { recepcionProximas, textoCodigo } from './checkinApi.js';
 import { diaTexto } from './cronologia.js';
 import { candidatasDe, cierreTexto, clasificarHub, controlLlegadas, dudaTexto, indicadoresEstadia, motivosTexto, parecidaTexto, parecidas, pestanasPara, repetidas } from './hub.js';
 import Historial from './Historial.jsx';
+import CrearReservaMenu from './CrearReservaMenu.jsx';
 import { cuando, fechaCorta } from './Llegadas.jsx';
 import { agruparPorDia, ingresoTexto, numeroTexto } from './proximas.js';
 import { nochesTexto, plata } from './ReservaForm.jsx';
@@ -21,13 +22,14 @@ const personas = (n) => `${n} ${n === 1 ? 'huésped' : 'huéspedes'}`;
 //   «Eliminadas» y se restaura). Resolver duplicados es otra cosa: está en «Historial → Repetidas» (Unificar / No son la misma).
 //   clave · version (sube cuando algo cambió y la lista se vuelve a pedir) · salir() · dueno · apagado · trabajando (id de la reserva a la que se le está haciendo algo)
 //   onAbrir(anotada) · onAnotar() · onRapida() · onDarCodigo(estadiaId) · onCerrar(estadia) · onReabrir(estadia) · onCronologia({ tipo, id }) · onCheckinMano({ tipo, …reserva })
-//   solo el dueño: onEliminar({ tipo, …reserva }) · onRestaurar({ tipo, …lo eliminado }) · onRepetir(reserva) · onUnificar(pareja) · onDescartar(pareja)
-export default function Reservas({ clave, version = 0, salir, dueno = false, edicionActiva = false, edicionMin = 10, apagado = false, trabajando = null, onAbrir, onAnotar, onRapida, onDarCodigo, onCerrar, onReabrir, onEliminar, onRestaurar, onUnificar, onDescartar, onCheckinMano, onCronologia, onRepetir, onEditarReserva }) {
+//   solo el dueño: onEliminar({ tipo, …reserva }) · onRestaurar({ tipo, …lo eliminado }) · onUnificar(pareja) · onDescartar(pareja)
+export default function Reservas({ clave, version = 0, salir, dueno = false, edicionActiva = false, edicionMin = 10, apagado = false, trabajando = null, onAbrir, onAnotar, onRapida, onEditarAnotada, onDarCodigo, onCerrar, onReabrir, onEliminar, onRestaurar, onUnificar, onDescartar, onCheckinMano, onCronologia, onEditarReserva }) {
   const [datos, setDatos] = useState(null); // la última respuesta de la base
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
   const [pestana, setPestana] = useState('faltan');
   const [vistaHistorial, setVistaHistorial] = useState('todas');
+  const [crearAbierto, setCrearAbierto] = useState(false);
   const elegirPestana = (id) => { setPestana(id); setVistaHistorial('todas'); };
   const elegirVistaHistorial = (id) => { setVistaHistorial(id); setBuscar(''); };
   const reloj = useRef(null);
@@ -83,7 +85,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
     botones.current[sig]?.focus();
   };
 
-  // Acciones que valen para cualquier reserva de la lista: la cronología (todos) y, solo el dueño, repetirla o eliminarla (recuperable). Distintas de resolver duplicados.
+  // Acciones secundarias conservan la cronología y eliminación recuperable; la edición queda a la vista en la tarjeta.
   const puedeCorregirHabitacion = (x) => dueno || (edicionActiva && x.creado && Date.now() <= Date.parse(x.creado) + edicionMin * 60_000);
   const motivoBloqueoHabitacion = (x) => dueno ? '' : !edicionActiva
     ? 'La edición está desactivada para recepción; solo el dueño puede corregir.'
@@ -97,17 +99,13 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
       ? 'No hay una fecha de alta confiable; solo el dueño puede corregir.'
       : `Pasaron los ${edicionMin} minutos para recepción; solo el dueño puede corregir.`;
   const contextuales = (x, tipo, claveTrab) => (
-    <div className="pp-mas">
-      <button type="button" className="btn mini claro" onClick={() => onCronologia({ tipo: tipo === 'anotada' ? 'a' : 'e', id: x.id })}>Cronología</button>
-      {tipo === 'estadia' && onEditarReserva && (
-        <>
-          <button type="button" className="btn mini claro" onClick={() => onEditarReserva(x)} disabled={trabajando === claveTrab || !puedeEditarReserva(x)} title={!puedeEditarReserva(x) ? motivoBloqueoReserva(x) : undefined}>Corregir reserva</button>
-          {!puedeEditarReserva(x) && <span className="muted">{motivoBloqueoReserva(x)}</span>}
-        </>
-      )}
-      {dueno && <button type="button" className="btn mini claro" onClick={() => onRepetir({ tipo, ...x })}>Repetir</button>}
-      {dueno && <button type="button" className="btn mini claro" onClick={() => onEliminar({ tipo, ...x })} disabled={trabajando === claveTrab}>{trabajando === claveTrab ? 'Un momento…' : 'Eliminar'}</button>}
-    </div>
+    <details className="pp-mas">
+      <summary>Más opciones</summary>
+      <div className="pp-mas-lista">
+        <button type="button" className="btn mini claro" onClick={() => onCronologia({ tipo: tipo === 'anotada' ? 'a' : 'e', id: x.id })}>Cronología</button>
+        {dueno && <button type="button" className="btn mini claro" onClick={() => onEliminar({ tipo, ...x })} disabled={trabajando === claveTrab}>{trabajando === claveTrab ? 'Un momento…' : 'Eliminar'}</button>}
+      </div>
+    </details>
   );
 
   // Una reserva anotada que todavía no empezó el check-in: se toca para ver la habitación, cobrar y hacer el check-in.
@@ -117,6 +115,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
     const otras = par[`a${a.id}`] ?? [];
     return (
       <li key={a.id} className="pp-item">
+        <div className="pp-item-head">
         <button type="button" className={`pp-fila${a.dias_para < 0 ? ' pasada' : ''}${candidatas.length || otras.length ? ' duda' : ''}`} onClick={() => onAbrir({ ...a, candidatas })}>
           <span className="pp-datos">
             <span className="pp-cab"><b className="pp-hab">Hab. {a.habitacion}</b><span className="pp-titular">{a.titular}</span>{a.numero != null && <span className="pp-num">{numeroTexto(a)}</span>}</span>
@@ -128,7 +127,10 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
           </span>
           <Icon name="adelante" size={22} sw={2} />
         </button>
+        {onEditarAnotada && <button type="button" className="btn mini claro pp-corregir" onClick={() => onEditarAnotada(a)} disabled={!puedeEditarReserva(a)} title={!puedeEditarReserva(a) ? motivoBloqueoReserva(a) : undefined}>Corregir reserva</button>}
+        </div>
         <div className="pp-solo">
+          <button type="button" className="btn mini" onClick={() => onAbrir({ ...a, candidatas })} disabled={apagado}>Dar código</button>
           {dueno && <button type="button" className="btn mini" onClick={() => onCheckinMano({ tipo: 'anotada', ...a })} disabled={trabajando === `a${a.id}`}>Check-in a mano</button>}
         </div>
         {contextuales(a, 'anotada', `a${a.id}`)}
@@ -143,7 +145,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
     return (
       <li key={e.id} className="pp-card nadie">
         <div className="pp-datos">
-          <span className="pp-cab"><b className="pp-hab">Hab. {e.habitacion}</b><span className="pp-titular">{e.titular || 'Reserva rápida'}</span>{e.numero != null && <span className="pp-num">{numeroTexto(e)}</span>}</span>
+          <span className="pp-cab"><b className="pp-hab">Hab. {e.habitacion}</b><span className="pp-titular">{e.titular || 'Reserva rápida'}</span>{e.numero != null && <span className="pp-num">{numeroTexto(e)}</span>}{onEditarReserva && <button type="button" className="btn mini claro pp-corregir" onClick={() => onEditarReserva(e)} disabled={trabajando === e.id || !puedeEditarReserva(e)} title={!puedeEditarReserva(e) ? motivoBloqueoReserva(e) : undefined}>Corregir reserva</button>}</span>
           <span className="pp-det">{[nochesTexto(e.noches), personas(e.esperados), e.categoria].filter(Boolean).join(' · ')}</span>
           <span className="pp-ingreso nadie">Todavía no entró nadie</span>
           {otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras, dueno)}</span>}
@@ -168,7 +170,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
     return (
       <li key={e.id} className={`pp-card ${ind.faltaCerrar ? 'faltan' : 'completa'}${atrasada ? ' atrasada' : ''}`}>
         <div className="pp-datos">
-          <span className="pp-cab"><b className="pp-hab">Hab. {e.habitacion}</b><span className="pp-titular">{e.titular || 'Reserva rápida'}</span>{e.numero != null && <span className="pp-num">{numeroTexto(e)}</span>}</span>
+          <span className="pp-cab"><b className="pp-hab">Hab. {e.habitacion}</b><span className="pp-titular">{e.titular || 'Reserva rápida'}</span>{e.numero != null && <span className="pp-num">{numeroTexto(e)}</span>}{onEditarReserva && <button type="button" className="btn mini claro pp-corregir" onClick={() => onEditarReserva(e)} disabled={trabajando === e.id || !puedeEditarReserva(e)} title={!puedeEditarReserva(e) ? motivoBloqueoReserva(e) : undefined}>Corregir reserva</button>}</span>
           <span className="pp-det">{[nochesTexto(e.noches != null ? e.noches + (e.noches_extra ?? 0) : null), personas(e.esperados), e.categoria].filter(Boolean).join(' · ')}</span>
           <span className="hist-chips">
             {ind.faltaCerrar && <span className="cro-chip registro-abierto">Falta cerrar</span>}
@@ -233,7 +235,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
       )}
 
       {datos && (
-          <div className="hub-tabs" role="tablist" aria-label="Secciones de reservas" onKeyDown={alTecla}>
+      <div className="hub-tabs" role="tablist" aria-label="Secciones de reservas" onKeyDown={alTecla}>
             {pestanas.map((p) => (
               <button key={p.id} type="button" role="tab" id={`hub-tab-${p.id}`} aria-selected={pestana === p.id} aria-controls="hub-panel" tabIndex={pestana === p.id ? 0 : -1}
                 ref={(el) => { botones.current[p.id] = el; }} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
@@ -243,10 +245,6 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
           </div>
       )}
 
-      <div className="btns hub-acciones">
-        <button type="button" className="btn" onClick={onAnotar}>Anotar reserva (con nombre)</button>
-        <button type="button" className="btn claro" onClick={onRapida} disabled={apagado}>Reserva rápida (sin nombre)</button>
-      </div>
       {apagado && <p className="in-aviso" role="status">El check-in digital está apagado: no se pueden dar códigos. Lo prende el dueño desde su panel.</p>}
 
       {datos?.limitada && <p className="pp-rango" role="note">Se ven las reservas desde hace <b>{datos.dias} {datos.dias === 1 ? 'día' : 'días'}</b> hasta dentro de <b>{datos.dias} {datos.dias === 1 ? 'día' : 'días'}</b>.</p>}
@@ -287,8 +285,15 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
             {pestana === 'estadia' && (
               <>
                 <p className="sec-ayuda">Reservas con ingreso y sin salida confirmada. Primero se ven las salidas de hoy y las próximas; las fechas previas quedan para revisar. «Falta cerrar» quiere decir que faltan huéspedes por registrar; cerrar el registro NO es la salida: eso se marca en Salidas.</p>
-                {c.enEstadia.length === 0 && vacio('No hay reservas en estadía.')}
-                {c.enEstadia.length > 0 && <ul className="ll-lista">{c.enEstadia.map(filaEstadia)}</ul>}
+                {(() => {
+                  const agrupadas = clasificarEstadiasActivas(c.enEstadia);
+                  return <>
+                    <p className="estadia-ocupacion" role="status">Habitaciones con estadía vigente: <b>{agrupadas.habitacionesVigentes}</b><small>Cuenta habitaciones únicas con salida prevista hoy o futura; no representa el inventario físico.</small></p>
+                    {agrupadas.confirmadas.length === 0 && agrupadas.porVerificar.length === 0 && vacio('No hay reservas en estadía.')}
+                    {agrupadas.confirmadas.length > 0 && <><h3 className="pp-dia-tit">En estadía</h3><ul className="ll-lista">{agrupadas.confirmadas.map(filaEstadia)}</ul></>}
+                    {agrupadas.porVerificar.length > 0 && <><h3 className="pp-dia-tit">Por verificar ({agrupadas.porVerificar.length})</h3><p className="sec-ayuda">La salida prevista ya pasó o no se conoce. Confirmá el estado antes de actualizarlo.</p><ul className="ll-lista">{agrupadas.porVerificar.map(filaEstadia)}</ul></>}
+                  </>;
+                })()}
               </>
             )}
             {enHistorial && (
@@ -300,10 +305,10 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
                 ))}
               </div>
             )}
-            {historialCompleto && <Historial clave={clave} version={version} salir={salir} onCronologia={onCronologia} onRepetir={(f) => onRepetir({ tipo: f.tipo, ...f })} onEliminar={(f) => onEliminar({ tipo: f.tipo, ...f })} trabajando={trabajando} />}
+            {historialCompleto && <Historial clave={clave} version={version} salir={salir} onCronologia={onCronologia} onEliminar={(f) => onEliminar({ tipo: f.tipo, ...f })} trabajando={trabajando} />}
             {enHistorial && vistaHistorial === 'repetidas' && (
               <>
-                <p className="sec-ayuda">Parecen la misma reserva cargada dos veces: la misma habitación usada el mismo día y, si se puede comparar, el mismo nombre. Mirá las dos y, si son la misma, tocá «Unificar»: queda una sola y no se pierde nada. Si no lo son, «No son la misma». (Esto es distinto de «Repetir», que arma una reserva nueva parecida a una que ya pasó.)</p>
+                <p className="sec-ayuda">Parecen la misma reserva cargada dos veces: la misma habitación usada el mismo día y, si se puede comparar, el mismo nombre. Mirá las dos y, si son la misma, tocá «Unificar»: queda una sola y no se pierde nada. Si no lo son, tocá «No son la misma».</p>
                 {c.repetidas.length === 0 && vacio('No hay reservas que parezcan repetidas.')}
                 {c.repetidas.length > 0 && (
                   <ul className="ll-lista">
@@ -357,6 +362,8 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
       )}
 
       {datos?.mas > 0 && <p className="ayuda">Se muestran las 300 más cercanas; hay {datos.mas} más.</p>}
+      <button type="button" className="crear-fab" aria-label="Crear reserva" onClick={() => setCrearAbierto(true)}>+</button>
+      {crearAbierto && <CrearReservaMenu onCerrar={() => setCrearAbierto(false)} onAnotar={() => { setCrearAbierto(false); onAnotar(); }} onRapida={() => { setCrearAbierto(false); onRapida(); }} rapidaDeshabilitada={apagado} />}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { cuando, fechaCorta } from '../checkin/Llegadas.jsx';
 import { fechaHora } from '../checkin/util.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
 import Icon from '../components/Icon.jsx';
+import CrearReservaMenu from '../checkin/CrearReservaMenu.jsx';
 import { useNoIndexar } from '../personal.js';
 import { perfilGuardado } from '../sesion.js';
 import { cargarCotizaciones } from './cotizaciones.js';
@@ -32,6 +33,7 @@ function Contenido({ clave, salir }) {
   const [cotizaciones, setCotizaciones] = useState(undefined);
   const [ultimos, setUltimos] = useState(null);
   const [anotadas, setAnotadas] = useState(null); // las reservas anotadas por adelantado
+  const [crearAbierto, setCrearAbierto] = useState(false);
   const alias = perfilGuardado()?.alias;
 
   useEffect(() => {
@@ -65,8 +67,8 @@ function Contenido({ clave, salir }) {
         <p className="in-fecha">{fechaLarga()}</p>
         <AvisosBanner />
 
-        <a className="btn in-accion" href="#/recepcion"><Icon name="calendario" size={22} sw={1.8} /> Reservas: crear y dar código</a>
-        <a className="btn claro in-accion" href="#/admin/llegadas"><Icon name="calendario" size={22} sw={1.8} /> Anotar una reserva por adelantado</a>
+        <button type="button" className="crear-fab" aria-label="Crear reserva" onClick={() => setCrearAbierto(true)}>+</button>
+        {crearAbierto && <CrearReservaMenu onCerrar={() => setCrearAbierto(false)} onAnotar={() => { setCrearAbierto(false); window.location.hash = '#/admin/llegadas'; }} onRapida={() => { setCrearAbierto(false); window.location.hash = '#/recepcion?crear=rapida'; }} />}
 
         {proximas.length > 0 && (
           <>

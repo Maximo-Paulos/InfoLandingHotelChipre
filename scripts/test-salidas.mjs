@@ -4,11 +4,18 @@
 // Usa la base de prueba en memoria con schema.sql + checkin.sql + estadias.sql y llama a las funciones como lo hace la guía (rol "anon").
 // La parte 9 arma una base como la publicada hoy (scripts/fixtures/estadias-v10.sql), con reservas ya cargadas, y le aplica el archivo nuevo dos veces.
 import fs from 'node:fs';
+import { clasificarSalidas, salidasPorPestana } from '../src/checkin/salidas.js';
 const SQL_SALIDAS_HOY = fs.readFileSync(new URL('../supabase/migrations/20261207142251_salidas_reales_hoy.sql', import.meta.url), 'utf8');
 import { CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION, iniciarBackend } from './backend-local.mjs';
 
 let fallas = 0;
 const ok = (c, m) => { console.log(`${c ? 'OK    ' : 'FALLA '}${m}`); if (!c) fallas += 1; };
+
+const navDemo = salidasPorPestana();
+ok(navDemo.hoy.join() === 'hoy,salidasHoy' && navDemo.proximas.join() === 'manana,pasado,proximas', 'vistas de Salidas agrupan Hoy y Próximas por secciones');
+ok(navDemo.sinRegistrar.join() === 'atrasadas,sinfecha' && navDemo.historial.join() === 'salieron', 'Sin registrar conserva fechas desconocidas y el historial queda separado');
+const atrasadasDemo = clasificarSalidas({ hoy: '2026-12-10', sin_fecha: [], salidas: [{ id: 1, dias_para: -5 }, { id: 2, dias_para: -1 }] });
+ok(atrasadasDemo.atrasadas.map((x) => x.id).join() === '2,1', 'las salidas sin registrar se ordenan por fecha prevista descendente, de la más cercana a hoy a la más antigua');
 
 const back = await iniciarBackend({ puerto: 54421, estadias: true });
 await back.exec(SQL_SALIDAS_HOY);

@@ -3,7 +3,7 @@ import { recepcionSalidas, textoCodigo } from './checkinApi.js';
 import { cuando, fechaCorta } from './Llegadas.jsx';
 import { numeroTexto } from './proximas.js';
 import { cobroLinea, nochesTexto, plata } from './ReservaForm.jsx';
-import { SECCIONES, clasificarSalidas, extensionesTexto, resumenSalidas, salidaRealEnArgentina } from './salidas.js';
+import { SECCIONES, clasificarSalidas, extensionesTexto, resumenSalidas, salidaRealEnArgentina, salidasPorPestana } from './salidas.js';
 import { fechaHora } from './util.js';
 import { COBERTURA } from './cronologia.js';
 
@@ -27,6 +27,8 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
+  const [pestana, setPestana] = useState('hoy');
+  const botones = useRef({});
   const reloj = useRef(null);
 
   const cargar = useCallback(async () => {
@@ -58,9 +60,25 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
   }, [cargar, version]);
 
   const c = useMemo(() => clasificarSalidas(datos, buscar), [datos, buscar]);
+  const seccionesVista = salidasPorPestana(c);
+  const pestanas = [
+    { id: 'hoy', texto: 'Hoy', count: c.conteo.hoy + c.conteo.salidasHoy },
+    { id: 'proximas', texto: 'Próximas', count: c.conteo.manana + c.conteo.pasado + c.conteo.proximas },
+    { id: 'sinRegistrar', texto: 'Sin registrar', count: c.conteo.atrasadas + c.conteo.sinfecha },
+    { id: 'historial', texto: 'Historial', count: c.conteo.salieron }
+  ];
   const k = useMemo(() => resumenSalidas(datos), [datos]);
   const buscando = buscar.trim() !== '';
   const total = SECCIONES.reduce((t, x) => t + c.conteo[x.id], 0);
+  const alTecla = (e) => {
+    const i = pestanas.findIndex((p) => p.id === pestana);
+    const ir = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: pestanas.length - 1 }[e.key];
+    if (ir == null) return;
+    e.preventDefault();
+    const sig = pestanas[(ir + pestanas.length) % pestanas.length].id;
+    setPestana(sig);
+    botones.current[sig]?.focus();
+  };
 
   const tarjeta = (s) => {
     const ocupado = trabajando === s.id;
@@ -147,20 +165,13 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
   const seccion = (x, siempre = false) => {
     const lista = c[x.id];
     if (!lista.length && !siempre) return null;
-    const pendiente = x.id === 'atrasadas';
-    const detalle = pendiente || x.id === 'salieron';
     const cuerpo = (
       <>
         <p className="sec-ayuda">{x.ayuda}</p>
         {!lista.length ? <p className="ab-vacio" role="status">{buscando ? `Nada coincide con «${buscar.trim()}».` : x.id === 'salidasHoy' ? 'Todavía no se registraron salidas de hoy.' : x.id === 'hoy' ? 'No hay salidas pendientes para hoy.' : 'No hay reservas en esta sección.'}</p> : <ul className="ll-lista">{lista.map(tarjeta)}</ul>}
       </>
     );
-    return detalle ? (
-      <details key={x.id} className={`pp-dia sal-salieron${pendiente ? ' sal-pendientes' : ''}`} open={pendiente && buscando ? true : undefined}>
-        <summary className="pp-dia-tit"><b>{x.texto}</b> ({lista.length})</summary>
-        {cuerpo}
-      </details>
-    ) : (
+    return (
       <div key={x.id} className="pp-dia">
         <h3 className="pp-dia-tit"><b>{x.texto}</b> ({lista.length}){x.id === 'hoy' ? <span className="pp-dia-n">{personas(lista.reduce((t, s) => t + (Number(s.con_checkin) || 0), 0))}</span> : null}</h3>
         {cuerpo}
@@ -189,6 +200,9 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
       )}
 
       {datos?.limitada && <p className="pp-rango" role="note">Se ven las salidas desde hace <b>{datos.dias} {datos.dias === 1 ? 'día' : 'días'}</b> hasta dentro de <b>{datos.dias} {datos.dias === 1 ? 'día' : 'días'}</b>.</p>}
+      {datos && <div className="hub-tabs" role="tablist" aria-label="Secciones de salidas" onKeyDown={alTecla}>
+        {pestanas.map((p) => <button key={p.id} type="button" role="tab" id={`sal-tab-${p.id}`} aria-selected={pestana === p.id} aria-controls="salidas-panel" tabIndex={pestana === p.id ? 0 : -1} ref={(el) => { botones.current[p.id] = el; }} className={pestana === p.id ? 'activa' : ''} onClick={() => setPestana(p.id)}>{p.texto}<span className="hub-n">{p.count}</span></button>)}
+      </div>}
       <div className="campo pp-buscar">
         <label htmlFor="sal-buscar">Buscar por nombre, habitación o N.º de reserva</label>
         <input id="sal-buscar" type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} autoComplete="off" placeholder="Ej. Pérez, 107 o 41" enterKeyHint="search" />
@@ -197,7 +211,9 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
       {!datos && !error && <p className="intro" role="status">Cargando…</p>}
       {buscando && datos && <p className="pp-cuenta" role="status">{total} {total === 1 ? 'reserva encontrada' : 'reservas encontradas'} en total</p>}
 
-      {datos && SECCIONES.map((x) => seccion(x, x.id === 'hoy' || x.id === 'salidasHoy'))}
+      {datos && <div id="salidas-panel" role="tabpanel" aria-labelledby={`sal-tab-${pestana}`}>
+        {(seccionesVista[pestana] ?? []).map((id) => seccion(SECCIONES.find((x) => x.id === id), true))}
+      </div>}
     </div>
   );
 }

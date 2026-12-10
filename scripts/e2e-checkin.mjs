@@ -1944,6 +1944,48 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
   await rec.ctx.close();
 });
+
+await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creación (solo fixtures)', async () => {
+  await reiniciar();
+  await configurar({ activo: true, codigo_seg: 300, usos_max: 20, foto_url: `${back.url}/apps-script/exec` });
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  for (const width of [390, 320]) {
+    const due = await contexto({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+    await entrarAdmin(due.page, '#/admin');
+    await due.page.getByRole('heading', { name: 'Inicio' }).waitFor();
+    await due.page.getByRole('button', { name: 'Crear reserva' }).tap();
+    const sheet = due.page.getByRole('dialog', { name: 'Crear reserva' });
+    await sheet.waitFor();
+    ok(await sheet.getByRole('button', { name: /Crear reserva con nombre/ }).isVisible() && await sheet.getByRole('button', { name: /Reserva rápida/ }).isVisible(), `${width}px: Inicio abre la hoja con los dos flujos existentes`);
+    await sheet.getByRole('button', { name: /Crear reserva con nombre/ }).tap();
+    await due.page.getByRole('heading', { name: 'Anotar una reserva' }).waitFor();
+    await due.page.getByRole('button', { name: 'Cancelar' }).tap();
+    await due.page.goto(BASE + '#/recepcion');
+    await due.page.getByRole('heading', { name: 'Reservas' }).waitFor();
+    await due.page.getByRole('button', { name: 'Crear reserva' }).tap();
+    await due.page.getByRole('dialog', { name: 'Crear reserva' }).getByRole('button', { name: /Reserva rápida/ }).tap();
+    await due.page.getByRole('heading', { name: 'Reserva rápida \(sin nombre\)' }).waitFor();
+    await due.page.getByRole('button', { name: 'Cancelar' }).tap();
+    const tabsRes = due.page.getByRole('tablist', { name: 'Secciones de reservas' });
+    ok(await tabsRes.getByRole('tab', { name: /Falta llegar/ }).isVisible() && await tabsRes.getByRole('tab', { name: /En estadía/ }).isVisible() && await tabsRes.getByRole('tab', { name: /Próximas/ }).isVisible() && await tabsRes.getByRole('tab', { name: /Historial/ }).isVisible(), `${width}px: Reservas mantiene tabs operativas e Historial del dueño`);
+    await due.page.goto(BASE + '#/recepcion/salidas');
+    await due.page.getByRole('heading', { name: 'Salidas' }).waitFor();
+    const tabsSal = due.page.getByRole('tablist', { name: 'Secciones de salidas' });
+    ok(await tabsSal.getByRole('tab', { name: /Hoy/ }).isVisible() && await tabsSal.getByRole('tab', { name: /Próximas/ }).isVisible() && await tabsSal.getByRole('tab', { name: /Sin registrar/ }).isVisible() && await tabsSal.getByRole('tab', { name: /Historial/ }).isVisible(), `${width}px: Salidas mantiene las cuatro vistas con orden y accesos actuales`);
+    const tabHoy = tabsSal.getByRole('tab', { name: /Hoy/ });
+    await tabHoy.focus();
+    await due.page.keyboard.press('ArrowRight');
+    ok(await tabsSal.getByRole('tab', { name: /Próximas/ }).getAttribute('aria-selected') === 'true', `${width}px: ArrowRight recorre las pestañas y actualiza el panel`);
+    await due.page.keyboard.press('Home');
+    ok(await tabHoy.getAttribute('aria-selected') === 'true', `${width}px: Home vuelve a la primera pestaña`);
+    const layoutTabs = await due.page.evaluate(() => { const e = document.querySelector('.hub-tabs'); return { doc: document.documentElement.scrollWidth, width: document.documentElement.clientWidth, tabsScroll: e.scrollWidth, tabsClient: e.clientWidth }; });
+    ok(layoutTabs.doc <= layoutTabs.width + 1 && layoutTabs.tabsScroll >= layoutTabs.tabsClient, `${width}px: el desplazamiento queda dentro de la barra de pestañas, sin ensanchar la página`);
+    const desborde = await due.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+    ok(desborde, `${width}px: las pestañas no generan desborde horizontal de página`);
+    await due.ctx.close();
+  }
+});
+
 await navegador.close();
 web.close();
 await back.cerrar();
