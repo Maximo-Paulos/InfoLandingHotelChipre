@@ -1204,7 +1204,7 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .reserva-icono:focus-visible{outline:3px solid var(--verde);outline-offset:2px}
 .reserva-eliminar{border-color:#B84B45;background:#F4D9D5;color:#762F2B}
 .rg-cab .rg-sumar{grid-column:1/-1;grid-row:auto;justify-self:start}
-.rg-cab .rg-editar{grid-column:2;grid-row:1;justify-self:end;width:48px;height:48px;padding:0;justify-content:center}
+.rg-cab .rg-editar:not(.rg-sumar){grid-column:2;grid-row:1;justify-self:end;width:48px;height:48px;padding:0;justify-content:center}
 .rg-cab .rg-editar .svg{width:22px;height:22px}
 .rg[aria-label="Sin reserva"] .rg-hab.pendiente{font-size:18px}
 .rg[aria-label="Sin reserva"] .rg-cuenta{line-height:1.35}
@@ -1290,7 +1290,7 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
   .reserva-caja .reserva-icono{width:48px;height:48px}
   .rg-cab{grid-template-columns:minmax(0,1fr) 48px;align-items:start}
   .rg-cab .rg-tit{grid-column:1;grid-row:1}
-  .rg-cab .rg-editar{grid-column:2;grid-row:1;width:48px;min-height:48px;justify-self:end}
+  .rg-cab .rg-editar:not(.rg-sumar){grid-column:2;grid-row:1;width:48px;min-height:48px;justify-self:end}
   .rg-cab .rg-det,.rg-cab .rg-plata{grid-column:1/-1}
 }
 @media (max-width:350px){
