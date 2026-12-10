@@ -241,6 +241,16 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
   return (
     <div className="reservas-hub">
       {datos && (
+      <div className="hub-tabs" role="tablist" aria-label="Secciones de reservas" onKeyDown={alTecla}>
+            {pestanas.map((p) => (
+              <button key={p.id} type="button" role="tab" id={`hub-tab-${p.id}`} aria-selected={pestana === p.id} aria-controls="hub-panel" tabIndex={pestana === p.id ? 0 : -1}
+                ref={(el) => { botones.current[p.id] = el; }} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
+                {p.texto}{p.id !== 'historial' && <span className="hub-n">{p.id === 'estadia' ? habitacionesEstadia : c.conteo[p.id]}</span>}
+              </button>
+            ))}
+          </div>
+      )}
+      {datos && (
         <section className={`hub-resumen ${k.estado}`} aria-label="Llegadas de hoy">
           {k.estado === 'esperando' ? (
             <>
@@ -256,17 +266,6 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
           )}
           {k.faltaCerrar > 0 && <span className="hub-aparte">{k.faltaCerrar} {k.faltaCerrar === 1 ? 'reserva en estadía con el registro de huéspedes por cerrar' : 'reservas en estadía con el registro de huéspedes por cerrar'} (pestaña «En estadía»)</span>}
         </section>
-      )}
-
-      {datos && (
-      <div className="hub-tabs" role="tablist" aria-label="Secciones de reservas" onKeyDown={alTecla}>
-            {pestanas.map((p) => (
-              <button key={p.id} type="button" role="tab" id={`hub-tab-${p.id}`} aria-selected={pestana === p.id} aria-controls="hub-panel" tabIndex={pestana === p.id ? 0 : -1}
-                ref={(el) => { botones.current[p.id] = el; }} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
-                {p.texto}{p.id !== 'historial' && <span className="hub-n">{p.id === 'estadia' ? habitacionesEstadia : c.conteo[p.id]}</span>}
-              </button>
-            ))}
-          </div>
       )}
 
       {apagado && <p className="in-aviso" role="status">El check-in digital está apagado: no se pueden dar códigos. Lo prende el dueño desde su panel.</p>}
