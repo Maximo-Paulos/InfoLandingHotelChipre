@@ -47,7 +47,7 @@ async function hasta(cond, ms = 8000, cada = 150) {
   while (Date.now() < fin) { if (await cond()) return true; await espera(cada); }
   return false;
 }
-const captura = async (page, nombre, opc = {}) => { if (CAPTURAS) { fs.mkdirSync(CAPTURAS, { recursive: true }); await page.screenshot({ path: path.join(CAPTURAS, `${nombre}.png`), ...opc }); } };
+const captura = async (page, nombre, opc = {}) => { if (CAPTURAS) { fs.mkdirSync(CAPTURAS, { recursive: true }); await page.screenshot({ path: path.join(CAPTURAS, `${nombre}.png`), timeout: 60000, ...opc }); } };
 
 // ---------- compilar la app apuntando al backend local y servirla
 const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-checkin-'));
