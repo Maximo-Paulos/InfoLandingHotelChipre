@@ -2061,6 +2061,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     for (const label of ['Falta llegar', 'En estadía', 'Próximas', 'Historial']) {
       const tab = tabs.getByRole('tab', { name: new RegExp(label) });
       ok(await tab.isVisible(), `${width}px: pestaña ${label} visible, incluida Historial`);
+      ok(await tab.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${width}px: etiqueta ${label} cabe sin recortarse`);
     }
     await tabs.getByRole('tab', { name: /Falta llegar/ }).tap();
     for (const name of ['QA-Falta-1', 'QA-Falta-2']) {
