@@ -1937,7 +1937,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   const filaRecep = rec.page.locator('.pp-card', { hasText: '107' });
   await filaRecep.waitFor();
   const corregirRecep = filaRecep.getByRole('button', { name: 'Corregir reserva' });
-  ok(await corregirRecep.isDisabled() && (await filaRecep.innerText()).includes('Pasaron los 10 minutos para recepción')
+  ok(await corregirRecep.isDisabled() && /Pasaron los 10 minutos para recepción/.test(await corregirRecep.getAttribute('title') ?? '')
     && await filaRecep.getByRole('button', { name: 'Corregir habitación' }).count() === 0,
     'recepción conserva su límite de 10 minutos y no ve una segunda acción');
   ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el bloqueo de recepción no modifica la reserva');
@@ -1958,6 +1958,8 @@ await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creaci�
     await sheet.waitFor();
     ok(await sheet.getByRole('button', { name: /Crear reserva con nombre/ }).isVisible() && await sheet.getByRole('button', { name: /Reserva rápida/ }).isVisible(), `${width}px: Inicio abre la hoja con los dos flujos existentes`);
     await sheet.getByRole('button', { name: /Crear reserva con nombre/ }).tap();
+    await due.page.getByRole('heading', { name: 'Reservas anotadas' }).waitFor();
+    await due.page.getByRole('button', { name: 'Anotar una reserva' }).tap();
     await due.page.getByRole('heading', { name: 'Anotar una reserva' }).waitFor();
     await due.page.getByRole('button', { name: 'Cancelar' }).tap();
     await due.page.goto(BASE + '#/recepcion');
@@ -1968,10 +1970,13 @@ await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creaci�
     await due.page.getByRole('button', { name: 'Cancelar' }).tap();
     const tabsRes = due.page.getByRole('tablist', { name: 'Secciones de reservas' });
     ok(await tabsRes.getByRole('tab', { name: /Falta llegar/ }).isVisible() && await tabsRes.getByRole('tab', { name: /En estadía/ }).isVisible() && await tabsRes.getByRole('tab', { name: /Próximas/ }).isVisible() && await tabsRes.getByRole('tab', { name: /Historial/ }).isVisible(), `${width}px: Reservas mantiene tabs operativas e Historial del dueño`);
+    await tabsRes.getByRole('tab', { name: /Historial/ }).tap();
+    ok(await due.page.getByRole('button', { name: 'Repetidas' }).isVisible() && await due.page.getByRole('button', { name: 'Repetir', exact: true }).count() === 0, `${width}px: conserva la revisión Repetidas y quita la acción Repetir`);
     await due.page.goto(BASE + '#/recepcion/salidas');
     await due.page.getByRole('heading', { name: 'Salidas' }).waitFor();
     const tabsSal = due.page.getByRole('tablist', { name: 'Secciones de salidas' });
     ok(await tabsSal.getByRole('tab', { name: /Hoy/ }).isVisible() && await tabsSal.getByRole('tab', { name: /Próximas/ }).isVisible() && await tabsSal.getByRole('tab', { name: /Sin registrar/ }).isVisible() && await tabsSal.getByRole('tab', { name: /Historial/ }).isVisible(), `${width}px: Salidas mantiene las cuatro vistas con orden y accesos actuales`);
+    ok(await tabsSal.getByRole('tab', { name: /Hoy/ }).getAttribute('aria-selected') === 'true', `${width}px: Salidas abre Hoy por defecto para el enlace de avisos`);
     const tabHoy = tabsSal.getByRole('tab', { name: /Hoy/ });
     await tabHoy.focus();
     await due.page.keyboard.press('ArrowRight');

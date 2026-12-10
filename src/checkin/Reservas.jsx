@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { recepcionProximas, textoCodigo } from './checkinApi.js';
 import { diaTexto } from './cronologia.js';
-import { candidatasDe, cierreTexto, clasificarHub, controlLlegadas, dudaTexto, indicadoresEstadia, motivosTexto, parecidaTexto, parecidas, pestanasPara, repetidas } from './hub.js';
+import { candidatasDe, cierreTexto, clasificarEstadiasActivas, clasificarHub, controlLlegadas, dudaTexto, indicadoresEstadia, motivosTexto, parecidaTexto, parecidas, pestanasPara, repetidas } from './hub.js';
 import Historial from './Historial.jsx';
 import CrearReservaMenu from './CrearReservaMenu.jsx';
 import { cuando, fechaCorta } from './Llegadas.jsx';
@@ -18,8 +18,8 @@ const personas = (n) => `${n} ${n === 1 ? 'huésped' : 'huéspedes'}`;
 //   · DUEÑO: Próximas · Falta llegar · En estadía (con el indicador «falta cerrar» cuando el registro de huéspedes está abierto) · Historial único con filtros y vistas de Repetidas y Eliminadas.
 //   · RECEPCIÓN (vista mínima, operativa): Falta llegar · En estadía · Próximas. Sin historial, sin duplicados ni eliminadas (y la base tampoco se los da).
 //   Cerrar el registro de huéspedes (cierre administrativo: «ya no vienen los que faltan») NO es la salida física: la reserva sigue «en estadía» hasta que se marca «Ya salió» en Salidas.
-//   Cada reserva muestra su NÚMERO («N.º 41»). Acciones contextuales de cada reserva: «Cronología» (todos), y solo el dueño: «Repetir» (arma una reserva nueva parecida) y «Eliminar» (recuperable: va a
-//   «Eliminadas» y se restaura). Resolver duplicados es otra cosa: está en «Historial → Repetidas» (Unificar / No son la misma).
+//   Cada reserva muestra su NÚMERO («N.º 41»). Cronología queda en «Más opciones»; el dueño puede eliminar con confirmación.
+//   Resolver duplicados es otra cosa: está en «Historial → Repetidas» (Unificar / No son la misma).
 //   clave · version (sube cuando algo cambió y la lista se vuelve a pedir) · salir() · dueno · apagado · trabajando (id de la reserva a la que se le está haciendo algo)
 //   onAbrir(anotada) · onAnotar() · onRapida() · onDarCodigo(estadiaId) · onCerrar(estadia) · onReabrir(estadia) · onCronologia({ tipo, id }) · onCheckinMano({ tipo, …reserva })
 //   solo el dueño: onEliminar({ tipo, …reserva }) · onRestaurar({ tipo, …lo eliminado }) · onUnificar(pareja) · onDescartar(pareja)

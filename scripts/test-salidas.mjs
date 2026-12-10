@@ -14,6 +14,8 @@ const ok = (c, m) => { console.log(`${c ? 'OK    ' : 'FALLA '}${m}`); if (!c) fa
 const navDemo = salidasPorPestana();
 ok(navDemo.hoy.join() === 'hoy,salidasHoy' && navDemo.proximas.join() === 'manana,pasado,proximas', 'vistas de Salidas agrupan Hoy y Próximas por secciones');
 ok(navDemo.sinRegistrar.join() === 'atrasadas,sinfecha' && navDemo.historial.join() === 'salieron', 'Sin registrar conserva fechas desconocidas y el historial queda separado');
+const masAdelanteDemo = clasificarSalidas({ hoy: '2026-12-10', sin_fecha: [], salidas: [{ id: 3, dias_para: 3 }] });
+ok(masAdelanteDemo.proximas.map((x) => x.id).join() === '3' && navDemo.proximas.includes('proximas'), 'la sección Más adelante conserva salidas de D+3 en adelante');
 const atrasadasDemo = clasificarSalidas({ hoy: '2026-12-10', sin_fecha: [], salidas: [{ id: 1, dias_para: -5 }, { id: 2, dias_para: -1 }] });
 ok(atrasadasDemo.atrasadas.map((x) => x.id).join() === '2,1', 'las salidas sin registrar se ordenan por fecha prevista descendente, de la más cercana a hoy a la más antigua');
 
