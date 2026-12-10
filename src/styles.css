@@ -1170,3 +1170,150 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
   place-items:center;
   margin:16px 18px 12px auto;
 }
+
+/* Ajuste solicitado tras #41: acciones en la caja, + en rail independiente y tabs sin desplazamiento lateral. */
+.reserva-caja{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-items:stretch;
+  gap:8px;
+  width:100%;
+  min-width:0;
+  padding:12px 14px;
+  border:1px solid var(--linea);
+  border-left:4px solid var(--verde);
+  border-radius:16px;
+  background:var(--superficie);
+}
+.reserva-caja.duda{border-left-color:var(--terracota)}
+.reserva-caja.nadie{border-left-color:var(--terracota)}
+.reserva-caja.faltan{border-left-color:var(--mostaza)}
+.reserva-caja.atrasada{border-left-color:var(--terracota)}
+.reserva-caja-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.reserva-caja-identidad{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.reserva-caja-estado{display:inline-flex;align-items:center;min-height:26px;padding:2px 9px;border-radius:999px;background:var(--verde-claro);color:var(--verde-oscuro);font:700 12px/1.2 var(--sans)}
+.reserva-caja.nadie .reserva-caja-estado,.reserva-caja.atrasada .reserva-caja-estado{background:var(--mostaza-claro);color:var(--terracota-texto)}
+.reserva-caja-cuerpo{display:grid;gap:5px;min-width:0}
+.reserva-caja-titular{font:500 18px/1.25 var(--serif);color:var(--texto);overflow-wrap:anywhere}
+.reserva-caja-acciones{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;min-width:0}
+.reserva-caja-acciones .btn.mini{display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;margin:0;padding:6px 12px;white-space:normal;line-height:1.2;text-align:center}
+.reserva-caja-pie{display:flex;justify-content:flex-end;gap:8px;padding-top:7px;border-top:1px solid var(--linea)}
+.reserva-icono{display:grid;place-items:center;flex:none;width:48px;height:48px;padding:0;border:1px solid var(--linea);border-radius:14px;background:var(--hueso);color:var(--verde-oscuro)}
+.reserva-icono .svg{width:22px;height:22px}
+.reserva-icono:disabled{opacity:.48;cursor:not-allowed}
+.reserva-icono:focus-visible{outline:3px solid var(--verde);outline-offset:2px}
+.reserva-eliminar{border-color:rgba(158,82,45,.25);background:#F8E4C1;color:var(--terracota-texto)}
+.rg-cab .rg-sumar{grid-column:1/-1;grid-row:auto;justify-self:start}
+.rg-cab .rg-editar{grid-column:2;grid-row:1;justify-self:end;width:48px;height:48px;padding:0;justify-content:center}
+.rg-cab .rg-editar .svg{width:22px;height:22px}
+.rg[aria-label="Sin reserva"] .rg-hab.pendiente{font-size:18px}
+.rg[aria-label="Sin reserva"] .rg-cuenta{line-height:1.35}
+@media (max-width:760px){
+  .page.personal:has(>.crear-reserva-rail){
+    display:grid;
+    grid-template-rows:auto minmax(0,1fr) 64px calc(64px + env(safe-area-inset-bottom));
+    width:100%;
+    height:100dvh;
+    min-height:0;
+    overflow:hidden;
+    padding:0;
+  }
+  body:has(.page.personal > .crear-reserva-rail){height:100dvh;overflow:hidden}
+  .page.personal:has(>.crear-reserva-rail)>.barra-personal{grid-row:1;position:relative;top:auto;z-index:20}
+  .page.personal:has(>.crear-reserva-rail)>.card{
+    grid-row:2;
+    min-height:0;
+    height:auto;
+    overflow-x:hidden;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    padding:12px 16px 16px;
+  }
+  .page.personal:has(>.crear-reserva-rail)>.crear-reserva-rail{
+    grid-row:3;
+    display:flex;
+    align-items:center;
+    justify-content:flex-end;
+    min-height:0;
+    padding:0 16px;
+    border-top:1px solid var(--linea);
+    background:var(--hueso);
+    z-index:25;
+  }
+  .page.personal:has(>.crear-reserva-rail)>.tabs-personal{
+    grid-row:4;
+    position:static;
+    left:auto;right:auto;bottom:auto;
+    z-index:30;
+    min-height:calc(64px + env(safe-area-inset-bottom));
+  }
+  .page.personal:has(>.crear-reserva-rail)>.tabs-personal ul{min-height:64px}
+  .crear-reserva-rail .crear-fab{
+    position:relative;
+    inset:auto;
+    display:grid;
+    place-items:center;
+    width:48px;
+    height:48px;
+    margin:0;
+    border-radius:50%;
+    font:400 34px/1 var(--sans);
+  }
+  .reservas-hub .hub-tabs{
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:4px;
+    width:100%;
+    overflow:visible;
+    padding:5px 0;
+  }
+  .reservas-hub .hub-tabs button{
+    display:flex;
+    flex:initial;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:1px 3px;
+    min-width:0;
+    width:100%;
+    min-height:48px;
+    padding:4px 2px;
+    font-size:11px;
+    line-height:1.12;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    text-align:center;
+  }
+  .reservas-hub .hub-tabs .hub-n{min-width:18px;height:18px;padding:0 4px;font-size:11px}
+  .reservas-hub .reserva-caja{width:100%;min-width:0}
+  .reserva-caja-identidad .pp-hab{font-size:19px}
+  .reserva-caja .pp-num{font-size:11px}
+  .reserva-caja .reserva-icono{width:48px;height:48px}
+  .rg-cab{grid-template-columns:minmax(0,1fr) 48px;align-items:start}
+  .rg-cab .rg-tit{grid-column:1;grid-row:1}
+  .rg-cab .rg-editar{grid-column:2;grid-row:1;width:48px;min-height:48px;justify-self:end}
+  .rg-cab .rg-det,.rg-cab .rg-plata{grid-column:1/-1}
+}
+@media (max-width:350px){
+  .reservas-hub .hub-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .reservas-hub .hub-tabs button{min-height:44px;font-size:12px;padding:5px 7px}
+}
+@media (min-width:761px){
+  .page.personal:has(>.crear-reserva-rail)>.crear-reserva-rail{
+    position:fixed;
+    right:max(18px,calc((100vw - 560px)/2 + 18px));
+    bottom:calc(76px + env(safe-area-inset-bottom));
+    z-index:25;
+  }
+  .crear-reserva-rail .crear-fab{
+    position:relative;
+    inset:auto;
+    display:grid;
+    place-items:center;
+    width:56px;
+    height:56px;
+    margin:0;
+    font-size:36px;
+  }
+  .reservas-hub .hub-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}
+  .reservas-hub .hub-tabs button{flex:initial;min-width:0;white-space:normal}
+}
