@@ -1077,7 +1077,7 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 
 /* Ajustes de la navegación y tarjetas en móvil: ninguna acción reduce el ancho del contenido. */
 @media (max-width:760px){
-  .reservas-hub .hub-tabs{
+  .hub-tabs{
     display:grid;
     grid-template-columns:repeat(2,minmax(0,1fr));
     flex-wrap:wrap;
@@ -1085,7 +1085,7 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
     gap:6px;
     padding:6px 0;
   }
-  .reservas-hub .hub-tabs button{
+  .hub-tabs button{
     min-width:0;
     width:100%;
     white-space:normal;
