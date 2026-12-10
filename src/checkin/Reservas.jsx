@@ -105,7 +105,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
     const motivo = motivoBloqueoReserva(x);
     const editar = tipo === 'anotada' ? onEditarAnotada : onEditarReserva;
     return (
-      <button type="button" className="reserva-icono reserva-editar" aria-label={`Corregir reserva ${x.numero != null ? numeroTexto(x) : ''} · habitación ${x.habitacion}`}
+      <button type="button" className="reserva-icono reserva-editar" aria-label="Corregir reserva"
         title={!habilitado ? motivo : 'Corregir reserva'} onClick={() => editar?.(x)} disabled={!editar || !habilitado || trabajando === (tipo === 'anotada' ? `a${x.id}` : x.id)}>
         <Icon name="lapiz" size={22} sw={1.9} />
       </button>
