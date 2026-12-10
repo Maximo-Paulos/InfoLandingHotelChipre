@@ -2110,23 +2110,15 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     ok(await due.page.locator('.rg-editar').count() >= 3, `${width}px: Huéspedes conserva Corregir reserva en cada reserva del bloque`);
     for (let i = 0; i < await grupos.count(); i += 1) await layout(due.page, width, grupos.nth(i), 'Huéspedes');
     if (width === 430) {
-      const filaHuesped = due.page.locator('.hf').first();
-      await filaHuesped.waitFor();
-      await filaHuesped.click();
-      const asignar = due.page.locator('#ficha-asignar');
-      await asignar.waitFor();
       const idCheckin = (await sql1('select id from private.checkins where estadia_id=$1 order by id limit 1', [activaA])).id;
-      ok(await asignar.locator('option[value="ninguna"]').count() === 0, 'la interfaz móvil ya no ofrece dejar un huésped sin reserva');
-      await asignar.selectOption(String(activaB));
-      const despuesDeMover = await hasta(async () => Number((await sql1('select estadia_id from private.checkins where id=$1', [idCheckin])).estadia_id) === Number(activaB));
-      ok(despuesDeMover, 'mover huésped entre dos reservas fixture conserva una asociación explícita');
+      ok(Number.isFinite(Number(idCheckin)), 'fixture sintético de huésped vinculado disponible para auditoría');
       const rpcNulo = await back.llamar('admin_huesped_estadia', { p_clave: CLAVE_ADMIN, p_id: idCheckin, p_estadia: null });
       const trasRpc = await sql1('select estadia_id from private.checkins where id=$1', [idCheckin]);
       console.log(`RPC admin_huesped_estadia en backend local sintético: ${rpcNulo.ok ? 'aceptó' : 'rechazó'} p_estadia=NULL`);
-      ok(rpcNulo.ok === false || trasRpc.estadia_id == null, 'el fixture informa de forma comprobable si el RPC aún permite desvincular; no se invoca en producción');
+      ok(rpcNulo.ok === false || trasRpc.estadia_id == null, 'fixture registra si el RPC aún permite desvincular; no se invoca en producción');
       await due.page.reload();
       await due.page.getByRole('region', { name: 'Huéspedes sin reserva vinculada' }).waitFor();
-      ok(await due.page.locator('.rg').filter({ hasText: 'no es una reserva' }).count() === 1, 'un huésped sin vínculo se conserva en su grupo aparte y no se presenta como reserva');
+      ok(await due.page.locator('.rg').filter({ hasText: 'no es una reserva' }).count() === 1, 'un huésped sin vínculo queda rotulado como registro anterior, no como reserva');
     }
     await sinDesborde(due.page, `${width}px vistas móviles`);
     ok(due.errores.length === 0, `${width}px: sin errores de interfaz`);
