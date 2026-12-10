@@ -64,6 +64,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
   }, [cargar, version]);
 
   const c = useMemo(() => clasificarHub(datos, buscar), [datos, buscar]);
+  const habitacionesEstadia = useMemo(() => clasificarEstadiasActivas(c.enEstadia).habitacionesVigentes, [c.enEstadia]);
   const k = useMemo(() => controlLlegadas(datos), [datos]);
   const pares = useMemo(() => repetidas(datos), [datos]); // parejas que pueden ser la misma reserva cargada dos veces
   const par = useMemo(() => parecidas(datos), [datos]); // para cada reserva, con cuáles se parece
@@ -239,7 +240,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
             {pestanas.map((p) => (
               <button key={p.id} type="button" role="tab" id={`hub-tab-${p.id}`} aria-selected={pestana === p.id} aria-controls="hub-panel" tabIndex={pestana === p.id ? 0 : -1}
                 ref={(el) => { botones.current[p.id] = el; }} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
-                {p.texto}{p.id !== 'historial' && <span className="hub-n">{c.conteo[p.id]}</span>}
+                {p.texto}{p.id !== 'historial' && <span className="hub-n">{p.id === 'estadia' ? habitacionesEstadia : c.conteo[p.id]}</span>}
               </button>
             ))}
           </div>
