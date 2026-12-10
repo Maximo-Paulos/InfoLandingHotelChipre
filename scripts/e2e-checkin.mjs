@@ -2007,14 +2007,14 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
   const guardarAnotada = async (titular, ingreso, habitacion) => back.llamar('recepcion_anotada_guardar', {
     p_clave: CLAVE_RECEPCION, p_id: null, p_titular: titular, p_ingreso: ingreso, p_habitacion: habitacion,
     p_noches: 1, p_categoria: categoria, p_canal: canal, p_huespedes: 1, p_efectivo: 1000,
-    p_transferencia: 0, p_usd: 0, p_sena: 0, p_fecha_sena: null, p_nota: null
+    p_transferencia: null, p_usd: null, p_sena: 0, p_fecha_sena: null, p_nota: null
   });
   for (const [titular, ingreso, habitacion] of [
     ['QA-Falta-1', hoy, '901'], ['QA-Falta-2', hoy, '902'],
     ['QA-Proxima-1', manana, '903'], ['QA-Proxima-2', manana, '904']
   ]) {
     const creada = await guardarAnotada(titular, ingreso, habitacion);
-    ok(creada.ok === true, `se crea fixture anotada ${titular}`);
+    ok(creada.ok === true, `se crea fixture anotada ${titular}: ${JSON.stringify(creada)}`);
   }
   let fixtureN = 0;
   const crearActiva = async (habitacion) => {
@@ -2024,7 +2024,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     });
     if (!r.ok) throw new Error('no se pudo preparar fixture activa');
     fixtureN += 1;
-    await huespedPorApi({ nombre: 'QA', apellido: `Huesped-${fixtureN}`, email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN) });
+    await huespedPorApi({ nombre: 'QA', apellido: 'Prueba', email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN) });
     return r.id;
   };
   await crearActiva('905');
