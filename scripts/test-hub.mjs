@@ -1,7 +1,7 @@
 // Las cuentas de la pantalla «Reservas»: qué reserva va en cada pestaña (dueño: Próximas, Falta llegar, En estadía, Historial, Repetidas, Eliminadas; recepción: lo operativo), el cartel de «qué falta llegar»
 // y los textos. Cerrar el registro de huéspedes NO es la salida. Sin pantalla ni red.
 //   node scripts/test-hub.mjs
-import { PESTANAS, PESTANAS_RECEPCION, candidatasDe, cierreTexto, clasificarHub, compararNombres, controlLlegadas, diasEntre, dudaTexto, indicadoresEstadia, motivosTexto, pestanasPara, parecidaTexto, parecidas, repetidas } from '../src/checkin/hub.js';
+import { PESTANAS, PESTANAS_RECEPCION, candidatasDe, cierreTexto, clasificarHub, clasificarEstadiasActivas, compararNombres, controlLlegadas, diasEntre, dudaTexto, indicadoresEstadia, motivosTexto, pestanasPara, parecidaTexto, parecidas, repetidas } from '../src/checkin/hub.js';
 
 let fallas = 0;
 const ok = (c, m) => { console.log(`${c ? 'OK    ' : 'FALLA '}${m}`); if (!c) fallas += 1; };
@@ -175,5 +175,19 @@ ok(clasificarHub(conNumero).eliminadas.length === 2 && clasificarHub(conNumero).
 ok(clasificarHub(conNumero, '45').eliminadas.map((x) => x.id).join() === '8' && clasificarHub(conNumero, '202').eliminadas.map((x) => x.id).join() === '7', 'y se buscan por número o por habitación');
 ok(clasificarHub(datos).eliminadas.length === 0 && clasificarHub(undefined).conteo.eliminadas === 0, 'si la base no manda eliminadas (recepción), la pestaña queda vacía');
 
+console.log('\n== 11. En estadía: verificación separada y habitaciones únicas');
+const activasSinteticas = [
+  { id: 1, habitacion: '101', salida: '2026-11-21', dias_salida: 1, con_checkin: 1 },
+  { id: 2, habitacion: '101', salida: '2026-11-20', dias_salida: 0, con_checkin: 2 },
+  { id: 3, habitacion: '102', salida: '2026-11-19', dias_salida: -1, con_checkin: 1 },
+  { id: 4, habitacion: '103', salida: null, dias_salida: null, con_checkin: 1 },
+  { id: 5, habitacion: '104', salida: '2026-11-22', dias_salida: 2, con_checkin: 1 },
+  { id: 6, habitacion: '105', salida: 'dato-invalido', dias_salida: Number.NaN, con_checkin: 1 },
+  { id: 5, habitacion: '104', salida: '2026-11-22', dias_salida: 2, con_checkin: 1 }
+];
+const activas = clasificarEstadiasActivas(activasSinteticas);
+ok(activas.confirmadas.map((x) => x.id).join() === '1,2,5' && activas.porVerificar.map((x) => x.id).join() === '3,4,6', 'separar estadías confirmadas de salidas pasadas y fechas desconocidas/inválidas; deduplicar solo identidad idéntica');
+ok(activas.habitacionesVigentes === 2, 'contar habitaciones únicas vigentes aunque haya dos reservas distintas asociadas a la misma habitación');
+ok(activas.totalReservas === 6, 'conservar distintas reservas y no recortar el listado al número de habitaciones');
 console.log(fallas ? `\n${fallas} fallas` : '\nTodo bien');
 process.exit(fallas ? 1 : 0);

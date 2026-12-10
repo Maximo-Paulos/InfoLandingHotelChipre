@@ -18,7 +18,7 @@ const datos = { hoy: '2026-12-03', salidas: [S(1, -3), S(2, -1), S(3, 0), S(4, 0
 console.log('\n== 1. Qué va en cada sección');
 ok(SECCIONES.map((x) => x.id).join() === 'hoy,salidasHoy,manana,pasado,proximas,atrasadas,sinfecha,salieron', 'pendientes y salidas confirmadas de hoy son las dos primeras secciones; el histórico queda disponible');
 const c = clasificarSalidas(datos);
-ok(JSON.stringify(ids(c.atrasadas)) === '[1,2]', 'atrasadas: las que tenían que salir antes de hoy, la más atrasada primero');
+ok(JSON.stringify(ids(c.atrasadas)) === '[2,1]', 'atrasadas: la salida prevista más cercana a hoy primero; la fecha más antigua después');
 ok(JSON.stringify(ids(c.hoy)) === '[3,4]' && JSON.stringify(ids(c.manana)) === '[5]' && JSON.stringify(ids(c.pasado)) === '[6]' && JSON.stringify(ids(c.proximas)) === '[7,8]', 'hoy, mañana, pasado mañana y más adelante (3 días o más)');
 ok(JSON.stringify(ids(c.salidasHoy)) === '[9]' && JSON.stringify(ids(c.salieron)) === '[10]', 'las salidas con fecha real de hoy aparecen aparte; las anteriores quedan en histórico');
 ok(c.conteo.atrasadas === 2 && c.conteo.hoy === 2 && c.conteo.salidasHoy === 1 && c.conteo.salieron === 1 && c.conteo.proximas === 2 && c.conteo.sinfecha === 1 && JSON.stringify(ids(c.sinfecha)) === '[20]', 'las cantidades de cada sección; la reserva vieja sin salida conocida está aparte (no se inventa su salida)');

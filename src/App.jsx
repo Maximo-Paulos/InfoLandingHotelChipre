@@ -19,7 +19,7 @@ const AdminLlegadas = lazy(() => import('./admin/AdminLlegadas.jsx'));
 const Entrar = lazy(() => import('./Entrar.jsx'));
 const cargando = <div className="page"><main className="card"><p style={{ margin: 0 }} role="status">Cargando…</p></main></div>;
 
-const leerHash = () => location.hash.replace(/^#\/?/, '').split('?')[0];
+const leerHash = () => location.hash.replace(/^#\/?/, '');
 
 function useHash() {
   const [hash, setHash] = useState(leerHash);
@@ -59,7 +59,8 @@ export function Pantalla({ ruta }) {
 }
 
 export default function App() {
-  const hash = useHash();
+  const hashCompleto = useHash();
+  const hash = hashCompleto.split('?')[0];
   const esAdmin = hash === 'admin' || hash.startsWith('admin/');
   const esRecepcion = hash === 'recepcion' || hash.startsWith('recepcion/');
   const esEntrar = hash === 'entrar';
@@ -78,7 +79,7 @@ export default function App() {
     <ToastContext.Provider value={toast}>
       <Suspense fallback={cargando}>
         {esEntrar && <Entrar />}
-        {esRecepcion && <Recepcion vista={hash === 'recepcion/huespedes' ? 'huespedes' : hash === 'recepcion/salidas' ? 'salidas' : 'reservas'} />}
+        {esRecepcion && <Recepcion vista={hash === 'recepcion/huespedes' ? 'huespedes' : hash === 'recepcion/salidas' ? 'salidas' : 'reservas'} abrirRapida={new URLSearchParams(hashCompleto.split('?')[1] ?? '').get('crear') === 'rapida'} />}
         {!esRecepcion && esAdmin && ruta === '' && <AdminInicio />}
         {!esRecepcion && esAdmin && ruta === 'huespedes' && <AdminHuespedes />}
         {!esRecepcion && esAdmin && ruta === 'estadisticas' && <Estadisticas />}

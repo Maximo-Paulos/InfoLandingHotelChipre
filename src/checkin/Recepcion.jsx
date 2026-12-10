@@ -17,6 +17,7 @@ import EditarHuesped from './EditarHuesped.jsx';
 import ExtenderEstadia from './ExtenderEstadia.jsx';
 import { ventaDeHoy } from './Llegadas.jsx';
 import Modal from './Modal.jsx';
+import CrearReservaMenu from './CrearReservaMenu.jsx';
 import Planilla from './Planilla.jsx';
 import ReservaForm, { cobroLinea, detalleTexto, hoyAR, huespedesTexto, plata } from './ReservaForm.jsx';
 import { paraUnir } from './hub.js';
@@ -34,12 +35,12 @@ const CADA_MS = 3000;
 // Recepción también anota reservas (por ejemplo, al que llega de la calle sin reserva) y corrige las llegadas que ve; cancelar es solo del dueño, por eso acá no hay ningún botón de cancelar una llegada.
 // Cerrar una reserva a la que vino menos gente de la esperada puede recepción; reabrirla, solo el dueño.
 // La sesión queda abierta en el dispositivo (ver sesion.js).
-export default function Recepcion({ vista = 'reservas' }) {
+export default function Recepcion({ vista = 'reservas', abrirRapida = false }) {
   useNoIndexar('Recepción');
   const [sesion, setSesion] = useState(leerSesion); // { token, rol } o null
   const salir = useCallback(() => { cerrarSesion(); setSesion(null); }, []);
   if (!sesion) return <Ingreso alEntrar={setSesion} />;
-  return <Panel clave={sesion.token} rol={sesion.rol} vista={vista} salir={salir} />;
+  return <Panel clave={sesion.token} rol={sesion.rol} vista={vista} salir={salir} abrirRapida={abrirRapida} />;
 }
 
 function Ingreso({ alEntrar }) {
@@ -76,7 +77,7 @@ function Ingreso({ alEntrar }) {
   );
 }
 
-function Panel({ clave, rol, vista, salir }) {
+function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const [estado, setEstado] = useState(null); // la última respuesta + { recibido }
   const [error, setError] = useState('');
   const [editando, setEditando] = useState(null);
@@ -102,6 +103,12 @@ function Panel({ clave, rol, vista, salir }) {
   const reloj = useRef(null);
   const ultimoVencido = useRef(0);
   const duplicadaAvisada = useRef(''); // la habitación por la que ya se avisó «ya hay una reserva anotada»: a la segunda vez se crea igual
+
+  useEffect(() => {
+    if (!abrirRapida || estado?.activo == null) return;
+    if (estado.activo) setRapida(true);
+    else setAviso('El check-in digital está apagado. El dueño puede activarlo desde su panel.');
+  }, [abrirRapida, estado?.activo]);
 
   const refrescar = useCallback(async () => {
     try {
@@ -474,19 +481,6 @@ function Panel({ clave, rol, vista, salir }) {
     setVersion((v) => v + 1);
     return { ok: true };
   };
-  // Repetir: arma una reserva NUEVA con los datos de otra (la misma habitación, noches, canal y precio); el dueño elige la fecha. No toca la original.
-  const repetirReserva = (x) => {
-    const cat = (estado?.categorias ?? []).find((k) => k.nombre === x.categoria);
-    const can = (estado?.canales ?? []).find((k) => k.nombre === x.canal);
-    setAviso('');
-    duplicadaAvisada.current = '';
-    setAnotando({
-      repetir: true, id: null, titular: x.titular ?? '', habitacion: x.habitacion, noches: x.noches ?? '', esperados: x.esperados ?? 1,
-      categoria_id: x.categoria_id ?? cat?.id ?? null, categoria: x.categoria, canal_id: x.canal_id ?? can?.id ?? null, canal: x.canal, canal_cobra: x.canal_cobra ?? can?.cobra,
-      precio_efectivo: x.precio_efectivo ?? (x.moneda === 'ARS' || x.moneda == null ? x.monto : null), precio_transferencia: x.precio_transferencia ?? null, precio_usd: x.precio_usd ?? (x.moneda === 'USD' ? x.monto : null),
-      sena: 0, fecha_ingreso: hoyAR(), nota: null
-    });
-  };
   const guardarManualEditar = async (datos) => {
     const res = await adminCheckinManualEditar(clave, editandoMano.id, datos);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
@@ -632,8 +626,9 @@ function Panel({ clave, rol, vista, salir }) {
             )}
             <Reservas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} edicionActiva={Boolean(estado?.config?.edicion_activa)} edicionMin={estado?.config?.edicion_min ?? 10} apagado={!activo} trabajando={trabajando}
               onAbrir={(a) => { setAviso(''); setHaciendoCheckin(a); }} onAnotar={() => { setAviso(''); duplicadaAvisada.current = ''; setAnotando('nueva'); }} onRapida={() => { setAviso(''); duplicadaAvisada.current = ''; setRapida(true); }}
+              onEditarAnotada={(a) => { setAviso(''); setAnotando(a); }}
               onDarCodigo={darCodigo} onCerrar={cerrarEstadia} onReabrir={reabrirEstadia} onEliminar={eliminarReserva} onRestaurar={restaurarReserva} onUnificar={setUnificando} onDescartar={descartarPar}
-              onCheckinMano={(x) => { setAviso(''); setCargandoMano(x); }} onCronologia={setCronologia} onRepetir={repetirReserva} onEditarReserva={abrirEditorReserva} />
+              onCheckinMano={(x) => { setAviso(''); setCargandoMano(x); }} onCronologia={setCronologia} onEditarReserva={abrirEditorReserva} />
           </>
         )}
 

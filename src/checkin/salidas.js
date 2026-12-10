@@ -35,7 +35,7 @@ export const SECCIONES = [
   { id: 'proximas', texto: 'Más adelante', ayuda: 'Salen dentro de 3 días o más.' },
   { id: 'atrasadas', texto: 'Salida no registrada', ayuda: 'La fecha prevista ya pasó y no hay salida confirmada. Eso no significa que sigan alojados. No marques una salida si no la podés verificar.' },
   { id: 'sinfecha', texto: 'Sin fecha de salida', ayuda: 'Reservas viejas sin las noches cargadas: no se puede calcular cuándo salen (no se inventa). El dueño puede completar el dato que conozca.' },
-  { id: 'salieron', texto: 'Ya salieron', ayuda: 'Las que ya se tildaron como salidas.' }
+  { id: 'salieron', texto: 'Historial', ayuda: 'Salidas registradas dentro del período disponible para esta cuenta; no representa un archivo fuera de las fechas que trae el sistema.' }
 ];
 
 // Cuántos son (huéspedes) en una lista de salidas.
@@ -59,7 +59,8 @@ export function clasificarSalidas(datos, buscar = '') {
     else if (s.dias_para === 2) c.pasado.push(s);
     else c.proximas.push(s);
   }
-  c.atrasadas.sort((a, b) => a.dias_para - b.dias_para || a.id - b.id);
+  // Las salidas sin registrar más cercanas a hoy quedan primero; las desconocidas se muestran aparte.
+  c.atrasadas.sort((a, b) => b.dias_para - a.dias_para || a.id - b.id);
   const fechaEvento = (s) => {
     const t = Date.parse(s.salio_en);
     return Number.isFinite(t) ? t : null;
@@ -74,6 +75,16 @@ export function clasificarSalidas(datos, buscar = '') {
   c.salieron.sort(ordenarEventos);
   const conteo = Object.fromEntries(SECCIONES.map((x) => [x.id, c[x.id].length]));
   return { ...c, conteo };
+}
+
+// Agrupa para navegación sin cambiar la clasificación ni perder los accesos a fechas anteriores.
+export function salidasPorPestana(c) {
+  return {
+    hoy: ['hoy', 'salidasHoy'],
+    proximas: ['manana', 'pasado', 'proximas'],
+    sinRegistrar: ['atrasadas', 'sinfecha'],
+    historial: ['salieron']
+  };
 }
 
 // El cartel de arriba: salidas pendientes de hoy. Los casos previos no cambian la prioridad.

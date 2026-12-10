@@ -1937,13 +1937,65 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   const filaRecep = rec.page.locator('.pp-card', { hasText: '107' });
   await filaRecep.waitFor();
   const corregirRecep = filaRecep.getByRole('button', { name: 'Corregir reserva' });
-  ok(await corregirRecep.isDisabled() && (await filaRecep.innerText()).includes('Pasaron los 10 minutos para recepción')
+  ok(await corregirRecep.isDisabled() && /Pasaron los 10 minutos para recepción/.test(await corregirRecep.getAttribute('title') ?? '')
     && await filaRecep.getByRole('button', { name: 'Corregir habitación' }).count() === 0,
     'recepción conserva su límite de 10 minutos y no ve una segunda acción');
   ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el bloqueo de recepción no modifica la reserva');
   ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
   await rec.ctx.close();
 });
+
+await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creación (solo fixtures)', async () => {
+  await reiniciar();
+  await configurar({ activo: true, codigo_seg: 300, usos_max: 20, foto_url: `${back.url}/apps-script/exec` });
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  for (const width of [390, 320]) {
+    const due = await contexto({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+    await entrarAdmin(due.page, '#/admin');
+    await due.page.getByRole('heading', { name: 'Inicio' }).waitFor();
+    await due.page.getByRole('button', { name: 'Crear reserva' }).tap();
+    const sheet = due.page.getByRole('dialog', { name: 'Crear reserva' });
+    await sheet.waitFor();
+    ok(await sheet.getByRole('button', { name: /Crear reserva con nombre/ }).isVisible() && await sheet.getByRole('button', { name: /Reserva rápida/ }).isVisible(), `${width}px: Inicio abre la hoja con los dos flujos existentes`);
+    await sheet.getByRole('button', { name: /Crear reserva con nombre/ }).tap();
+    await due.page.getByRole('heading', { name: 'Reservas anotadas' }).waitFor();
+    await due.page.getByRole('button', { name: 'Anotar una reserva' }).tap();
+    await due.page.getByRole('heading', { name: 'Anotar una reserva' }).waitFor();
+    await due.page.getByRole('button', { name: 'Cancelar' }).tap();
+    await due.page.goto(BASE + '#/recepcion');
+    await due.page.getByRole('heading', { name: 'Reservas' }).waitFor();
+    await due.page.getByRole('button', { name: 'Crear reserva' }).tap();
+    await due.page.getByRole('dialog', { name: 'Crear reserva' }).getByRole('button', { name: /Reserva rápida/ }).tap();
+    await due.page.getByRole('heading', { name: 'Reserva rápida \(sin nombre\)' }).waitFor();
+    await due.page.getByRole('button', { name: 'Cancelar' }).tap();
+    const tabsRes = due.page.getByRole('tablist', { name: 'Secciones de reservas' });
+    ok(await tabsRes.getByRole('tab', { name: /Falta llegar/ }).isVisible() && await tabsRes.getByRole('tab', { name: /En estadía/ }).isVisible() && await tabsRes.getByRole('tab', { name: /Próximas/ }).isVisible() && await tabsRes.getByRole('tab', { name: /Historial/ }).isVisible(), `${width}px: Reservas mantiene tabs operativas e Historial del dueño`);
+    await tabsRes.getByRole('tab', { name: /Historial/ }).tap();
+    ok(await due.page.getByRole('button', { name: 'Repetidas' }).isVisible() && await due.page.getByRole('button', { name: 'Repetir', exact: true }).count() === 0, `${width}px: conserva la revisión Repetidas y quita la acción Repetir`);
+    await due.page.goto(BASE + '#/recepcion/salidas');
+    await due.page.getByRole('heading', { name: 'Salidas' }).waitFor();
+    const tabsSal = due.page.getByRole('tablist', { name: 'Secciones de salidas' });
+    const tabsSalDom = tabsSal.locator('[role=tab]');
+    const etiquetasSal = (await tabsSalDom.allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim().replace(/\s+\d+$/, ''));
+    ok(etiquetasSal.join() === 'Hoy,Próximas,Sin registrar,Historial', `${width}px: Salidas conserva las cuatro pestañas en su orden`);
+    const tabHistorialSal = tabsSalDom.nth(3);
+    await tabHistorialSal.scrollIntoViewIfNeeded();
+    ok(await tabHistorialSal.isVisible(), `${width}px: Historial se alcanza desplazando la barra de Salidas`);
+    ok(await tabsSalDom.nth(0).getAttribute('aria-selected') === 'true', `${width}px: Salidas abre Hoy por defecto para el enlace de avisos`);
+    const tabHoy = tabsSalDom.nth(0);
+    await tabHoy.focus();
+    await due.page.keyboard.press('ArrowRight');
+    ok(await tabsSalDom.nth(1).getAttribute('aria-selected') === 'true', `${width}px: ArrowRight recorre las pestañas y actualiza el panel`);
+    await due.page.keyboard.press('Home');
+    ok(await tabHoy.getAttribute('aria-selected') === 'true', `${width}px: Home vuelve a la primera pestaña`);
+    const layoutTabs = await due.page.evaluate(() => { const e = document.querySelector('.hub-tabs'); return { doc: document.documentElement.scrollWidth, width: document.documentElement.clientWidth, tabsScroll: e.scrollWidth, tabsClient: e.clientWidth }; });
+    ok(layoutTabs.doc <= layoutTabs.width + 1 && layoutTabs.tabsScroll >= layoutTabs.tabsClient, `${width}px: el desplazamiento queda dentro de la barra de pestañas, sin ensanchar la página`);
+    const desborde = await due.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+    ok(desborde, `${width}px: las pestañas no generan desborde horizontal de página`);
+    await due.ctx.close();
+  }
+});
+
 await navegador.close();
 web.close();
 await back.cerrar();

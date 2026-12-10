@@ -35,6 +35,23 @@ export function indicadoresEstadia(e) {
   };
 }
 
+// Mantiene cada reserva visible, pero separa las que requieren revisión y calcula habitaciones
+// únicas usando solo estadías con check-in y salida prevista hoy o después. No es inventario físico.
+export function clasificarEstadiasActivas(items = []) {
+  const vistas = new Set();
+  const unicas = items.filter((e) => {
+    const id = e?.id == null ? null : String(e.id);
+    if (id == null) return true;
+    if (vistas.has(id)) return false;
+    vistas.add(id);
+    return true;
+  }).filter((e) => Number(e.con_checkin) > 0 && !e.salio_en);
+  const confirmadas = unicas.filter((e) => e.salida && e.dias_salida != null && Number.isFinite(Number(e.dias_salida)) && Number(e.dias_salida) >= 0);
+  const porVerificar = unicas.filter((e) => !e.salida || e.dias_salida == null || !Number.isFinite(Number(e.dias_salida)) || Number(e.dias_salida) < 0);
+  const habitaciones = new Set(confirmadas.map((e) => String(e.habitacion ?? '').trim()).filter(Boolean));
+  return { confirmadas, porVerificar, habitacionesVigentes: habitaciones.size, totalReservas: unicas.length };
+}
+
 // Reparte las reservas en las pestañas (aplicando el buscador, si hay algo escrito):
 //   proximas  → las anotadas que llegan de mañana en adelante
 //   faltan    → todavía no llegó nadie: las anotadas de hoy o atrasadas que no empezaron el check-in, y las que tienen el código dado y no entró nadie (sin ingresos)
