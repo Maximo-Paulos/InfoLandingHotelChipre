@@ -5,6 +5,7 @@ import { diaTexto } from './cronologia.js';
 import { candidatasDe, cierreTexto, clasificarEstadiasActivas, clasificarHub, controlLlegadas, dudaTexto, indicadoresEstadia, motivosTexto, parecidaTexto, parecidas, pestanasPara, repetidas } from './hub.js';
 import Historial from './Historial.jsx';
 import CrearReservaMenu from './CrearReservaMenu.jsx';
+import CrearReservaRail from './CrearReservaRail.jsx';
 import { cuando, fechaCorta } from './Llegadas.jsx';
 import { agruparPorDia, ingresoTexto, numeroTexto } from './proximas.js';
 import { nochesTexto, plata } from './ReservaForm.jsx';
@@ -99,79 +100,100 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
     : !x.creado || !Number.isFinite(Date.parse(x.creado))
       ? 'No hay una fecha de alta confiable; solo el dueño puede corregir.'
       : `Pasaron los ${edicionMin} minutos para recepción; solo el dueño puede corregir.`;
-  const contextuales = (x, tipo, claveTrab) => (
-    <details className="pp-mas">
-      <summary>Más opciones</summary>
-      <div className="pp-mas-lista">
-        <button type="button" className="btn mini claro" onClick={() => onCronologia({ tipo: tipo === 'anotada' ? 'a' : 'e', id: x.id })}>Cronología</button>
-        {dueno && <button type="button" className="btn mini claro" onClick={() => onEliminar({ tipo, ...x })} disabled={trabajando === claveTrab}>{trabajando === claveTrab ? 'Un momento…' : 'Eliminar'}</button>}
+  const botonEdicion = (x, tipo) => {
+    const habilitado = puedeEditarReserva(x);
+    const motivo = motivoBloqueoReserva(x);
+    const editar = tipo === 'anotada' ? onEditarAnotada : onEditarReserva;
+    return (
+      <button type="button" className="reserva-icono reserva-editar" aria-label="Corregir reserva"
+        title={!habilitado ? motivo : 'Corregir reserva'} onClick={() => editar?.(x)} disabled={!editar || !habilitado || trabajando === (tipo === 'anotada' ? `a${x.id}` : x.id)}>
+        <Icon name="lapiz" size={22} sw={1.9} />
+      </button>
+    );
+  };
+  const cabeceraReserva = (x, tipo, estado) => (
+    <header className="reserva-caja-cab">
+      <div className="reserva-caja-identidad">
+        <b className="pp-hab">Hab. {x.habitacion}</b>
+        {x.numero != null && <span className="pp-num">{numeroTexto(x)}</span>}
+        <span className="reserva-caja-estado">{estado}</span>
       </div>
-    </details>
+      {botonEdicion(x, tipo)}
+    </header>
+  );
+  const contextuales = (x, tipo, claveTrab) => (
+    <footer className="reserva-caja-pie">
+      <button type="button" className="reserva-icono reserva-cronologia" aria-label={`Ver cronología de ${x.numero != null ? numeroTexto(x) : 'la reserva'}`}
+        title="Cronología" onClick={() => onCronologia({ tipo: tipo === 'anotada' ? 'a' : 'e', id: x.id })}>
+        <Icon name="diario" size={22} sw={1.8} />
+      </button>
+      {dueno && (
+        <button type="button" className="reserva-icono reserva-eliminar" aria-label={`Eliminar ${x.numero != null ? numeroTexto(x) : 'reserva'}`}
+          title={trabajando === claveTrab ? 'Eliminando…' : 'Eliminar'} onClick={() => onEliminar({ tipo, ...x })} disabled={trabajando === claveTrab}>
+          <Icon name="papelera" size={22} sw={1.8} />
+        </button>
+      )}
+    </footer>
   );
 
-  // Una reserva anotada que todavía no empezó el check-in: se toca para ver la habitación, cobrar y hacer el check-in.
-  // Si en esa misma habitación ya hay una reserva abierta aparte (sin anotada), puede que sea la misma persona y la anotada quedó duplicada: se avisa y el detalle pide decidirlo.
+  // Cada reserva es una tarjeta autocontenida. Los huéspedes previstos no se inventan: se muestran solo los nombres que ya constan.
   const filaAnotada = (a) => {
     const candidatas = candidatasDe(a, pares);
     const otras = par[`a${a.id}`] ?? [];
     return (
-      <li key={a.id} className="pp-item">
-        <div className="pp-item-head">
-        <button type="button" className={`pp-fila${a.dias_para < 0 ? ' pasada' : ''}${candidatas.length || otras.length ? ' duda' : ''}`} onClick={() => onAbrir({ ...a, candidatas })}>
-          <span className="pp-datos">
-            <span className="pp-cab"><b className="pp-hab">Hab. {a.habitacion}</b><span className="pp-titular">{a.titular}</span>{a.numero != null && <span className="pp-num">{numeroTexto(a)}</span>}</span>
-            <span className="pp-det">{[nochesTexto(a.noches), personas(a.esperados), a.categoria].filter(Boolean).join(' · ')}</span>
-            <span className="pp-det">Llegada prevista {fechaCorta(a.fecha_ingreso)}</span>
-            {a.dias_para < 0 && <span className="pp-estado">Todavía no llegó</span>}
-            {candidatas.length > 0 && <span className="pp-duda">{dudaTexto(candidatas, a.habitacion)} Tocá para verla.</span>}
-            {candidatas.length === 0 && otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras, dueno)}</span>}
-          </span>
-          <Icon name="adelante" size={22} sw={2} />
-        </button>
-        {onEditarAnotada && <button type="button" className="btn mini claro pp-corregir" onClick={() => onEditarAnotada(a)} disabled={!puedeEditarReserva(a)} title={!puedeEditarReserva(a) ? motivoBloqueoReserva(a) : undefined}>Corregir reserva</button>}
-        </div>
-        <div className="pp-solo">
-          <button type="button" className="btn mini" onClick={() => onAbrir({ ...a, candidatas })} disabled={apagado}>Dar código</button>
-          {dueno && <button type="button" className="btn mini" onClick={() => onCheckinMano({ tipo: 'anotada', ...a })} disabled={trabajando === `a${a.id}`}>Check-in a mano</button>}
+      <li key={a.id} className={`pp-item reserva-caja${candidatas.length || otras.length ? ' duda' : ''}`}>
+        {cabeceraReserva(a, 'anotada', a.dias_para < 0 ? 'Llegada pendiente' : 'Próxima')}
+        <div className="reserva-caja-cuerpo">
+          <b className="reserva-caja-titular">{a.titular || 'Reserva anotada'}</b>
+          <span className="pp-det">{[nochesTexto(a.noches), a.categoria].filter(Boolean).join(' · ')}</span>
+          <span className="pp-det">Llegada prevista {fechaCorta(a.fecha_ingreso)}</span>
+          <span className="pp-det">{Number(a.esperados) === 1 ? '1 huésped previsto' : `${a.esperados} huéspedes previstos`} · Sin check-in</span>
+          {a.dias_para < 0 && <span className="pp-estado">Todavía no llegó</span>}
+          {candidatas.length > 0 && <span className="pp-duda">{dudaTexto(candidatas, a.habitacion)} Revisá las reservas parecidas.</span>}
+          {candidatas.length === 0 && otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras, dueno)}</span>}
+          <div className="reserva-caja-acciones">
+            <button type="button" className="btn mini" onClick={() => onAbrir({ ...a, candidatas })} disabled={apagado}>Dar código</button>
+            {dueno && <button type="button" className="btn mini claro" onClick={() => onCheckinMano({ tipo: 'anotada', ...a })} disabled={trabajando === `a${a.id}`}>Check-in a mano</button>}
+          </div>
         </div>
         {contextuales(a, 'anotada', `a${a.id}`)}
       </li>
     );
   };
 
-  // Una reserva armada a la que todavía no entró nadie (se dio el código): se le puede volver a dar código; el dueño también puede cargarle el check-in a mano.
   const filaSinIngreso = (e) => {
     const ocupado = trabajando === e.id;
     const otras = par[`e${e.id}`] ?? [];
     return (
-      <li key={e.id} className="pp-card nadie">
-        <div className="pp-datos">
-          <span className="pp-cab"><b className="pp-hab">Hab. {e.habitacion}</b><span className="pp-titular">{e.titular || 'Reserva rápida'}</span>{e.numero != null && <span className="pp-num">{numeroTexto(e)}</span>}{onEditarReserva && <button type="button" className="btn mini claro pp-corregir" onClick={() => onEditarReserva(e)} disabled={trabajando === e.id || !puedeEditarReserva(e)} title={!puedeEditarReserva(e) ? motivoBloqueoReserva(e) : undefined}>Corregir reserva</button>}</span>
+      <li key={e.id} className="pp-card nadie reserva-caja">
+        {cabeceraReserva(e, 'estadia', 'En estadía')}
+        <div className="reserva-caja-cuerpo">
+          <b className="reserva-caja-titular">{e.titular || 'Reserva rápida'}</b>
           <span className="pp-det">{[nochesTexto(e.noches), personas(e.esperados), e.categoria].filter(Boolean).join(' · ')}</span>
-          <span className="pp-ingreso nadie">Todavía no entró nadie</span>
+          <span className="pp-ingreso nadie">Todavía no ingresó nadie</span>
+          <span className="pp-det">{personas(e.esperados)} previstos · 0 ingresaron</span>
           {otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras, dueno)}</span>}
           {!dueno && <span className="pp-det">Si se cargó por error, avisale al dueño: solo él elimina reservas.</span>}
-        </div>
-        <div className="pp-acciones">
-          <button type="button" className="btn mini" onClick={() => onDarCodigo(e.id)} disabled={ocupado || apagado}>{ocupado ? 'Un momento…' : 'Dar código'}</button>
-          {dueno && <button type="button" className="btn mini claro" onClick={() => onCheckinMano({ tipo: 'estadia', ...e })} disabled={ocupado}>Check-in a mano</button>}
+          <div className="reserva-caja-acciones">
+            <button type="button" className="btn mini" onClick={() => onDarCodigo(e.id)} disabled={ocupado || apagado}>{ocupado ? 'Un momento…' : 'Dar código'}</button>
+            {dueno && <button type="button" className="btn mini claro" onClick={() => onCheckinMano({ tipo: 'estadia', ...e })} disabled={ocupado}>Check-in a mano</button>}
+          </div>
         </div>
         {contextuales(e, 'estadia', e.id)}
       </li>
     );
   };
 
-  // Una reserva EN ESTADÍA (hay huéspedes adentro y nadie marcó la salida): cuántos entraron, el indicador «falta cerrar» si el registro de huéspedes está abierto, y la salida (calculada,
-  // completada por el dueño o desconocida). El registro cerrado es una cosa; la salida física, otra.
   const filaEstadia = (e) => {
     const ocupado = trabajando === e.id;
     const ind = indicadoresEstadia(e);
     const otras = par[`e${e.id}`] ?? [];
     const atrasada = ind.diasParaSalida != null && ind.diasParaSalida < 0;
     return (
-      <li key={e.id} className={`pp-card ${ind.faltaCerrar ? 'faltan' : 'completa'}${atrasada ? ' atrasada' : ''}`}>
-        <div className="pp-datos">
-          <span className="pp-cab"><b className="pp-hab">Hab. {e.habitacion}</b><span className="pp-titular">{e.titular || 'Reserva rápida'}</span>{e.numero != null && <span className="pp-num">{numeroTexto(e)}</span>}{onEditarReserva && <button type="button" className="btn mini claro pp-corregir" onClick={() => onEditarReserva(e)} disabled={trabajando === e.id || !puedeEditarReserva(e)} title={!puedeEditarReserva(e) ? motivoBloqueoReserva(e) : undefined}>Corregir reserva</button>}</span>
+      <li key={e.id} className={`pp-card reserva-caja ${ind.faltaCerrar ? 'faltan' : 'completa'}${atrasada ? ' atrasada' : ''}`}>
+        {cabeceraReserva(e, 'estadia', ind.faltaCerrar ? 'En estadía · falta cerrar' : 'En estadía')}
+        <div className="reserva-caja-cuerpo">
+          <b className="reserva-caja-titular">{e.titular || 'Reserva rápida'}</b>
           <span className="pp-det">{[nochesTexto(e.noches != null ? e.noches + (e.noches_extra ?? 0) : null), personas(e.esperados), e.categoria].filter(Boolean).join(' · ')}</span>
           <span className="hist-chips">
             {ind.faltaCerrar && <span className="cro-chip registro-abierto">Falta cerrar</span>}
@@ -180,17 +202,18 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
             {e.extensiones > 0 && <span className="cro-chip ext">{e.extensiones} {e.extensiones === 1 ? 'extensión' : 'extensiones'}</span>}
           </span>
           <span className={`pp-ingreso ${ind.faltaCerrar ? 'faltan' : 'completa'}`}>{ind.faltaCerrar ? ingresoTexto(e) : cierreTexto(e)}</span>
-          {e.ingresaron?.length > 0 && <span className="pp-nombres">{e.ingresaron.join(', ')}</span>}
+          <span className="pp-det">{e.con_checkin ?? 0} de {e.esperados} huéspedes registrados{Math.max(0, Number(e.esperados ?? 0) - Number(e.con_checkin ?? 0)) > 0 ? ` · faltan ${Math.max(0, Number(e.esperados ?? 0) - Number(e.con_checkin ?? 0))}` : ''}</span>
+          {e.ingresaron?.length > 0 && <span className="pp-nombres" aria-label="Huéspedes que ya ingresaron">{e.ingresaron.join(', ')}</span>}
           <span className={`pp-det sal-linea${atrasada ? ' atrasada' : ''}`}>
             {ind.salidaDesconocida ? 'Salida desconocida (reserva vieja sin noches)' : `${atrasada ? 'Salida no registrada · prevista' : 'Sale'} ${diaTexto(e.salida)} (${ind.salidaFuente === 'conocida' ? 'dato completado por el dueño' : 'calculada: llegada + noches'})`}
           </span>
           {otras.length > 0 && <span className="pp-duda">{parecidaTexto(otras, dueno)}</span>}
-        </div>
-        <div className="pp-acciones">
-          {ind.faltaCerrar && <button type="button" className="btn mini" onClick={() => onDarCodigo(e.id)} disabled={ocupado || apagado}>{ocupado ? 'Un momento…' : 'Dar código'}</button>}
-          {ind.faltaCerrar && <button type="button" className="btn mini claro" onClick={() => onCerrar(e)} disabled={ocupado}>Cerrar registro</button>}
-          {ind.registroCerrado && dueno && <button type="button" className="btn mini claro" onClick={() => onReabrir(e)} disabled={ocupado}>Reabrir registro</button>}
-          {ind.faltaCerrar && dueno && <button type="button" className="btn mini claro" onClick={() => onCheckinMano({ tipo: 'estadia', ...e })} disabled={ocupado}>Check-in a mano</button>}
+          <div className="reserva-caja-acciones">
+            {ind.faltaCerrar && <button type="button" className="btn mini" onClick={() => onDarCodigo(e.id)} disabled={ocupado || apagado}>{ocupado ? 'Un momento…' : 'Dar código'}</button>}
+            {ind.faltaCerrar && <button type="button" className="btn mini claro" onClick={() => onCerrar(e)} disabled={ocupado}>Cerrar registro</button>}
+            {ind.registroCerrado && dueno && <button type="button" className="btn mini claro" onClick={() => onReabrir(e)} disabled={ocupado}>Reabrir registro</button>}
+            {ind.faltaCerrar && dueno && <button type="button" className="btn mini claro" onClick={() => onCheckinMano({ tipo: 'estadia', ...e })} disabled={ocupado}>Check-in a mano</button>}
+          </div>
         </div>
         {contextuales(e, 'estadia', e.id)}
       </li>
@@ -218,6 +241,16 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
   return (
     <div className="reservas-hub">
       {datos && (
+      <div className="hub-tabs" role="tablist" aria-label="Secciones de reservas" onKeyDown={alTecla}>
+            {pestanas.map((p) => (
+              <button key={p.id} type="button" role="tab" id={`hub-tab-${p.id}`} aria-selected={pestana === p.id} aria-controls="hub-panel" tabIndex={pestana === p.id ? 0 : -1}
+                ref={(el) => { botones.current[p.id] = el; }} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
+                {p.texto}{p.id !== 'historial' && <span className="hub-n">{p.id === 'estadia' ? habitacionesEstadia : c.conteo[p.id]}</span>}
+              </button>
+            ))}
+          </div>
+      )}
+      {datos && (
         <section className={`hub-resumen ${k.estado}`} aria-label="Llegadas de hoy">
           {k.estado === 'esperando' ? (
             <>
@@ -233,17 +266,6 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
           )}
           {k.faltaCerrar > 0 && <span className="hub-aparte">{k.faltaCerrar} {k.faltaCerrar === 1 ? 'reserva en estadía con el registro de huéspedes por cerrar' : 'reservas en estadía con el registro de huéspedes por cerrar'} (pestaña «En estadía»)</span>}
         </section>
-      )}
-
-      {datos && (
-      <div className="hub-tabs" role="tablist" aria-label="Secciones de reservas" onKeyDown={alTecla}>
-            {pestanas.map((p) => (
-              <button key={p.id} type="button" role="tab" id={`hub-tab-${p.id}`} aria-selected={pestana === p.id} aria-controls="hub-panel" tabIndex={pestana === p.id ? 0 : -1}
-                ref={(el) => { botones.current[p.id] = el; }} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
-                {p.texto}{p.id !== 'historial' && <span className="hub-n">{p.id === 'estadia' ? habitacionesEstadia : c.conteo[p.id]}</span>}
-              </button>
-            ))}
-          </div>
       )}
 
       {apagado && <p className="in-aviso" role="status">El check-in digital está apagado: no se pueden dar códigos. Lo prende el dueño desde su panel.</p>}
@@ -363,7 +385,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
       )}
 
       {datos?.mas > 0 && <p className="ayuda">Se muestran las 300 más cercanas; hay {datos.mas} más.</p>}
-      <button type="button" className="crear-fab" aria-label="Crear reserva" onClick={() => setCrearAbierto(true)}>+</button>
+      <CrearReservaRail onClick={() => setCrearAbierto(true)} />
       {crearAbierto && <CrearReservaMenu onCerrar={() => setCrearAbierto(false)} onAnotar={() => { setCrearAbierto(false); onAnotar(); }} onRapida={() => { setCrearAbierto(false); onRapida(); }} rapidaDeshabilitada={apagado} />}
     </div>
   );

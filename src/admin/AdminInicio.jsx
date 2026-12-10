@@ -6,6 +6,7 @@ import { fechaHora } from '../checkin/util.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
 import Icon from '../components/Icon.jsx';
 import CrearReservaMenu from '../checkin/CrearReservaMenu.jsx';
+import CrearReservaRail from '../checkin/CrearReservaRail.jsx';
 import { useNoIndexar } from '../personal.js';
 import { perfilGuardado } from '../sesion.js';
 import { cargarCotizaciones } from './cotizaciones.js';
@@ -67,7 +68,7 @@ function Contenido({ clave, salir }) {
         <p className="in-fecha">{fechaLarga()}</p>
         <AvisosBanner />
 
-        <button type="button" className="crear-fab" aria-label="Crear reserva" onClick={() => setCrearAbierto(true)}>+</button>
+        <CrearReservaRail onClick={() => setCrearAbierto(true)} />
         {crearAbierto && <CrearReservaMenu onCerrar={() => setCrearAbierto(false)} onAnotar={() => { setCrearAbierto(false); window.location.hash = '#/admin/llegadas'; }} onRapida={() => { setCrearAbierto(false); window.location.hash = '#/recepcion?crear=rapida'; }} />}
 
         {proximas.length > 0 && (

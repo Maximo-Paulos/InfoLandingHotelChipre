@@ -28,7 +28,8 @@ function cargarPlaywright() {
   }
   throw new Error('No encuentro Playwright. Instalalo con: npm i -D playwright');
 }
-const { chromium } = cargarPlaywright();
+const { chromium, webkit } = cargarPlaywright();
+const MOTOR = process.env.MOTOR === 'webkit' ? 'webkit' : 'chromium';
 
 let fallas = 0;
 let pasos = 0;
@@ -46,7 +47,7 @@ async function hasta(cond, ms = 8000, cada = 150) {
   while (Date.now() < fin) { if (await cond()) return true; await espera(cada); }
   return false;
 }
-const captura = async (page, nombre, opc = {}) => { if (CAPTURAS) { fs.mkdirSync(CAPTURAS, { recursive: true }); await page.screenshot({ path: path.join(CAPTURAS, `${nombre}.png`), ...opc }); } };
+const captura = async (page, nombre, opc = {}) => { if (CAPTURAS) { fs.mkdirSync(CAPTURAS, { recursive: true }); await page.screenshot({ path: path.join(CAPTURAS, `${nombre}.png`), timeout: 60000, ...opc }); } };
 
 // ---------- compilar la app apuntando al backend local y servirla
 const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-checkin-'));
@@ -66,7 +67,7 @@ await new Promise((r) => web.listen(PUERTO_WEB, r));
 const back = await iniciarBackend({ puerto: PUERTO_BACK, estadias: true });
 const reiniciar = () => fetch(`${back.url}/__test/reiniciar`, { method: 'POST' });
 // La cámara es simulada: en vez de la real, el navegador "ve" un documento sobre una mesa (scripts/fixtures/camara/documento.mjpeg).
-const navegador = await chromium.launch({
+const navegador = await (MOTOR === 'webkit' ? webkit : chromium).launch(MOTOR === 'webkit' ? {} : {
   executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium',
   args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${path.join(raiz, 'scripts/fixtures/camara/documento.mjpeg')}`]
 });
@@ -1988,7 +1989,8 @@ await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creaci�
     ok(await tabsSalDom.nth(1).getAttribute('aria-selected') === 'true', `${width}px: ArrowRight recorre las pestañas y actualiza el panel`);
     await due.page.keyboard.press('Home');
     ok(await tabHoy.getAttribute('aria-selected') === 'true', `${width}px: Home vuelve a la primera pestaña`);
-    const layoutTabs = await due.page.evaluate(() => { const e = document.querySelector('.hub-tabs'); return { doc: document.documentElement.scrollWidth, width: document.documentElement.clientWidth, tabsScroll: e.scrollWidth, tabsClient: e.clientWidth }; });
+    const layoutTabs = await due.page.evaluate(() => { const e = document.querySelector('.hub-tabs'); const b=[...e.querySelectorAll('[role=tab]')].map(t=>t.getBoundingClientRect()); return { doc: document.documentElement.scrollWidth, width: document.documentElement.clientWidth, tabsScroll: e.scrollWidth, tabsClient: e.clientWidth, tabTops:b.map(x=>Math.round(x.top)) }; });
+    ok(width<=350 ? new Set(layoutTabs.tabTops).size===2 : new Set(layoutTabs.tabTops).size===1, `${width}px: las cuatro pestañas están en una fila o en cuadrícula 2×2 sin recorte`);
     ok(layoutTabs.doc <= layoutTabs.width + 1 && layoutTabs.tabsScroll >= layoutTabs.tabsClient, `${width}px: el desplazamiento queda dentro de la barra de pestañas, sin ensanchar la página`);
     const desborde = await due.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
     ok(desborde, `${width}px: las pestañas no generan desborde horizontal de página`);
@@ -2011,7 +2013,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
   });
   for (const [titular, ingreso, habitacion] of [
     ['QA-Falta-1', hoy, '901'], ['QA-Falta-2', hoy, '902'],
-    ['QA-Proxima-1', manana, '903'], ['QA-Proxima-2', manana, '904']
+    ['QA-PROXIMA-A-NombreCompuestoMuyLargo-Ficticio', manana, '903'], ['QA-PROXIMA-B-ApellidoExtensoDePrueba', manana, '904']
   ]) {
     const creada = await guardarAnotada(titular, ingreso, habitacion);
     ok(creada.ok === true, `se crea fixture anotada ${titular}: ${JSON.stringify(creada)}`);
@@ -2024,11 +2026,11 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     });
     if (!r.ok) throw new Error('no se pudo preparar fixture activa');
     fixtureN += 1;
-    await huespedPorApi({ nombre: 'QA', apellido: 'Prueba', email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN), anio_nac: 1990 });
+    await huespedPorApi({ nombre: 'QA', apellido: 'FicticioApellidoCompuestoMuyLargo', email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN), anio_nac: 1990 });
     return r.id;
   };
-  await crearActiva('905');
-  await crearActiva('906');
+  const activaA = await crearActiva('905');
+  const activaB = await crearActiva('906');
   const tercera = await crearActiva('907');
   // La duplicación se crea solo en el backend local de prueba, sin depender de reglas de stock de producción.
   await back.sql(`update private.estadias set habitacion='906' where id=$1`, [tercera]);
@@ -2036,21 +2038,28 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     await cardLocator.scrollIntoViewIfNeeded();
     const r = await cardLocator.evaluate((card) => {
       const list = card.closest('ul') ?? card.parentElement;
-      const edit = card.querySelector('.pp-corregir, .rg-editar');
-      const actions = card.querySelector('.pp-acciones, .pp-solo');
-      const more = card.querySelector('.pp-mas');
+      const edit = card.querySelector('.reserva-editar, .rg-editar:not(.rg-sumar)');
+      const sumar = card.querySelector('.rg-sumar');
+      const actions = card.querySelector('.reserva-caja-acciones');
+      const footer = card.querySelector('.reserva-caja-pie');
+      const rail = document.querySelector('.crear-reserva-rail');
       const fab = document.querySelector('.crear-fab');
+      const nav = document.querySelector('.tabs-personal');
+      const scroll = document.querySelector('.page.personal > .card');
       const box = (e) => { const b=e?.getBoundingClientRect(); return b && {x:b.x,y:b.y,right:b.right,bottom:b.bottom,width:b.width,height:b.height}; };
       const intersects=(a,b)=>Boolean(a&&b&&a.x<b.right&&a.right>b.x&&a.y<b.bottom&&a.bottom>b.y);
-      return {card:box(card),list:box(list),edit:box(edit),actions:box(actions),more:box(more),fab:box(fab),
+      return {card:box(card),list:box(list),edit:box(edit),sumar:box(sumar),actions:box(actions),footer:box(footer),rail:box(rail),fab:box(fab),nav:box(nav),scroll:box(scroll),
         documentWidth:document.documentElement.scrollWidth, viewport:document.documentElement.clientWidth,
-        overlapFab:intersects(box(fab),box(edit))||intersects(box(fab),box(actions))||intersects(box(fab),box(more))};
+        overlapFab:intersects(box(fab),box(edit))||intersects(box(fab),box(actions))||intersects(box(fab),box(footer)),overlapSumar:intersects(box(edit),box(sumar)),railSeparate:!!rail&&!!scroll&&rail.parentElement===document.querySelector('.page.personal')&&rail.getBoundingClientRect().top>=scroll.getBoundingClientRect().bottom-1,railAboveNav:!!rail&&!!nav&&rail.getBoundingClientRect().bottom<=nav.getBoundingClientRect().top+1,editTarget:!edit||edit.getBoundingClientRect().width>=44&&edit.getBoundingClientRect().height>=44,footerTargets:[...card.querySelectorAll('.reserva-icono')].every(e=>e.getBoundingClientRect().width>=44&&e.getBoundingClientRect().height>=44)};
     });
     ok(r.card && r.list && r.card.width >= r.list.width - 2, `${width}px ${nombre}: la tarjeta ocupa todo el ancho de la lista`);
     ok(!r.edit || (r.edit.x >= r.card.x && r.edit.right <= r.card.right), `${width}px ${nombre}: Corregir reserva queda dentro de la tarjeta`);
     ok(!r.actions || (r.actions.x >= r.card.x && r.actions.right <= r.card.right), `${width}px ${nombre}: acciones de check-in quedan dentro de la tarjeta`);
-    ok(!r.more || (r.more.x >= r.card.x && r.more.right <= r.card.right), `${width}px ${nombre}: Más opciones queda dentro de la tarjeta`);
+    ok(!r.footer || (r.footer.x >= r.card.x && r.footer.right <= r.card.right), `${width}px ${nombre}: cronología y papelera quedan dentro de la tarjeta`);
     ok(!r.overlapFab, `${width}px ${nombre}: el botón + no tapa acciones visibles`);
+    if (nombre === 'Huéspedes') ok(!r.overlapSumar, `${width}px Huéspedes: «Sumar a mano» no tapa «Corregir reserva»`);
+    ok(nombre === 'Huéspedes' ? !r.rail : r.railSeparate && r.railAboveNav, `${width}px ${nombre}: rail separado de la lista solo en Inicio/Reservas`);
+    ok(r.editTarget && r.footerTargets, `${width}px ${nombre}: lápiz, cronología y papelera conservan targets de 44 px`);
     ok(r.documentWidth <= r.viewport + 1, `${width}px ${nombre}: no hay desborde horizontal del documento`);
   };
   for (const width of [320, 375, 390, 430]) {
@@ -2063,6 +2072,18 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
       const tab = tabs.getByRole('tab', { name: new RegExp(label) });
       ok(await tab.isVisible(), `${width}px: pestaña ${label} visible, incluida Historial`);
       ok(await tab.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${width}px: etiqueta ${label} cabe sin recortarse`);
+      await tab.tap();
+      const railBefore = await due.page.evaluate(() => {
+        const rail = document.querySelector('.crear-reserva-rail');
+        const button = document.querySelector('.crear-fab');
+        const b = button.getBoundingClientRect();
+        return {visible: !!rail && getComputedStyle(rail).display !== 'none' && b.width >= 44 && b.height >= 44, x:b.x,y:b.y};
+      });
+      await due.page.locator('.page.personal > .card').evaluate((el) => { el.scrollTop=el.scrollHeight; });
+      await due.page.waitForTimeout(30);
+      const railAfter = await due.page.evaluate(() => { const b=document.querySelector('.crear-fab').getBoundingClientRect(); return {x:b.x,y:b.y}; });
+      ok(railBefore.visible && Math.abs(railBefore.y-railAfter.y)<1 && Math.abs(railBefore.x-railAfter.x)<1, `${width}px: + sigue visible en ${label} aunque la lista se desplace`);
+      await due.page.locator('.page.personal > .card').evaluate((el) => { el.scrollTop=0; });
     }
     await tabs.getByRole('tab', { name: /Falta llegar/ }).tap();
     for (const name of ['QA-Falta-1', 'QA-Falta-2']) {
@@ -2071,10 +2092,35 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
       await layout(due.page, width, card, 'Falta llegar');
     }
     await tabs.getByRole('tab', { name: /Próximas/ }).tap();
-    for (const name of ['QA-Proxima-1', 'QA-Proxima-2']) {
+    if (width === 390) {
+      const topFlow = await due.page.evaluate(() => {
+        const root=document.querySelector('.reservas-hub');
+        const tabs=root?.querySelector('.hub-tabs');
+        const banner=root?.querySelector('.hub-resumen');
+        const card=root?.querySelector('.pp-item');
+        const t=tabs?.getBoundingClientRect();
+        const b=banner?.getBoundingClientRect();
+        const c=card?.getBoundingClientRect();
+        const position=tabs ? getComputedStyle(tabs).position : '';
+        return {position,isFirst:root?.firstElementChild===tabs,tabBottom:t?.bottom,bannerTop:b?.top,firstCardTop:c?.top};
+      });
+      ok(topFlow.position !== 'sticky' && topFlow.position !== 'fixed', '390px: tabs en flujo normal, no superpuestas al desplazar');
+      ok(topFlow.isFirst && topFlow.tabBottom <= topFlow.bannerTop + 1, '390px reposo: tabs inmediatamente bajo el encabezado y antes de los avisos');
+      ok(topFlow.tabBottom <= topFlow.firstCardTop + 1, '390px reposo: tabs antes de la primera tarjeta');
+      await captura(due.page, 'reservas-proximas-390-reposo');
+    }
+    for (const name of ['QA-PROXIMA-A-NombreCompuestoMuyLargo-Ficticio', 'QA-PROXIMA-B-ApellidoExtensoDePrueba']) {
       const card = due.page.locator('.pp-item', { hasText: name });
       await card.waitFor();
       await layout(due.page, width, card, 'Próximas');
+      if (width === 390 && name === 'QA-PROXIMA-B-ApellidoExtensoDePrueba') {
+        await captura(due.page, 'reservas-proximas-390-scroll');
+        const noCruce = await due.page.evaluate(() => {
+          const t=document.querySelector('.hub-tabs')?.getBoundingClientRect();
+          return [...document.querySelectorAll('.reserva-caja')].every(e=>{const c=e.getBoundingClientRect();return !t||c.bottom<=t.top||c.top>=t.bottom});
+        });
+        ok(noCruce, '390px scroll: ninguna tarjeta queda debajo/detrás de las tabs');
+      }
     }
     await tabs.getByRole('tab', { name: /En estadía/ }).tap();
     const activos = due.page.locator('.pp-card');
@@ -2083,15 +2129,74 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     ok(/En estadía\s*2/.test(conteo), `${width}px: el badge cuenta dos habitaciones únicas, no tres reservas`);
     ok(await activos.count() === 3, `${width}px: las tres reservas siguen visibles aunque dos ocupen la misma habitación`);
     for (let i = 0; i < await activos.count(); i += 1) await layout(due.page, width, activos.nth(i), 'En estadía');
+    if (width === 390) { await activos.last().scrollIntoViewIfNeeded(); await captura(due.page, 'reservas-en-estadia-390-scroll'); }
     await due.page.goto(BASE + '#/recepcion/huespedes');
     const grupos = due.page.locator('.rg');
     await grupos.first().waitFor();
     ok(await due.page.locator('.rg-editar').count() >= 3, `${width}px: Huéspedes conserva Corregir reserva en cada reserva del bloque`);
     for (let i = 0; i < await grupos.count(); i += 1) await layout(due.page, width, grupos.nth(i), 'Huéspedes');
+    if (width === 430) {
+      const idCheckin = (await sql1('select id from private.checkins where estadia_id=$1 order by id limit 1', [activaA])).id;
+      ok(Number.isFinite(Number(idCheckin)), 'fixture sintético de huésped vinculado disponible para auditoría');
+      const rpcNulo = await back.llamar('admin_huesped_estadia', { p_clave: CLAVE_ADMIN, p_id: idCheckin, p_estadia: null });
+      const trasRpc = await sql1('select estadia_id from private.checkins where id=$1', [idCheckin]);
+      console.log(`RPC admin_huesped_estadia en backend local sintético: ${rpcNulo.ok ? 'aceptó' : 'rechazó'} p_estadia=NULL`);
+      ok(rpcNulo.ok === false || trasRpc.estadia_id == null, 'fixture registra si el RPC aún permite desvincular; no se invoca en producción');
+      await due.page.reload();
+      await due.page.getByRole('region', { name: 'Huéspedes sin reserva vinculada' }).waitFor();
+      ok(await due.page.locator('.rg').filter({ hasText: 'no es una reserva' }).count() === 1, 'un huésped sin vínculo queda rotulado como registro anterior, no como reserva');
+    }
     await sinDesborde(due.page, `${width}px vistas móviles`);
     ok(due.errores.length === 0, `${width}px: sin errores de interfaz`);
     await due.ctx.close();
   }
+  const llegadaParaProbar = await guardarAnotada('QA-LLEGADA-CODIGO-SINTETICA', hoy, '908');
+  ok(llegadaParaProbar.ok, 'se prepara una llegada anotada de hoy para comprobar el panel de código');
+  const codigoMobile = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await entrarAdmin(codigoMobile.page, '#/recepcion');
+  const scrollerCodigo = codigoMobile.page.locator('.page.personal > main.card');
+  await scrollerCodigo.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const tarjetaLlegada = codigoMobile.page.locator('.pp-item', { hasText: 'QA-LLEGADA-CODIGO-SINTETICA' });
+  await tarjetaLlegada.getByRole('button', { name: 'Dar código' }).tap();
+  const cobroLlegada = codigoMobile.page.getByRole('dialog');
+  await cobroLlegada.getByRole('heading', { name: /Cobro/ }).waitFor();
+  await cobroLlegada.locator('[role="radiogroup"][aria-labelledby="forma-etq"]').getByRole('radio', { name: /Efectivo/ }).tap();
+  await cobroLlegada.locator('[role="radiogroup"][aria-labelledby="medio-etq"]').getByRole('radio').first().tap();
+  await cobroLlegada.locator('.confirma input').check();
+  await cobroLlegada.getByRole('button', { name: 'Hacer el check-in y dar el código' }).tap();
+  const panelCodigo = codigoMobile.page.locator('.codigo-panel[aria-label="Código para el huésped"]');
+  await panelCodigo.waitFor();
+  await codigoMobile.page.waitForFunction(() => document.querySelector('.page.personal > main.card')?.scrollTop <= 1);
+  const geometriaCodigo = await codigoMobile.page.evaluate(() => {
+    const card=document.querySelector('.page.personal > main.card');
+    const panel=document.querySelector('.codigo-panel[aria-label="Código para el huésped"]');
+    const a=card.getBoundingClientRect(), b=panel.getBoundingClientRect();
+    return {scrollTop:card.scrollTop, top:b.top, bottom:b.bottom, areaTop:a.top, areaBottom:a.bottom};
+  });
+  ok(geometriaCodigo.scrollTop <= 1 && geometriaCodigo.top >= geometriaCodigo.areaTop && geometriaCodigo.top < geometriaCodigo.areaBottom, 'móvil: tras check-in desde lista desplazada, el panel de código vuelve a quedar visible bajo el encabezado');
+  await codigoMobile.ctx.close();
+
+  const desktop = await contexto({ viewport: { width: 1440, height: 900 } });
+  await entrarAdmin(desktop.page, '#/recepcion');
+  const desktopTabs = desktop.page.getByRole('tablist', { name: 'Secciones de reservas' });
+  await desktopTabs.waitFor();
+  const desktopTabRows = await desktopTabs.locator('[role=tab]').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+  ok(desktopTabRows === 1, 'escritorio: pestañas completas en una fila');
+  ok(await desktop.page.getByRole('button', { name: 'Crear reserva' }).isVisible(), 'escritorio: rail + visible en Reservas');
+  const desktopRail = await desktop.page.evaluate(() => { const a=document.querySelector('.crear-fab').getBoundingClientRect(); document.querySelector('.page.personal > .card').scrollTop=120; return {x:a.x,y:a.y}; });
+  await desktop.page.waitForTimeout(30);
+  const desktopRailAfter=await desktop.page.evaluate(()=>{const b=document.querySelector('.crear-fab').getBoundingClientRect();return{x:b.x,y:b.y}});
+  ok(Math.abs(desktopRail.y-desktopRailAfter.y)<1, 'escritorio: + no se desplaza con la lista');
+  await desktop.page.goto(BASE + '#/admin');
+  await desktop.page.waitForSelector('.crear-fab');
+  const inicioRail = await desktop.page.evaluate(() => { const a=document.querySelector('.crear-fab').getBoundingClientRect(); document.querySelector('.page.personal > .card').scrollTop=400; return {x:a.x,y:a.y}; });
+  await desktop.page.waitForTimeout(30);
+  const inicioRailAfter = await desktop.page.evaluate(() => { const b=document.querySelector('.crear-fab').getBoundingClientRect(); return {x:b.x,y:b.y}; });
+  ok(Math.abs(inicioRail.y-inicioRailAfter.y)<1, 'Inicio: rail + permanece visible cuando se desplaza la pantalla');
+  await desktop.page.getByRole('button', {name:'Crear reserva'}).click();
+  ok(await desktop.page.getByRole('button',{name:'Crear reserva con nombre'}).isVisible() && await desktop.page.getByRole('button',{name:'Reserva rápida'}).isVisible(), 'Inicio: + abre los dos formularios existentes sin duplicarlos');
+  await desktop.page.getByRole('button',{name:'Cancelar'}).click();
+  await desktop.ctx.close();
   const rec = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await recepcionLogin(rec.page);
   await rec.page.getByRole('tab', { name: /Falta llegar/ }).tap();

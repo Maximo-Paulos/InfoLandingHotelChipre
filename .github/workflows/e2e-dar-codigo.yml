@@ -32,6 +32,15 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --package-lock=false playwright
-      - run: npx playwright install --with-deps chromium
-      - name: Ejecutar solo el escenario sintético
-        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" SOLO=19,20,21,22 node scripts/e2e-checkin.mjs
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Ejecutar escenarios sintéticos en Chromium y guardar capturas
+        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" CAPTURAS=test-artifacts/reservas SOLO=19,20,21,22 node scripts/e2e-checkin.mjs
+      - name: Repetir geometría sintética en WebKit
+        run: MOTOR=webkit SOLO=22 node scripts/e2e-checkin.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reservas-movil-sinteticas
+          path: test-artifacts/reservas/*.png
+          if-no-files-found: warn
+          retention-days: 14

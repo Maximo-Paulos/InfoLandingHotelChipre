@@ -19,14 +19,14 @@ export default function ListaHuespedes({ grupos, onEditar, onFotos, onEditarRese
     <>
       <div className="lista-hue">
         {grupos.map((g) => (
-          <section key={g.estadia?.id ?? 'sin'} className="rg" aria-label={g.estadia ? `Habitación ${g.estadia.habitacion}` : 'Sin reserva'}>
+          <section key={g.estadia?.id ?? 'sin'} className="rg" aria-label={g.estadia ? `Reserva de habitación ${g.estadia.habitacion}` : 'Huéspedes sin reserva vinculada'}>
             <header className="rg-cab">
               {g.estadia ? (
                 <>
                   <div className="rg-tit">
                     <b className="rg-hab">Hab. {g.estadia.habitacion}</b>
                     {g.estadia.numero != null && <span className="pp-num">N.º {g.estadia.numero}</span>}
-                    <span className="rg-cuenta">{huespedesTexto(g.estadia, g.estadia.con_checkin ?? g.filas.length)}</span>
+                    <span className="rg-cuenta">{huespedesTexto(g.estadia, g.estadia.con_checkin ?? g.filas.length)}{Math.max(0, Number(g.estadia.esperados ?? 0) - Number(g.estadia.con_checkin ?? g.filas.length)) > 0 ? ` · faltan ${Math.max(0, Number(g.estadia.esperados ?? 0) - Number(g.estadia.con_checkin ?? g.filas.length))}` : ''}</span>
                   </div>
                   {detalleTexto(g.estadia) && <p className="rg-det">{detalleTexto(g.estadia)}</p>}
                   <p className="rg-plata">{cobroLinea(g.estadia)} · {g.estadia.canal_cobra === false ? 'estadía' : 'cobro'} {ddmm(g.estadia.fecha_cobro)} · cargó {g.estadia.cargado_por}</p>
@@ -35,10 +35,10 @@ export default function ListaHuespedes({ grupos, onEditar, onFotos, onEditarRese
                       <Icon name="lapiz" size={16} sw={1.8} /> Corregir reserva
                     </button>
                   )}
-                  {onAgregarMano && <button type="button" className="rg-editar" onClick={() => onAgregarMano(g.estadia)}>Sumar a mano</button>}
+                  {onAgregarMano && <button type="button" className="rg-editar rg-sumar" onClick={() => onAgregarMano(g.estadia)}>Sumar a mano</button>}
                 </>
               ) : (
-                <div className="rg-tit"><b className="rg-hab pendiente">Sin reserva</b><span className="rg-cuenta">check-ins de antes</span></div>
+                <div className="rg-tit"><b className="rg-hab pendiente">Sin reserva vinculada</b><span className="rg-cuenta">Registro de huésped anterior · no es una reserva</span></div>
               )}
             </header>
             <ul className="rg-gente">
@@ -119,7 +119,6 @@ function Ficha({ fila, puedeEditar, onCerrar, onEditar, onFotos, reservas, onAsi
           <label htmlFor="ficha-asignar">{fila.estadia_id ? 'Mover a otra reserva' : 'Asignar a una reserva'}</label>
           <select id="ficha-asignar" value="" onChange={(e) => e.target.value && onAsignar(fila, e.target.value === 'ninguna' ? null : Number(e.target.value))}>
             <option value="">Elegí una reserva…</option>
-            {fila.estadia_id && <option value="ninguna">Dejar sin reserva</option>}
             {reservas.filter((r) => r.id !== fila.estadia_id).map((r) => <option key={r.id} value={r.id}>Hab. {r.habitacion} · {r.canal_cobra === false ? 'sin cobro' : plata(r.monto, r.moneda)} · {huespedesTexto(r)}</option>)}
           </select>
         </div>
