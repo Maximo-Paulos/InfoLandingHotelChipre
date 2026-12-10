@@ -75,7 +75,7 @@ export default function Planilla({ filas, onEditar, onFotos, onEditarReserva, on
                       )}
                       {onAgregarMano && <button type="button" className="btn mini claro" onClick={() => onAgregarMano(g.estadia)}>Sumar huésped a mano</button>}
                     </>
-                  ) : <span className="pendiente">Sin reserva (check-ins de antes)</span>}
+                  ) : <span className="pendiente">Sin reserva vinculada (registro anterior; no es una reserva)</span>}
                 </td>
               </tr>
               {g.filas.map((f) => {
