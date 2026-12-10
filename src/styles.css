@@ -1073,3 +1073,86 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .hist-fila .hist-abrir{flex:1 1 100%}
 .hist-fila .pp-acciones{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px dashed var(--linea)}
 .hist-fila .pp-acciones .btn.mini{flex:0 1 auto;width:auto;min-height:40px;padding:0 14px;font-size:13px}
+
+
+/* Ajustes de la navegación y tarjetas en móvil: ninguna acción reduce el ancho del contenido. */
+@media (max-width:760px){
+  .reservas-hub .hub-tabs{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    flex-wrap:wrap;
+    overflow:visible;
+    gap:6px;
+    padding:6px 0;
+  }
+  .reservas-hub .hub-tabs button{
+    min-width:0;
+    width:100%;
+    white-space:normal;
+    line-height:1.2;
+    padding:7px 8px;
+  }
+  .reservas-hub .pp-item-head{
+    display:flex;
+    flex-direction:column;
+    align-items:stretch;
+    gap:6px;
+  }
+  .reservas-hub .pp-item-head .pp-corregir{
+    align-self:flex-end;
+    order:-1;
+    max-width:100%;
+  }
+  .reservas-hub .pp-card{
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    align-items:start;
+    gap:8px;
+    width:100%;
+    box-sizing:border-box;
+  }
+  .reservas-hub .pp-card>.pp-datos{
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    min-width:0;
+    width:100%;
+  }
+  .reservas-hub .pp-card .pp-cab{min-width:0}
+  .reservas-hub .pp-card .pp-cab .pp-corregir{
+    flex:0 0 auto;
+    margin-left:auto;
+  }
+  .reservas-hub .pp-card>.pp-acciones{
+    display:flex;
+    flex:1 1 100%;
+    flex-wrap:wrap;
+    align-items:stretch;
+    gap:8px;
+    min-width:0;
+    width:100%;
+  }
+  .reservas-hub .pp-card>.pp-acciones .btn.mini{
+    flex:0 1 auto;
+    width:auto;
+    min-width:0;
+    min-height:44px;
+    white-space:normal;
+    line-height:1.2;
+    text-align:center;
+  }
+  .reservas-hub .pp-card>.pp-mas{
+    width:100%;
+    min-width:0;
+  }
+  .rg-cab{grid-template-columns:minmax(0,1fr)}
+  .rg-cab .rg-editar{grid-column:1;grid-row:auto;justify-self:end;max-width:100%}
+}
+/* El botón de creación queda en el flujo del contenido y nunca flota encima de una acción. */
+.crear-fab{
+  position:relative;
+  right:auto;
+  bottom:auto;
+  display:grid;
+  place-items:center;
+  margin:16px 18px 12px auto;
+}
