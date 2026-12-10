@@ -2016,17 +2016,22 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     const creada = await guardarAnotada(titular, ingreso, habitacion);
     ok(creada.ok === true, `se crea fixture anotada ${titular}`);
   }
+  let fixtureN = 0;
   const crearActiva = async (habitacion) => {
     const r = await back.llamar('recepcion_reserva_nueva', {
       p_clave: CLAVE_RECEPCION, p_habitacion: habitacion, p_monto: 1000, p_moneda: 'ARS', p_medio_pago: 2,
       p_fecha: hoy, p_noches: 2, p_canal: canal, p_categoria: categoria, p_huespedes: 1
     });
     if (!r.ok) throw new Error('no se pudo preparar fixture activa');
-    await huespedPorApi({ nombre: 'QA', apellido: `Huesped-${habitacion}`, email: `qa-${habitacion}@example.test`, doc_numero: habitacion.padStart(8, '0') });
+    fixtureN += 1;
+    await huespedPorApi({ nombre: 'QA', apellido: `Huesped-${fixtureN}`, email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN) });
+    return r.id;
   };
   await crearActiva('905');
   await crearActiva('906');
-  await crearActiva('906'); // Dos reservas sintéticas comparten habitación; el indicador debe contar habitaciones únicas.
+  const tercera = await crearActiva('907');
+  // La duplicación se crea solo en el backend local de prueba, sin depender de reglas de stock de producción.
+  await back.sql(`update private.estadias set habitacion='906' where id=$1`, [tercera]);
   const layout = async (page, width, cardLocator, nombre) => {
     await cardLocator.scrollIntoViewIfNeeded();
     const r = await cardLocator.evaluate((card) => {
