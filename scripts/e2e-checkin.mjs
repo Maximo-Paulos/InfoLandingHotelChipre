@@ -2090,11 +2090,30 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
       await layout(due.page, width, card, 'Falta llegar');
     }
     await tabs.getByRole('tab', { name: /Próximas/ }).tap();
+    if (width === 390) {
+      const topFlow = await due.page.evaluate(() => {
+        const h=document.querySelector('.hub-resumen')?.getBoundingClientRect();
+        const t=document.querySelector('.hub-tabs')?.getBoundingClientRect();
+        const c=document.querySelector('.pp-item')?.getBoundingClientRect();
+        const position=getComputedStyle(document.querySelector('.hub-tabs')).position;
+        return {position,headerBottom:h?.bottom,tabTop:t?.top,tabBottom:t?.bottom,firstCardTop:c?.top};
+      });
+      ok(topFlow.position !== 'sticky' && topFlow.position !== 'fixed', '390px: tabs en flujo normal, no superpuestas al desplazar');
+      ok((topFlow.headerBottom == null || topFlow.headerBottom <= topFlow.tabTop + 1) && topFlow.tabBottom <= topFlow.firstCardTop + 1, '390px: tabs contiguas tras cabecera y antes de la primera tarjeta');
+      await captura(due.page, 'reservas-proximas-390-reposo');
+    }
     for (const name of ['QA-PROXIMA-A-NombreCompuestoMuyLargo-Ficticio', 'QA-PROXIMA-B-ApellidoExtensoDePrueba']) {
       const card = due.page.locator('.pp-item', { hasText: name });
       await card.waitFor();
       await layout(due.page, width, card, 'Próximas');
-      if (width === 390 && name === 'QA-PROXIMA-B-ApellidoExtensoDePrueba') await captura(due.page, 'reservas-proximas-390-scroll');
+      if (width === 390 && name === 'QA-PROXIMA-B-ApellidoExtensoDePrueba') {
+        await captura(due.page, 'reservas-proximas-390-scroll');
+        const noCruce = await due.page.evaluate(() => {
+          const t=document.querySelector('.hub-tabs')?.getBoundingClientRect();
+          return [...document.querySelectorAll('.reserva-caja')].every(e=>{const c=e.getBoundingClientRect();return !t||c.bottom<=t.top||c.top>=t.bottom});
+        });
+        ok(noCruce, '390px scroll: ninguna tarjeta queda debajo/detrás de las tabs');
+      }
     }
     await tabs.getByRole('tab', { name: /En estadía/ }).tap();
     const activos = due.page.locator('.pp-card');
