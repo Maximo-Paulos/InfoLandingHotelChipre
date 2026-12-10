@@ -11,6 +11,8 @@ const ok = (c, m) => { console.log(`${c ? 'OK    ' : 'FALLA '}${m}`); if (!c) fa
 const back = await iniciarBackend({ puerto: 54394, estadias: true });
 await back.sql(`update private.checkin_config set activo = true, usos_max = 20 where id = 1`);
 await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+await back.exec(fs.readFileSync(new URL('../supabase/migrations/20261210220000_huesped_reserva_requerida.sql', import.meta.url), 'utf8'));
+await back.exec(fs.readFileSync(new URL('../supabase/migrations/20261210220000_huesped_reserva_requerida.sql', import.meta.url), 'utf8')); // idempotencia
 const llamar = (n, a, ip = '203.0.113.7') => back.llamar(n, a, ip);
 const rec = (await llamar('sesion_entrar', { p_clave: CLAVE_RECEPCION })).token;
 const dueno = (await llamar('sesion_entrar', { p_clave: CLAVE_ADMIN })).token;
@@ -90,6 +92,12 @@ ok(await n('select count(*)::int n from private.checkin_auditoria where accion =
 ok((await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: 999999 })).error === 'no_existe', 'un huésped que no existe → no_existe');
 
 console.log('\n== 3. Mover a un huésped a otra reserva (o dejarlo sin reserva)');
+const legacyId = (await back.sql(`insert into private.checkins (grupo, idioma, datos, consentimiento)
+  values (nextval('private.checkin_grupo_seq'), 'es', '{"nombre":"LegadoSintetico"}'::jsonb, '{"aceptado":true}'::jsonb)
+  returning id`))[0].id;
+const listadoLegado = await llamar('admin_huespedes', { p_clave: dueno });
+ok(listadoLegado.huespedes.find((h) => h.id === legacyId)?.estadia === null, 'el check-in legado sin vínculo sigue visible, sin backfill automático');
+
 const C = await conGente('301', 2, ['Gabi']); // Gabi quedó en la 301, pero era de la 302
 const D = await nueva({ p_habitacion: '302', p_huespedes: 2 }); // la 302 todavía no tiene a nadie
 let lh = await llamar('admin_huespedes', { p_clave: dueno });
@@ -100,8 +108,13 @@ ok(r.ok && gabi.estadia_id === D && gabi.habitacion === '302', 'Gabi pasa a la 3
 st = await stats();
 ok(!st.reservas.some((x) => x.id === C.id) && st.pendientes.some((x) => x.id === C.id) && st.reservas.some((x) => x.id === D && x.huespedes === 1), 'la 301 quedó sin huéspedes (no suma) y la 302 pasó a sumar');
 ok((await abiertas()).some((x) => x.id === C.id && x.estadia.con_checkin === 0), 'la 301 vuelve a estar abierta en recepción');
+const antesNull = (await back.sql('select estadia_id, habitacion, medio_pago_id from private.checkins where id = $1', [C.hu.Gabi]))[0];
 r = await llamar('admin_huesped_estadia', { p_clave: dueno, p_id: C.hu.Gabi, p_estadia: null });
-ok(r.ok && (await n('select estadia_id is null as n from private.checkins where id = $1', [C.hu.Gabi])) === true, 'también se puede dejar a un huésped sin reserva');
+ok(!r.ok && r.error === 'reserva_requerida', 'el servidor rechaza una desvinculación nueva con error claro');
+const despuesNull = (await back.sql('select estadia_id, habitacion, medio_pago_id from private.checkins where id = $1', [C.hu.Gabi]))[0];
+ok(despuesNull.estadia_id === antesNull.estadia_id && despuesNull.habitacion === antesNull.habitacion && despuesNull.medio_pago_id === antesNull.medio_pago_id, 'la petición rechazada no cambia reserva, habitación ni medio de pago');
+const nullRecepcion = await llamar('admin_huesped_estadia', { p_clave: rec, p_id: C.hu.Gabi, p_estadia: null });
+ok(!nullRecepcion.ok, 'recepción conserva su permiso actual y no puede llamar al RPC de reasignación');
 ok((await llamar('admin_huesped_estadia', { p_clave: rec, p_id: C.hu.Gabi, p_estadia: D })).ok === false, 'recepción no puede mover a nadie');
 await llamar('admin_huesped_estadia', { p_clave: dueno, p_id: C.hu.Gabi, p_estadia: D });
 await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: C.hu.Gabi });
@@ -128,6 +141,7 @@ ok(st.pendientes.find((x) => x.id === E.id)?.anulada_en, 'el dueño la ve entre 
 ok((await abiertas()).every((x) => x.id !== E.id), 'recepción no la ve');
 ok((await llamar('recepcion_estado', { p_clave: dueno })).codigo === null, 'el código que mostraba se apagó');
 ok(await n('select count(*)::int n from private.checkins') === eliminados && await n('select count(*)::int n from private.estadias where id = $1', [E.id]) === 1, 'no se borró nada: ni la reserva ni los huéspedes');
+ok(await n('select count(*)::int n from private.checkins where estadia_id = $1', [E.id]) === 3, 'anular no desvincula a los huéspedes: conserva sus IDs de reserva para poder restaurar el conjunto');
 q = await llamar('admin_huespedes_quitados', { p_clave: dueno });
 ok(['Hugo', 'Ines', 'Juan'].every((x) => q.huespedes.some((h) => h.nombre === x && h.reserva_anulada === true)), 'los tres figuran como quitados, marcando que su reserva está anulada');
 r = await llamar('admin_huesped_quitar', { p_clave: dueno, p_id: E.hu.Hugo, p_quitar: false });
