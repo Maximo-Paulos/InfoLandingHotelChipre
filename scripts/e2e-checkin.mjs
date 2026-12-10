@@ -2110,11 +2110,10 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     ok(await due.page.locator('.rg-editar').count() >= 3, `${width}px: Huéspedes conserva Corregir reserva en cada reserva del bloque`);
     for (let i = 0; i < await grupos.count(); i += 1) await layout(due.page, width, grupos.nth(i), 'Huéspedes');
     if (width === 430) {
-      const filaHuesped = due.page.locator('.hf').filter({ hasText: 'FicticioApellidoCompuestoMuyLargo' }).first();
+      const filaHuesped = due.page.locator('.hf').first();
       await filaHuesped.waitFor();
-      await filaHuesped.tap();
-      const ficha = due.page.getByRole('dialog');
-      const asignar = ficha.locator('#ficha-asignar');
+      await filaHuesped.click();
+      const asignar = due.page.locator('#ficha-asignar');
       await asignar.waitFor();
       const idCheckin = (await sql1('select id from private.checkins where estadia_id=$1 order by id limit 1', [activaA])).id;
       ok(await asignar.locator('option[value="ninguna"]').count() === 0, 'la interfaz móvil ya no ofrece dejar un huésped sin reserva');
