@@ -212,6 +212,12 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     return { ok: true };
   };
 
+  const llevarCodigoAlInicio = () => requestAnimationFrame(() => {
+    const tarjeta = document.querySelector('.page.personal > main.card');
+    tarjeta?.scrollTo({ top: 0, behavior: 'auto' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  });
+
   // Hace el check-in de una llegada anotada con el cobro elegido: arma la reserva y deja el código a la vista.
   const iniciarLlegada = async (r) => {
     const res = await recepcionLlegadaIniciar(clave, haciendoCheckin.id, r);
@@ -224,7 +230,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     setAviso('');
     setVersion((v) => v + 1);
     await refrescar();
-    window.scrollTo({ top: 0 }); // con el check-in hecho, el código para el huésped aparece arriba
+    llevarCodigoAlInicio(); // La lista móvil tiene desplazamiento propio; el código aparece debajo del encabezado.
     return { ok: true };
   };
   const abrirReserva = async (r) => {
@@ -235,7 +241,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     setRapida(false);
     setVersion((v) => v + 1);
     await refrescar();
-    window.scrollTo({ top: 0 }); // el código para el huésped aparece arriba
+    llevarCodigoAlInicio(); // La lista móvil tiene desplazamiento propio; el código aparece debajo del encabezado.
     return { ok: true };
   };
   const cerrarReserva = async (extender) => {
