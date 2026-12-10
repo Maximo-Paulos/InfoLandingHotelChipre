@@ -2166,6 +2166,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
   await cobroLlegada.getByRole('button', { name: 'Hacer el check-in y dar el código' }).tap();
   const panelCodigo = codigoMobile.page.locator('.codigo-panel[aria-label="Código para el huésped"]');
   await panelCodigo.waitFor();
+  await codigoMobile.page.waitForFunction(() => document.querySelector('.page.personal > main.card')?.scrollTop <= 1);
   const geometriaCodigo = await codigoMobile.page.evaluate(() => {
     const card=document.querySelector('.page.personal > main.card');
     const panel=document.querySelector('.codigo-panel[aria-label="Código para el huésped"]');
