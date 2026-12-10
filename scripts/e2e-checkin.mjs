@@ -1998,7 +1998,7 @@ await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creaci�
 
 await seccion('22. Geometría móvil de reservas y acciones (fixtures sintéticos)', async () => {
   await reiniciar();
-  await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 30 });
+  await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
   const canal = (await sql1(`select id from private.catalogo where tipo = 'canal' and nombre = 'Directo'`)).id;
   const categoria = (await sql1(`select id from private.catalogo where tipo = 'categoria' and nombre = 'Doble'`)).id;
