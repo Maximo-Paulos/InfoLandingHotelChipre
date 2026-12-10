@@ -11,7 +11,7 @@ export default function CrearReservaRail({ onClick }) {
   if (!host) return null;
   return createPortal(
     <div className="crear-reserva-rail">
-      <button type="button" className="crear-fab" aria-label="Crear reserva" onClick={onClick}>
+      <button type="button" className="crear-fab" aria-label="Crear reserva" onClick={(e) => { e.stopPropagation(); onClick?.(); }}>
         <span aria-hidden="true">+</span>
       </button>
     </div>,
