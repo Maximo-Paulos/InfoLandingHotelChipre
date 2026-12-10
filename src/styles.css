@@ -1122,6 +1122,20 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
     flex:0 0 auto;
     margin-left:auto;
   }
+  .reservas-hub .pp-item>.pp-solo{
+    display:flex;
+    flex:1 1 100%;
+    flex-wrap:wrap;
+    justify-content:flex-start;
+    gap:8px;
+    min-width:0;
+    width:100%;
+  }
+  .reservas-hub .pp-item>.pp-solo .btn.mini{
+    min-width:0;
+    min-height:44px;
+    margin:0;
+  }
   .reservas-hub .pp-card>.pp-acciones{
     display:flex;
     flex:1 1 100%;
