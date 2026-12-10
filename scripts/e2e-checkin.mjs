@@ -2072,8 +2072,8 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     await tabs.getByRole('tab', { name: /En estadía/ }).tap();
     const activos = due.page.locator('.pp-card');
     await activos.first().waitFor();
-    const conteo = (await tabs.getByRole('tab', { name: /En estadía/ }).innerText()).replace(/\\s+/g, ' ');
-    ok(/En estadía\\s*2/.test(conteo), `${width}px: el badge cuenta dos habitaciones únicas, no tres reservas`);
+    const conteo = (await tabs.getByRole('tab', { name: /En estadía/ }).innerText()).replace(/\s+/g, ' ');
+    ok(/En estadía\s*2/.test(conteo), `${width}px: el badge cuenta dos habitaciones únicas, no tres reservas`);
     ok(await activos.count() === 3, `${width}px: las tres reservas siguen visibles aunque dos ocupen la misma habitación`);
     await layout(due.page, width, activos.first(), 'En estadía');
     await due.page.goto(BASE + '#/recepcion/huespedes');
