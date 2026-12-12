@@ -1689,8 +1689,16 @@ begin
     return json_build_object('ok', false, 'error', 'reserva_vencida');
   end if;
   update private.reservas_anotadas set estadia_id = e.id where id = a.id;
-  update private.estadias set titular = coalesce(titular, a.titular), nota = coalesce(nota, a.nota), numero = a.numero where id = e.id; -- pasa a ser la reserva anotada: con su número
-  perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'anotada_unir', null, jsonb_build_object('anotada', a.id, 'estadia', e.id, 'por', v_actor ->> 'alias'));
+  -- La fecha y duración pactadas en la anotada pasan a ser la base de esta misma reserva.
+  -- No se toca la llegada real, ni las extensiones o los cobros; el auditor conserva la base rápida anterior.
+  update private.estadias
+     set titular = coalesce(titular, a.titular), nota = coalesce(nota, a.nota), numero = a.numero,
+         noche_operativa = a.fecha_ingreso, noches = a.noches
+   where id = e.id;
+  perform private.auditar(case when v_dueno then 'admin' else 'recepcion' end, 'anotada_unir', null,
+    jsonb_build_object('anotada', a.id, 'estadia', e.id, 'por', v_actor ->> 'alias',
+      'base_anterior', jsonb_build_object('noche_operativa', e.noche_operativa, 'noches', e.noches),
+      'base_nueva', jsonb_build_object('noche_operativa', a.fecha_ingreso, 'noches', a.noches)));
   return json_build_object('ok', true);
 end;
 $$;
