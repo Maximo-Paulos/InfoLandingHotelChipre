@@ -17,7 +17,7 @@ const fotosDe = (f) => (Array.isArray(f.fotos) ? f.fotos : f.foto_id ? [{ foto_i
 //   En pantallas chicas (celular) se muestra como lista (ListaHuespedes.jsx) en lugar de tabla.
 //   onEditarReserva(estadia): si viene, la cabecera tiene «Corregir reserva» · reservaEditable(estadia) -> false la deja cerrada (sin esta función, siempre se puede)
 //   onAgregarMano(estadia): si viene (solo el dueño), la cabecera tiene «Sumar a mano» para cargar a un huésped que no hizo el check-in, con los datos que haya
-//   reservas: [{ id, habitacion, ... }] y onAsignar(fila, estadiaId | null): si vienen, cada huésped se puede mover a otra reserva, o dejar sin reserva con null (solo el dueño)
+//   reservas: [{ id, habitacion, ... }] y onAsignar(fila, estadiaId): asignación/movimiento a una reserva; la desvinculación se rechaza en servidor.
 //   onFotos(fila): si viene, cada fila tiene un botón para ver y agregar sus fotos (el dueño también puede quitarlas; recepción no)
 export default function Planilla({ filas, onEditar, onFotos, onEditarReserva, onAgregarMano, reservaEditable, reservas, onAsignar, restante, vacio = 'Todavía no hay huéspedes cargados.' }) {
   const [lib, setLib] = useState(null);
