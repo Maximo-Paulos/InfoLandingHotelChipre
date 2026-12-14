@@ -121,7 +121,7 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
         {campo('habitacion', 'Habitación', <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107' })} />)}
         {campo('huespedes', 'Huéspedes', <input {...p('huespedes', { inputMode: 'numeric', maxLength: 2, placeholder: 'Ej. 3' })} />)}
       </div>
-      {opcionesCat.length > 0 && fichas('categoria', 'Categoría de la habitación', opcionesCat, errores.categoria)}
+      {opcionesCat.length > 0 && fichas('categoria', 'Categoría comercial vendida', opcionesCat, errores.categoria)}
       {campo('noches', 'Cantidad de noches', <input {...p('noches', { inputMode: 'numeric', maxLength: 3, placeholder: 'Ej. 4' })} />)}
       {opcionesCanal.length > 1 && fichas('canal', 'Canal de venta', opcionesCanal, errores.canal)}
       {cobra ? (

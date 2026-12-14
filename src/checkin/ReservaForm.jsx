@@ -191,7 +191,7 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
   return (
     <form onSubmit={enviar} noValidate ref={form} className="reserva-form">
       {campo('habitacion', 'Habitación', <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107', autoFocus: !inicial && !prefill, enterKeyHint: 'next' })} />)}
-      {opcionesCat.length > 0 && fichas('categoria', 'Categoría de la habitación', opcionesCat, errores.categoria)}
+      {opcionesCat.length > 0 && fichas('categoria', 'Categoría comercial vendida', opcionesCat, errores.categoria)}
       {campo('noches', 'Cantidad de noches', <input {...p('noches', { inputMode: 'numeric', maxLength: 3, placeholder: 'Ej. 4' })} />, 'Cuántas noches se queda. Con eso se calcula lo que sale cada noche.')}
       {campo('huespedes', 'Cantidad de huéspedes', <input {...p('huespedes', { inputMode: 'numeric', maxLength: 2, placeholder: 'Ej. 3' })} />, inicial ? 'Cuántas personas van a hacer el check-in en esta habitación.' : 'Cuántas personas van a hacer el check-in en esta habitación. La reserva queda abierta hasta que entren todos, así pueden llegar a distinta hora.')}
       {llegadaRapida && campo('llegada_real', 'Llegada real (hora de Buenos Aires)', <input id={`${id}-llegada_real`} type="datetime-local" value={llegadaReal} max={ahoraLocalAR()} onChange={(e) => { setLlegadaReal(e.target.value); setErrores((x) => ({ ...x, llegada_real: undefined })); }} />, 'Empieza con la hora actual. Si el huésped llegó antes de que cargaras la reserva, ajustala aquí. Se guarda aparte del alta y del cobro.')}
