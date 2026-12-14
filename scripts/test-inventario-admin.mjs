@@ -30,4 +30,14 @@ try {
 } catch (e) { console.error(`ERROR DE PRUEBA DE PADRÓN: ${e.message}`); failures++; }
 finally { await b.cerrar(); }
 if (failures) process.exit(1);
+const rb = await iniciarBackend({ puerto: 0, estadias: true });
+try {
+  for (const p of ['../supabase/migrations/20261213235000_inventario_base_apagado.sql','../supabase/migrations/20261214000100_extender_y_reubicar_atomico.sql','../supabase/migrations/20261214000200_inventario_dueno_rpc.sql']) await rb.exec(read(p));
+  await rb.exec(read('../supabase/migrations/20261214000200_inventario_dueno_rpc.rollback.sql'));
+  const rollback = (await rb.sql(`select to_regprocedure('public.admin_inventario_habitaciones(text)') is null as rpc_removed,
+    position('app.inventario_actor' in pg_get_functiondef('private.inventario_auditar_habitacion()'::regprocedure))=0 as trigger_restored`))[0];
+  ok(rollback.rpc_removed && rollback.trigger_restored,'rollback retira las RPC nuevas y restaura la auditoría base');
+} catch (e) { console.error(`ERROR DE PRUEBA DE ROLLBACK: ${e.message}`); failures++; }
+finally { await rb.cerrar(); }
+if (failures) process.exit(1);
 console.log('Pruebas owner-only de Inventario preliminar: todo bien.');
