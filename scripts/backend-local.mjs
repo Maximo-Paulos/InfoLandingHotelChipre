@@ -38,7 +38,8 @@ async function crearBase(conEstadias) {
     for (const archivo of [
       'supabase/migrations/20261213235000_inventario_base_apagado.sql',
       'supabase/migrations/20261214000100_extender_y_reubicar_atomico.sql',
-      'supabase/migrations/20261214000200_inventario_dueno_rpc.sql'
+      'supabase/migrations/20261214000200_inventario_dueno_rpc.sql',
+      'supabase/migrations/20261214000300_extension_contexto_resolucion.sql'
     ]) await db.exec(fs.readFileSync(raiz(archivo), 'utf8'));
   }
   await db.query(`insert into private.admin (id, hash) values (1, extensions.crypt($1, extensions.gen_salt('bf')))`, [CLAVE_ADMIN]);

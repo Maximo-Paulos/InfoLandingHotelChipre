@@ -8,6 +8,14 @@ import { SUPABASE_KEY, SUPABASE_URL } from '../config.js';
 const TOPE_MS = 30000;
 
 const cabeceras = { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' };
+// PostgREST can return PostgreSQL trigger errors as HTTP 400. Only expose these
+// stable, public-facing inventory codes; never forward an arbitrary SQL message.
+const CODIGOS_RPC_SEGUROS = new Set([
+  'inventario_reserva_conflicto', 'inventario_limpieza_pendiente', 'inventario_mantenimiento',
+  'inventario_cobertura_desconocida', 'inventario_estado_desconocido', 'inventario_fecha_desconocida',
+  'inventario_habitacion_desconocida', 'inventario_habitacion_invalida', 'inventario_estado_no_disponible',
+  'inventario_fuera_servicio', 'inventario_intervalo_invalido', 'inventario_reubicacion_atomica_no_disponible'
+]);
 
 export const MENSAJES = {
   clave_incorrecta: 'Clave incorrecta.',
@@ -27,9 +35,12 @@ export async function rpc(nombre, cuerpo) {
     method: 'POST', headers: cabeceras, body: JSON.stringify(cuerpo), cache: 'no-store', signal: AbortSignal.timeout(TOPE_MS)
   });
   if (!r.ok) {
+    let payload = null;
+    try { payload = await r.json(); } catch { /* el cuerpo puede no ser JSON */ }
     const error = new Error(`HTTP ${r.status}`);
     error.name = 'RpcHttpError';
     error.status = r.status;
+    if (payload?.code === 'P0001' && CODIGOS_RPC_SEGUROS.has(payload.message)) error.codigo = payload.message;
     throw error;
   }
   return r.json();

@@ -14,7 +14,7 @@ revoke all on private.inventario_operaciones from public, anon, authenticated;
 
 create or replace function private.inventario_crear_extension(
   p_actor text, p_estadia_id bigint, p_noches int, p_monto numeric, p_medio_pago int,
-  p_nota text, p_cobertura text, p_cobrar boolean, p_cobrado_en timestamptz
+  p_nota text, p_cobertura text, p_cobrar boolean, p_cobrado_en timestamptz, p_moneda text
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   e private.estadias;
@@ -23,6 +23,7 @@ declare
   v_cobertura text := coalesce(p_cobertura,'cobro');
   v_monto numeric := 0;
   v_medio int;
+  v_moneda text;
   v_cobrado timestamptz;
   v_nota text := nullif(btrim(coalesce(p_nota,'')),'');
   v_err text[] := array[]::text[];
@@ -35,6 +36,8 @@ begin
   if not found then return jsonb_build_object('ok',false,'error','no_existe'); end if;
   if e.anulada_en is not null then return jsonb_build_object('ok',false,'error','reserva_anulada'); end if;
   if e.salio_en is not null then return jsonb_build_object('ok',false,'error','ya_salio'); end if;
+  v_moneda := coalesce(nullif(upper(btrim(p_moneda)),''), e.moneda);
+  if v_moneda not in ('ARS','USD') then return jsonb_build_object('ok',false,'error','datos_invalidos','campos',jsonb_build_array('moneda')); end if;
   if not exists(select 1 from private.checkins_activos c where c.estadia_id=e.id) then return jsonb_build_object('ok',false,'error','sin_huespedes'); end if;
   v_salida := private.estadia_salida(e.id);
   if v_salida is null then return jsonb_build_object('ok',false,'error','salida_desconocida'); end if;
@@ -59,26 +62,26 @@ begin
   end if;
   if array_length(v_err,1) is not null then return jsonb_build_object('ok',false,'error','datos_invalidos','campos',to_jsonb(v_err)); end if;
   insert into private.estadia_extensiones(estadia_id,noches,monto,moneda,cobertura,cargado_por,nota,salida_anterior)
-    values(e.id,p_noches,v_monto,e.moneda,v_cobertura,coalesce(nullif(btrim(p_actor),''),'Dueño'),v_nota,v_salida) returning id into v_id;
+    values(e.id,p_noches,v_monto,v_moneda,v_cobertura,coalesce(nullif(btrim(p_actor),''),'Dueño'),v_nota,v_salida) returning id into v_id;
   if v_cobertura='cobro' and coalesce(p_cobrar,true) then
     insert into private.estadia_cobros(extension_id,estadia_id,monto,moneda,medio_pago_id,cobrado_en,cargado_por)
-      values(v_id,e.id,v_monto,e.moneda,v_medio,v_cobrado,coalesce(nullif(btrim(p_actor),''),'Dueño')) returning id into v_cobro;
+      values(v_id,e.id,v_monto,v_moneda,v_medio,v_cobrado,coalesce(nullif(btrim(p_actor),''),'Dueño')) returning id into v_cobro;
   end if;
   perform private.auditar('admin','reserva_extender',null,jsonb_build_object('estadia',e.id,'numero',e.numero,'extension',v_id,
-    'noches',p_noches,'monto',v_monto,'moneda',e.moneda,'cobertura',v_cobertura,'cobro',v_cobro,
+    'noches',p_noches,'monto',v_monto,'moneda',v_moneda,'cobertura',v_cobertura,'cobro',v_cobro,
     'salida_anterior',v_salida,'salida_nueva',v_salida+p_noches,'por',coalesce(nullif(btrim(p_actor),''),'Dueño')));
   v_result:=jsonb_build_object('ok',true,'id',v_id,'numero',e.numero,'cobertura',v_cobertura,'salida',v_salida+p_noches,
     'noches_extra',private.estadia_noches_extra(e.id),'noches_total',case when e.noches is null then null else e.noches+private.estadia_noches_extra(e.id) end,
-    'monto',v_monto,'moneda',e.moneda,'cobrado',private.extension_cobrado(v_id),'saldo',v_monto-private.extension_cobrado(v_id),'cobro',v_cobro);
+    'monto',v_monto,'moneda',v_moneda,'cobrado',private.extension_cobrado(v_id),'saldo',v_monto-private.extension_cobrado(v_id),'cobro',v_cobro);
   return v_result;
 end;
 $$;
-revoke all on function private.inventario_crear_extension(text,bigint,int,numeric,int,text,text,boolean,timestamptz) from public, anon, authenticated;
+revoke all on function private.inventario_crear_extension(text,bigint,int,numeric,int,text,text,boolean,timestamptz,text) from public, anon, authenticated;
 
 create or replace function private.inventario_estadia_extender_reubicar(
   p_actor text, p_estadia_id bigint, p_anotada_id bigint, p_habitacion_destino text,
   p_noches int, p_monto numeric, p_medio_pago int, p_nota text, p_cobertura text,
-  p_cobrar boolean, p_cobrado_en timestamptz, p_motivo text
+  p_cobrar boolean, p_cobrado_en timestamptz, p_motivo text, p_moneda text
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   e private.estadias;
@@ -147,7 +150,7 @@ begin
 
   -- La RPC vigente conserva todos los controles de extensión/cobro y su historial original.
   v_ext := private.inventario_crear_extension(v_actor,e.id,p_noches,p_monto,p_medio_pago,p_nota,
-                                                  p_cobertura,p_cobrar,p_cobrado_en);
+                                                  p_cobertura,p_cobrar,p_cobrado_en,p_moneda);
   if coalesce((v_ext->>'ok')::boolean,false) is not true then
     raise exception using errcode='P0001', message='extension_rechazada:' || coalesce(v_ext->>'error','desconocido');
   end if;
@@ -188,13 +191,13 @@ exception
     else 'operacion_no_completada' end);
 end;
 $$;
-revoke all on function private.inventario_estadia_extender_reubicar(text,bigint,bigint,text,int,numeric,int,text,text,boolean,timestamptz,text) from public, anon, authenticated;
+revoke all on function private.inventario_estadia_extender_reubicar(text,bigint,bigint,text,int,numeric,int,text,text,boolean,timestamptz,text,text) from public, anon, authenticated;
 
 create or replace function public.admin_estadia_extender_reubicar(
   p_clave text, p_solicitud uuid, p_estadia_id bigint, p_anotada_id bigint, p_habitacion_destino text,
   p_noches int, p_monto numeric, p_medio_pago int default null, p_nota text default null,
   p_cobertura text default 'cobro', p_cobrar boolean default true, p_cobrado_en timestamptz default null,
-  p_motivo text default null
+  p_motivo text default null, p_moneda text default null
 ) returns json language plpgsql security definer set search_path = '' as $$
 declare
   r text;
@@ -211,19 +214,19 @@ begin
   v_hash := encode(extensions.digest(jsonb_build_object('estadia',p_estadia_id,'anotada',p_anotada_id,
     'destino',private.habitacion_normal(p_habitacion_destino),'noches',p_noches,'monto',p_monto,
     'medio',p_medio_pago,'nota',p_nota,'cobertura',p_cobertura,'cobrar',p_cobrar,
-    'cobrado_en',p_cobrado_en,'motivo',p_motivo)::text,'sha256'),'hex');
+    'cobrado_en',p_cobrado_en,'motivo',p_motivo,'moneda',coalesce(nullif(upper(btrim(p_moneda)),''),''))::text,'sha256'),'hex');
   insert into private.inventario_operaciones (solicitud_id,actor,payload_hash)
     values (p_solicitud,v_actor->>'alias',v_hash) on conflict (solicitud_id) do nothing;
   select * into op from private.inventario_operaciones where solicitud_id=p_solicitud for update;
   if op.payload_hash <> v_hash then return json_build_object('ok',false,'error','solicitud_reutilizada'); end if;
   if op.resultado is not null then return op.resultado::json; end if;
   v_result := private.inventario_estadia_extender_reubicar(v_actor->>'alias',p_estadia_id,p_anotada_id,p_habitacion_destino,
-    p_noches,p_monto,p_medio_pago,p_nota,p_cobertura,p_cobrar,p_cobrado_en,p_motivo);
+    p_noches,p_monto,p_medio_pago,p_nota,p_cobertura,p_cobrar,p_cobrado_en,p_motivo,p_moneda);
   update private.inventario_operaciones set resultado=v_result where solicitud_id=p_solicitud;
   return v_result::json;
 end;
 $$;
-revoke all on function public.admin_estadia_extender_reubicar(text,uuid,bigint,bigint,text,int,numeric,int,text,text,boolean,timestamptz,text) from public;
-grant execute on function public.admin_estadia_extender_reubicar(text,uuid,bigint,bigint,text,int,numeric,int,text,text,boolean,timestamptz,text) to anon, authenticated;
+revoke all on function public.admin_estadia_extender_reubicar(text,uuid,bigint,bigint,text,int,numeric,int,text,text,boolean,timestamptz,text,text) from public;
+grant execute on function public.admin_estadia_extender_reubicar(text,uuid,bigint,bigint,text,int,numeric,int,text,text,boolean,timestamptz,text,text) to anon, authenticated;
 
 commit;

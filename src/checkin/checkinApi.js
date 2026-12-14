@@ -91,6 +91,18 @@ export const recepcionSalidas = (clave) => rpc('recepcion_salidas', { p_clave: c
 //   el cobro) | false (queda pendiente), cobradoEn: fecha/hora real del cobro (solo el dueño; recepción solo «ahora») }. En obra social (canal sin cobro) la base la deja como «factura aparte» y no genera cobros.
 export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null, { cobertura = 'cobro', cobrar = true, cobradoEn = null, moneda = 'ARS' } = {}) =>
   rpc('recepcion_estadia_extender_moneda', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null, p_cobertura: cobertura, p_cobrar: cobrar, p_cobrado_en: cobradoEn, p_moneda: moneda });
+// When the opt-in inventory blocks a normal extension, only the owner can inspect
+// anonymous conflict context and choose a fully verified destination.
+export const adminInventarioExtensionContexto = (clave, estadia, noches) =>
+  rpc('admin_inventario_extension_contexto', { p_clave: clave, p_estadia_id: estadia, p_noches: noches });
+export const adminEstadiaExtenderReubicar = (clave, solicitud, estadia, anotada, destino, extension, motivo) =>
+  rpc('admin_estadia_extender_reubicar', {
+    p_clave: clave, p_solicitud: solicitud, p_estadia_id: estadia, p_anotada_id: anotada,
+    p_habitacion_destino: destino, p_noches: extension.noches, p_monto: extension.monto,
+    p_medio_pago: extension.medioPago, p_nota: extension.nota || null,
+    p_cobertura: extension.cobertura, p_cobrar: extension.cobrar,
+    p_cobrado_en: null, p_motivo: motivo, p_moneda: extension.moneda
+  });
 // Registra un cobro de una extensión (varios por extensión: de a partes, otro día, otro medio). Recepción solo «ahora»; el dueño puede indicar la fecha/hora real (ISO) de un cobro de antes.
 export const recepcionExtensionCobrar = (clave, extension, monto, medioPago, cobradoEn = null, nota = null) =>
   rpc('recepcion_extension_cobrar', { p_clave: clave, p_extension: extension, p_monto: monto, p_medio_pago: medioPago, p_cobrado_en: cobradoEn, p_nota: nota || null });
@@ -173,6 +185,25 @@ export const MENSAJES = {
   estado_invalido: 'Elegí un estado válido.',
   motivo_obligatorio: 'Contá brevemente por qué confirmás este estado (al menos 5 caracteres).',
   inventario_activo_requiere_estado: 'Con el inventario activo, una habitación nueva no puede quedar Por verificar.',
+  inventario_reserva_conflicto: 'La extensión se cruza con una reserva vigente. No se guardó ningún cambio.',
+  inventario_limpieza_pendiente: 'La habitación todavía requiere una salida confirmada y limpieza posterior.',
+  inventario_mantenimiento: 'La habitación tiene un bloqueo de mantenimiento para esas fechas.',
+  inventario_cobertura_desconocida: 'No se puede verificar la disponibilidad fuera del período conciliado.',
+  inventario_estado_desconocido: 'El estado de la habitación todavía no está confirmado.',
+  inventario_fecha_desconocida: 'Hay fechas de otra reserva sin confirmar; no se puede verificar el cruce.',
+  inventario_habitacion_desconocida: 'La habitación no figura en el padrón conciliado.',
+  inventario_habitacion_invalida: 'El número de habitación no es válido.',
+  inventario_estado_no_disponible: 'La habitación no está disponible para el intervalo solicitado.',
+  inventario_fuera_servicio: 'La habitación figura fuera de servicio para esas fechas.',
+  inventario_intervalo_invalido: 'No se pudo validar el intervalo solicitado.',
+  inventario_reubicacion_atomica_no_disponible: 'La habitación no se puede cambiar durante esta operación. No se guardaron cambios.',
+  extension_requiere_dueno: 'La extensión se cruza con una reserva. Requiere dueño; recepción no puede reubicarla. No se guardó ningún cambio.',
+  conflicto_no_confirmado: 'El cruce ya no está vigente. Actualizá Salidas y revisá la extensión antes de guardar.',
+  anotada_no_es_conflicto: 'La reserva ya no se cruza con esta extensión. Actualizá Salidas y volvé a revisar.',
+  anotada_no_disponible: 'La reserva de llegada ya cambió. Actualizá Salidas; no se guardó la operación.',
+  destinos_no_disponibles: 'No hay otra habitación verificada y libre para todo el tramo. No se guardó ningún cambio.',
+  operacion_no_completada: 'No se pudo completar la operación. No se guardaron cambios; actualizá Salidas antes de reintentar.' ,
+  solicitud_reutilizada: 'La solicitud ya se usó con otros datos. Actualizá Salidas y volvé a consultar el cruce.',
   habitacion_no_existe: 'No se encontró esa habitación. Actualizá la pantalla.',
   config_no_disponible: 'No se pudo cargar la configuración del inventario. Actualizá la pantalla.',
   usar_equipo: 'Las claves ahora se manejan desde «Equipo».',

@@ -4,6 +4,7 @@ import { cuando, fechaCorta } from './Llegadas.jsx';
 import { numeroTexto } from './proximas.js';
 import { nochesTexto, leerMonto, plata } from './ReservaForm.jsx';
 import { cuentaExtension, extensionesTexto, precioNocheSugerido } from './salidas.js';
+import ResolverExtension from './ResolverExtension.jsx';
 
 // EXTENDER UNA ESTADÍA: el huésped se queda más noches. Se elige cuántas y el precio por noche de ESTAS noches (puede ser distinto del de la reserva: por ejemplo, un fin de semana
 // ocupado a 50.000 y la extensión en día de semana a 40.000). La salida se corre. El pago ORIGINAL de la reserva no se toca: lo de la extensión son cobros propios de la extensión (con su medio,
@@ -14,7 +15,7 @@ import { cuentaExtension, extensionesTexto, precioNocheSugerido } from './salida
 const TEXTO_ERROR = { noches: 'las noches (de 1 a 60)', monto: 'el monto (un cobro no puede ser de $0: para $0 elegí «sin cargo, ya cubierta»)', medio_pago: 'el medio de pago', nota: 'la nota (hasta 200 letras)', cobertura: 'cómo se cobra' };
 const miles = (n) => Number(n).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 
-export default function ExtenderEstadia({ salida: s, medios = [], onGuardar, onCerrar }) {
+export default function ExtenderEstadia({ salida: s, medios = [], onGuardar, onCerrar, resolucion = null, onResolverCampo, onResolverConfirmar, onResolverVolver }) {
   const cobra = s.canal_cobra !== false;
   const [moneda, setMoneda] = useState(s.moneda);
   const sugerido = precioNocheSugerido(s, moneda);
@@ -28,6 +29,30 @@ export default function ExtenderEstadia({ salida: s, medios = [], onGuardar, onC
   const [aviso, setAviso] = useState('');
   const [campos, setCampos] = useState([]);
   const [guardando, setGuardando] = useState(false);
+  const [resolviendo, setResolviendo] = useState(false);
+  const [errorResolucion, setErrorResolucion] = useState('');
+
+  const confirmarResolucion = async () => {
+    if (resolviendo || !resolucion?.destino || (resolucion?.motivo ?? '').trim().length < 8) return;
+    setResolviendo(true);
+    setErrorResolucion('');
+    try {
+      const r = await onResolverConfirmar?.();
+      if (!r?.ok) setErrorResolucion(r?.mensaje || 'No se guardó ningún cambio. Actualizá Salidas y revisá el cruce.');
+    } catch {
+      setErrorResolucion('No se pudo confirmar el resultado. No repitas con otra solicitud: actualizá Salidas y revisá el estado antes de intentar de nuevo.');
+    } finally { setResolviendo(false); }
+  };
+
+  if (resolucion) return (
+    <Modal titulo="Resolver cruce y extender" onCerrar={onResolverVolver ?? onCerrar}>
+      <ResolverExtension conflicto={{
+        ...resolucion,
+        onDestino: (destino) => onResolverCampo?.('destino', destino),
+        onMotivo: (motivo) => onResolverCampo?.('motivo', motivo)
+      }} onConfirmar={confirmarResolucion} onVolver={onResolverVolver ?? onCerrar} confirmando={resolviendo} error={errorResolucion} />
+    </Modal>
+  );
 
   const n = noches.trim() === '' ? NaN : Number(noches);
   const precioNum = leerMonto(precio);

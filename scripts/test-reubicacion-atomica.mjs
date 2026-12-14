@@ -9,6 +9,8 @@ const fails = async (fn, contains) => { try { await fn(); return false; } catch 
 try {
   await b.exec(read('../supabase/migrations/20261213235000_inventario_base_apagado.sql'));
   await b.exec(read('../supabase/migrations/20261214000100_extender_y_reubicar_atomico.sql'));
+  await b.exec(read('../supabase/migrations/20261214000200_inventario_dueno_rpc.sql'));
+  await b.exec(read('../supabase/migrations/20261214000300_extension_contexto_resolucion.sql'));
   await b.exec(`update private.admin set hash=extensions.crypt('qa-owner-fixture',extensions.gen_salt('bf')) where id=1;
     insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por)
       values ('201','lista',now(),'fixture'),('202','lista',now(),'fixture'),('203','lista',now(),'fixture'),('204','lista',now(),'fixture');
@@ -28,7 +30,26 @@ try {
   const annIds = Object.fromEntries(ann.map(x => [x.habitacion, x.id]));
   const request = 'd9aa2140-67a7-43e7-982b-0f0ae7fbf0e1';
   const call = (stayId, annId, dest, requestId) => b.sql(`select public.admin_estadia_extender_reubicar(
-    'qa-owner-fixture','${requestId}',${stayId},${annId},'${dest}',1,12000,1,null,'cobro',true,null,'Resolver cruce de reserva confirmado') r`);
+    'qa-owner-fixture','${requestId}',${stayId},${annId},'${dest}',1,12000,2,null,'cobro',true,null,'Resolver cruce de reserva confirmado','USD') r`);
+  const [contexto] = await b.sql(`select public.admin_inventario_extension_contexto('qa-owner-fixture',${ids['201']},1) r`);
+  ok(contexto.r.ok === true && contexto.r.multiple === false && contexto.r.conflictos.length === 1,
+    'el dueño recibe el único cruce con reserva y habitación, sin nombres de huéspedes');
+  ok(!JSON.stringify(contexto.r).includes('Anotada sintética A') && contexto.r.destinos.some(x => x.habitacion === '202'),
+    'el contexto no devuelve titulares y propone una habitación verificada para todo el tramo');
+  const receptionToken = `sd_${'b'.repeat(64)}`;
+  await b.exec(`insert into private.sesiones(token_hash,rol,etiqueta,vence)
+    values(encode(extensions.digest('${receptionToken}','sha256'),'hex'),'recepcion','Fixture sintético',now()+interval '1 day');`);
+  const [deniedContext] = await b.sql(`select public.admin_inventario_extension_contexto('${receptionToken}',${ids['201']},1) r`);
+  ok(deniedContext.r.ok === false && ['sin_permiso','clave_incorrecta'].includes(deniedContext.r.error),
+    'recepción no puede consultar conflictos ni destinos alternativos');
+  await b.exec(`update private.inventario_config set habilitado=false where id=1;
+    insert into private.reservas_anotadas(cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,huespedes_esperados,precio_efectivo,sena)
+    values ('fixture','Cruce adicional sintético',date '2026-12-21',1,'201',1,1,18000,0);`);
+  await b.exec(`update private.inventario_config set habilitado=true where id=1;`);
+  const [multipleContext] = await b.sql(`select public.admin_inventario_extension_contexto('qa-owner-fixture',${ids['201']},1) r`);
+  ok(multipleContext.r.ok === true && multipleContext.r.multiple === true && multipleContext.r.destinos.length === 0,
+    'varios cruces se bloquean y no se ofrece una resolución parcial');
+  await b.exec(`update private.reservas_anotadas set cancelada_en=now(),cancelada_por='fixture' where titular='Cruce adicional sintético';`);
   await b.exec(`create or replace function private.qa_deadlock_trigger() returns trigger language plpgsql as $$ begin
       if new.id=${annIds['201']} and new.habitacion is distinct from old.habitacion then
         raise exception using errcode='40P01',message='synthetic_deadlock'; end if; return new; end $$;
@@ -49,6 +70,10 @@ try {
   ok((await b.sql(`select monto,pago_hotel from private.estadias where id=${ids['201']}`))[0].monto === '27000.00'
     && (await b.sql(`select pago_hotel from private.estadias where id=${ids['201']}`))[0].pago_hotel === '9000.00',
     'el pago original permanece intacto');
+  ok((await b.sql(`select moneda,monto from private.estadia_extensiones where estadia_id=${ids['201']} and anulada_en is null`))[0].moneda === 'USD'
+    && (await b.sql(`select moneda,medio_pago_id,monto from private.estadia_cobros where estadia_id=${ids['201']} and anulado_en is null`))[0].moneda === 'USD'
+    && (await b.sql(`select moneda,medio_pago_id from private.estadias where id=${ids['201']}`))[0].moneda === 'ARS',
+    'la moneda y transferencia de la extensión son independientes de la reserva original en ARS');
   const [replay] = await call(ids['201'],annIds['201'],'202',request);
   ok(replay.r.ok === true && (await b.sql(`select count(*)::int n from private.estadia_extensiones where estadia_id=${ids['201']} and anulada_en is null`))[0].n === 1,
     'reintento con la misma clave idempotente devuelve el resultado sin duplicar extensión');
@@ -66,7 +91,7 @@ try {
   ok((await b.sql(`select count(*)::int n from private.habitaciones_eventos where tipo='reserva' and actor='Dueño'`))[0].n === 2
     && (await b.sql(`select count(*)::int n from private.checkin_auditoria where accion='inventario_reubicar_extender'`))[0].n === 1,
     'la operación exitosa deja eventos en ambas habitaciones y auditoría de acción');
-  ok((await b.sql(`select not has_function_privilege('anon','private.inventario_estadia_extender_reubicar(text,bigint,bigint,text,int,numeric,int,text,text,boolean,timestamp with time zone,text)','execute') ok`))[0].ok,
+  ok((await b.sql(`select not has_function_privilege('anon','private.inventario_estadia_extender_reubicar(text,bigint,bigint,text,int,numeric,int,text,text,boolean,timestamp with time zone,text,text)','execute') ok`))[0].ok,
     'la función interna no queda expuesta a anon');
 } catch (e) { console.error(`ERROR DE PRUEBA SINTÉTICA: ${e.message}`); failures++; }
 finally { await b.cerrar(); }

@@ -252,10 +252,11 @@ dd{margin:3px 0 0;font-size:15px;line-height:1.45}
 /* formularios del huésped */
 .campo{display:block;margin-top:14px}
 .campo>label,.campo>.etq{display:block;margin-bottom:5px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--texto-suave)}
-.campo input:not([type=checkbox]),.campo select{display:block;width:100%;min-height:50px;padding:0 14px;border:1.5px solid rgba(34,51,42,.28);border-radius:12px;background:var(--superficie);color:var(--texto);font:400 16px var(--sans)}
+.campo input:not([type=checkbox]),.campo select,.campo textarea{display:block;width:100%;min-height:50px;padding:12px 14px;border:1.5px solid rgba(34,51,42,.28);border-radius:12px;background:var(--superficie);color:var(--texto);font:400 16px var(--sans)}
+.campo textarea{min-height:88px;resize:vertical;line-height:1.4}
 .campo input[hidden]{display:none}
 .campo select{padding-right:8px;text-overflow:ellipsis}
-.campo input:focus,.campo select:focus{outline:2px solid var(--verde);outline-offset:1px}
+.campo input:focus,.campo select:focus,.campo textarea:focus{outline:2px solid var(--verde);outline-offset:1px}
 .campo input:disabled,.campo select:disabled{opacity:.6}
 .campo.error input,.campo.error select{border-color:#a23b25;background:#fff6f3}
 .campo .msg{margin:6px 0 0;color:#a23b25;font-size:14px;font-weight:700}
@@ -961,6 +962,10 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .ext-resumen dl div{display:flex;justify-content:space-between;gap:12px;align-items:baseline;font-size:15px}
 .ext-resumen dt{color:var(--texto-suave)}
 .ext-resumen dd{margin:0;text-align:right}
+.ext-resolucion{display:flex;flex-direction:column;gap:10px}
+.ext-conflictos{display:grid;gap:8px}
+.ext-conflicto{display:grid;gap:4px;padding:12px;border:1px solid rgba(34,51,42,.18);border-radius:12px;background:var(--superficie);font-size:14px}
+.ext-conflicto span{color:var(--texto-suave)}
 .ext-otro{margin:8px 0 0;font-size:14px;font-weight:700;color:var(--terracota-texto)}
 .ext-lejos{display:block;margin-top:8px;color:var(--texto-suave);font-size:13px}
 /* Con 6 pestañas (el dueño: Inicio, Reservas, Salidas, Huéspedes, Datos, Más) la letra baja un poco para que entren los nombres enteros en celulares chicos */

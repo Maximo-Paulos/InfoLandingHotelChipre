@@ -6,7 +6,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaReabrir, adminExtensionAnular, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -96,6 +96,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const [cobrando, setCobrando] = useState(null); // la extensión a la que se le registra un cobro: { salida, extension }
   const [completando, setCompletando] = useState(null); // la reserva vieja a la que el dueño le completa la salida
   const [extendiendo, setExtendiendo] = useState(null); // la reserva a la que se le están sumando noches (ventana «Extender estadía»)
+  const [resolucionExtension, setResolucionExtension] = useState(null);
   const [editandoMano, setEditandoMano] = useState(null); // un huésped cargado a mano al que el dueño le completa los datos
   const [fotos, setFotos] = useState(null);
   const [version, setVersion] = useState(0); // sube cuando algo cambia (se anotó, se hizo un check-in): la lista de próximas reservas se vuelve a pedir
@@ -385,10 +386,34 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     return { ok: true };
   };
   // Salidas: extiende una estadía (suma noches; lo cobrado es un cobro propio de la extensión, el pago original no se toca; el precio por noche puede ser otro). La puede hacer recepción o el dueño.
-  const extenderEstadia = async ({ noches, monto, moneda, medioPago, nota, cobertura, cobrar }) => {
-    const res = await recepcionEstadiaExtender(clave, extendiendo.id, noches, monto, medioPago, nota, { cobertura, cobrar, moneda });
+  const extenderEstadia = async (extension) => {
+    let res;
+    try {
+      res = await recepcionEstadiaExtender(clave, extendiendo.id, extension.noches, extension.monto, extension.medioPago, extension.nota, {
+        cobertura: extension.cobertura, cobrar: extension.cobrar, moneda: extension.moneda
+      });
+    } catch (e) {
+      if (e?.codigo !== 'inventario_reserva_conflicto') {
+        return { ok: false, mensaje: e?.codigo ? textoCodigo(e.codigo) : 'No se pudo confirmar la extensión. No se guardaron cambios; revisá Salidas antes de volver a intentar.' };
+      }
+      if (rol !== 'admin') return { ok: false, mensaje: textoCodigo('extension_requiere_dueno') };
+      try {
+        const contexto = await adminInventarioExtensionContexto(clave, extendiendo.id, extension.noches);
+        if (!contexto.ok) return { ok: false, mensaje: textoCodigo(contexto.error) };
+        const solicitud = globalThis.crypto?.randomUUID?.();
+        if (!solicitud) return { ok: false, mensaje: 'Este navegador no permite crear una solicitud segura. No se guardó ningún cambio.' };
+        setResolucionExtension({
+          ...contexto, extension, solicitud,
+          destino: contexto.destinos?.[0]?.habitacion ?? '', motivo: ''
+        });
+        return { ok: true, enResolucion: true };
+      } catch {
+        return { ok: false, mensaje: 'No se pudo consultar el cruce. No se guardó ningún cambio; actualizá Salidas y probá más tarde.' };
+      }
+    }
     if (!res.ok) {
       if (['no_existe', 'reserva_anulada', 'ya_salio', 'reserva_vencida', 'sin_huespedes', 'salida_desconocida'].includes(res.error)) { setExtendiendo(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); }
+      if (res.error === 'inventario_reserva_conflicto') return { ok: false, mensaje: textoCodigo(rol === 'admin' ? res.error : 'extension_requiere_dueno') };
       return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     }
     const fecha = String(res.salida).slice(0, 10).split('-').reverse().slice(0, 2).join('/');
@@ -401,6 +426,28 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     setAviso(`Listo: la Hab. ${extendiendo.habitacion} se extendió ${noches === 1 ? '1 noche' : `${noches} noches`}${total}.${dinero}`);
     setVersion((v) => v + 1);
     return { ok: true };
+  };
+  const confirmarResolucionExtension = async () => {
+    const x = resolucionExtension;
+    if (!x || !extendiendo || !x.destino || x.motivo.trim().length < 8) return { ok: false, mensaje: 'Elegí una habitación y escribí un motivo de al menos 8 caracteres.' };
+    try {
+      const res = await adminEstadiaExtenderReubicar(clave, x.solicitud, extendiendo.id, x.anotada_id, x.destino, x.extension, x.motivo.trim());
+      if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
+      const detalle = res.extension ?? {};
+      const fecha = String(detalle.salida ?? res.salida_nueva ?? '').slice(0, 10).split('-').reverse().slice(0, 2).join('/');
+      const dinero = detalle.cobertura === 'factura_aparte' ? ' Queda como factura aparte, sin cobro.'
+        : detalle.cobertura === 'cubierta' ? ' Queda a $0, ya cubierta.'
+          : Number(detalle.saldo) > 0 ? ` Falta cobrar ${plata(detalle.saldo, detalle.moneda)} de la extensión.` : ` Se registró el cobro de ${plata(detalle.cobrado, detalle.moneda)}.`;
+      setResolucionExtension(null);
+      setExtendiendo(null);
+      setError('');
+      setAviso(`Listo: la reserva entrante N.º ${x.conflictos?.[0]?.numero ?? x.anotada_id} pasó a la Hab. ${x.destino}; la Hab. ${extendiendo.habitacion} se extendió. Nueva salida ${fecha}.${dinero}`);
+      setVersion((v) => v + 1);
+      await refrescar();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, mensaje: e?.codigo ? textoCodigo(e.codigo) : 'No se pudo confirmar el resultado. No cambies la solicitud: actualizá Salidas y verificá el estado antes de reintentar.' };
+    }
   };
   // El servidor decide si es alta o corrección y aplica la ventana de 10 minutos con su reloj.
   const marcarSalida = async (s, salio) => {
@@ -710,8 +757,15 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
 
       {completando && rol === 'admin' && <CompletarSalida salida={completando} onGuardar={completarSalida} onCerrar={() => setCompletando(null)} />}
 
-      {extendiendo && (
-        <ExtenderEstadia salida={extendiendo} medios={estado?.medios_pago ?? []} onGuardar={extenderEstadia} onCerrar={() => setExtendiendo(null)} />
+        {extendiendo && (
+        <ExtenderEstadia salida={extendiendo} medios={estado?.medios_pago ?? []} onGuardar={extenderEstadia}
+          onCerrar={() => { setResolucionExtension(null); setExtendiendo(null); }} resolucion={resolucionExtension}
+          onResolverCampo={(campo, valor) => setResolucionExtension((x) => {
+            if (!x) return x;
+            const cambiaPayload = ['destino', 'motivo'].includes(campo) && x[campo] !== valor;
+            return { ...x, [campo]: valor, ...(cambiaPayload ? { solicitud: globalThis.crypto?.randomUUID?.() ?? null } : {}) };
+          })}
+          onResolverConfirmar={confirmarResolucionExtension} onResolverVolver={() => setResolucionExtension(null)} />
       )}
 
       {editandoMano && rol === 'admin' && <CheckinManual huesped={editandoMano} onGuardar={guardarManualEditar} onCerrar={() => setEditandoMano(null)} />}
