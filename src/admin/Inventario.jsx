@@ -67,6 +67,12 @@ function Pantalla({ clave, salir }) {
     finally { setGuardando(false); }
   };
 
+  const motivoEstadoInvalido = (h) => {
+    const motivo = (motivos[h.id] ?? '').trim();
+    const siguiente = estados[h.id] ?? h.estado;
+    return motivo.length > 300 || (siguiente !== h.estado && motivo.length < 5) || (siguiente === h.estado && motivo.length > 0 && motivo.length < 5);
+  };
+
   return (
     <div className="page personal">
       <BarraPersonal titulo="Inventario" actual="inventario" salir={salir} />
@@ -127,7 +133,7 @@ function Pantalla({ clave, salir }) {
                       <span className="etq">Motivo para guardar el estado</span>
                       <input value={motivos[h.id] ?? ''} onChange={(e) => setMotivos((x) => ({ ...x, [h.id]: e.target.value }))} minLength={5} maxLength={300} required placeholder="Ej. Revisión física de hoy" />
                     </label>
-                    <button className="btn claro" type="button" disabled={guardando || ((estados[h.id] ?? h.estado) === h.estado && !(motivos[h.id] ?? '').trim())} onClick={() => cambiar(h)}>
+                    <button className="btn claro" type="button" disabled={guardando || ((estados[h.id] ?? h.estado) === h.estado && !(motivos[h.id] ?? '').trim()) || motivoEstadoInvalido(h)} onClick={() => cambiar(h)}>
                       Guardar estado
                     </button>
                   </li>

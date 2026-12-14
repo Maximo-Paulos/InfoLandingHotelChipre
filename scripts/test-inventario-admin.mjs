@@ -20,6 +20,8 @@ try {
   ok(verified.ok && verified.estado === 'lista','dueño puede guardar un estado confirmado con motivo');
   const rec = await b.llamar('admin_inventario_habitaciones',{p_clave:CLAVE_RECEPCION});
   ok(!rec.ok,'la recepción no obtiene el padrón mediante RPC owner-only');
+  const recInvalido = await b.llamar('admin_inventario_habitacion_guardar',{p_clave:CLAVE_RECEPCION,p_habitacion:'@@inválida',p_estado:'lista',p_motivo:'motivo sintético'});
+  ok(!recInvalido.ok && recInvalido.error === 'clave_incorrecta','el servidor rechaza recepción antes de validar el número enviado');
   const after = await b.llamar('admin_inventario_habitaciones',{p_clave:CLAVE_ADMIN});
   ok(after.ok && after.habitaciones.length === 1 && after.habitaciones[0].estado === 'lista' && after.habilitado === false,
     'la sección persiste estado/auditoría sin activar disponibilidad');
@@ -27,6 +29,10 @@ try {
   ok(event.actor === 'Dueño' && event.rol === 'admin' && event.motivo === 'Verificada en fixture','Cronología guarda actor dueño, rol y motivo');
   ok((await b.sql(`select not has_table_privilege('anon','private.habitaciones_fisicas','select') and not has_table_privilege('authenticated','private.habitaciones_fisicas','update') ok`))[0].ok,
     'anon y authenticated no tienen lectura/escritura SQL directo del padrón');
+  await b.sql('delete from private.inventario_config where id=1');
+  const sinCfg = await b.llamar('admin_inventario_habitaciones',{p_clave:CLAVE_ADMIN});
+  const sinCfgEstado = await b.llamar('admin_inventario_habitacion_estado',{p_clave:CLAVE_ADMIN,p_id:created.id,p_estado:'ocupada',p_motivo:'fixture faltante'});
+  ok(sinCfg.error === 'config_no_disponible' && sinCfgEstado.error === 'config_no_disponible','las RPC fallan de forma controlada si falta la configuración');
 } catch (e) { console.error(`ERROR DE PRUEBA DE PADRÓN: ${e.message}`); failures++; }
 finally { await b.cerrar(); }
 if (failures) process.exit(1);

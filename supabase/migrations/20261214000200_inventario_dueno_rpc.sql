@@ -35,6 +35,7 @@ begin
   v_actor:=private.actor(p_clave);
   if coalesce((v_actor->>'dueno')::boolean,false) is not true then return json_build_object('ok',false,'error','sin_permiso'); end if;
   select * into cfg from private.inventario_config where id=1;
+  if not found then return json_build_object('ok',false,'error','config_no_disponible'); end if;
   return json_build_object('ok',true,'habilitado',cfg.habilitado,'padron_confirmado',cfg.padron_confirmado,
     'reservas_revisadas',cfg.reservas_revisadas,'cobertura_desde',cfg.cobertura_desde,
     'cobertura_hasta_exclusiva',cfg.cobertura_hasta_exclusiva,
@@ -48,12 +49,13 @@ grant execute on function public.admin_inventario_habitaciones(text) to anon,aut
 
 create or replace function public.admin_inventario_habitacion_guardar(p_clave text,p_habitacion text,p_estado text default 'por_verificar',p_motivo text default null)
 returns json language plpgsql security definer set search_path = '' as $$
-declare r text; v_actor jsonb; v_alias text; v_num text:=private.habitacion_normal(p_habitacion); cfg private.inventario_config; v_id bigint;
+declare r text; v_actor jsonb; v_alias text; v_num text; cfg private.inventario_config; v_id bigint;
 begin
   r:=private.comprobar_clave(p_clave);
   if r<>'ok' then return json_build_object('ok',false,'error',r); end if;
   v_actor:=private.actor(p_clave);
   if coalesce((v_actor->>'dueno')::boolean,false) is not true then return json_build_object('ok',false,'error','sin_permiso'); end if;
+  v_num:=private.habitacion_normal(p_habitacion);
   v_alias:=coalesce(nullif(v_actor->>'alias',''),'Dueño');
   select * into cfg from private.inventario_config where id=1;
   if not found then return json_build_object('ok',false,'error','config_no_disponible'); end if;
@@ -96,6 +98,7 @@ begin
   if p_estado is null or p_estado not in ('por_verificar','lista','ocupada','falta_limpiar','fuera_servicio') then return json_build_object('ok',false,'error','estado_invalido'); end if;
   if p_motivo is null or length(btrim(p_motivo)) not between 5 and 300 or p_motivo ~ '[[:cntrl:]]' then return json_build_object('ok',false,'error','motivo_obligatorio'); end if;
   select * into cfg from private.inventario_config where id=1;
+  if not found then return json_build_object('ok',false,'error','config_no_disponible'); end if;
   if cfg.habilitado and p_estado='por_verificar' then return json_build_object('ok',false,'error','inventario_activo_requiere_estado'); end if;
   select * into h from private.habitaciones_fisicas where id=p_id for update;
   if not found then return json_build_object('ok',false,'error','habitacion_no_existe'); end if;
