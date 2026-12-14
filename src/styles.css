@@ -1320,3 +1320,18 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 
 /* Las pestañas permanecen en el flujo: nunca flotan sobre las tarjetas al desplazar la lista. */
 .reservas-hub .hub-tabs{position:static;top:auto;z-index:auto;overflow:visible;background:transparent}
+
+/* Inventario preliminar: solo dueño, preparación del padrón sin afectar el flujo diario. */
+.inv-aviso{margin:16px 0;padding:14px 16px;border:1px solid rgba(34,51,42,.2);border-radius:14px;background:var(--verde-claro);color:var(--verde-oscuro)}
+.inv-aviso p{margin:5px 0 0;font-size:14px;line-height:1.45}
+.inv-resumen{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:14px 0;padding:12px 14px;border-radius:14px;background:var(--superficie)}
+.inv-resumen span{font-size:13px;color:var(--texto-suave)}
+.inv-form,.inv-row{margin:14px 0;padding:16px;border:1px solid var(--linea);border-radius:16px;background:var(--superficie)}
+.inv-form h2,.inv-lista h2{margin:0;font:500 22px/1.2 var(--serif)}
+.inv-form .btn,.inv-row .btn{margin-top:12px}
+.inv-lista ul{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.inv-row-titulo{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.inv-row-titulo>b{font:500 20px/1.2 var(--serif)}
+.inv-row>small{display:block;margin-top:5px;color:var(--texto-suave);font-size:12px}
+.inv-estado{display:inline-flex;align-items:center;min-height:28px;padding:3px 10px;border-radius:999px;background:var(--verde-claro);color:var(--verde-oscuro);font-size:12px;font-weight:700}
+.inv-estado.pendiente{background:#f3e8ce;color:#594522}

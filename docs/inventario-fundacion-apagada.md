@@ -34,4 +34,10 @@ Para ensayo de integración con PostgreSQL real, usar un contenedor PG16 desecha
 
 La RPC todavía no está conectada a la UI ni habilitada en ninguna base. `Más → Inventario` requiere RPC owner-only para consultar/administrar padrón y estado, además de una pantalla; no se añadió un enlace muerto ni se alteraron los flujos habituales. No se puede usar el nuevo padrón como fuente real hasta confirmar y reconciliar los datos.
 
+## Preparación del padrón en UI
+
+La siguiente migración, `20261214000200_inventario_dueno_rpc.sql`, incorpora lectura y escritura owner-only para alta de cuarto, cambio de estado observado y auditoría con actor/motivo. La sección `Más → Inventario` se limita a estos datos preparatorios; no tiene acción de activación y advierte que «Lista» no equivale a disponibilidad. Recepción no obtiene esta pantalla desde Más y las RPC vuelven a validar el rol.
+
+Para inspeccionar esa pantalla sin servicios reales: `npm run local -- --vacio --inventario`. Crea un backend PGlite en memoria, aplica las migraciones locales y conserva el switch apagado. Sin `--inventario`, el entorno local sigue con el esquema anterior para comparar que las rutas normales permanecen iguales.
+
 `npm test` también ejecuta `scripts/test-reubicacion-atomica.mjs` con fixtures sintéticos: extensión y traslado exitosos, pago original preservado, deduplicación de reintento, payload idempotente incompatible, credencial no propietaria, destino conflictivo sin cambios parciales, y eventos/auditoría. La carrera concurrente de PostgreSQL 16 se valida aparte en contenedor local desechable.

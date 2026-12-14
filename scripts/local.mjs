@@ -9,6 +9,8 @@ import { cargarDemo } from './datos-demo.mjs';
 
 const raiz = fileURLToPath(new URL('..', import.meta.url));
 const PUERTO = 54321;
+const conInventario = process.argv.includes('--inventario');
+if (conInventario) process.env.INVENTARIO_PREVIEW = '1';
 
 const back = await iniciarBackend({ puerto: PUERTO, silencioso: false, estadias: true });
 // El check-in arranca prendido, con la clave de recepción cargada y con un Drive simulado, para ahorrar pasos.
@@ -20,6 +22,7 @@ if (conDemo) await cargarDemo(back);
 
 console.log(`
 Base de prueba lista en ${back.url} (vive solo en memoria).
+${conInventario ? 'Inventario: preview aislado con migraciones y switch apagado (sin datos de producción).\n' : ''}
   Guía:        http://localhost:5173/
   Admin:       http://localhost:5173/#/admin           clave: ${CLAVE_ADMIN}
   Recepción:   http://localhost:5173/#/recepcion       clave: ${CLAVE_RECEPCION}

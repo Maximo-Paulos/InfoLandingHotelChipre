@@ -104,6 +104,14 @@ export default function BarraPersonal({ titulo, actual, atras, salir, confirmar,
                 </a>
               </li>
             )}
+            {rol === 'admin' && dueno && (
+              <li>
+                <a className="bp-item" href="#/admin/inventario" onClick={ir} aria-current={actual === 'inventario' ? 'page' : undefined}>
+                  <Icon name="cama" size={26} sw={1.6} />
+                  <span><b>Inventario</b><small>Padrón físico preliminar, sin disponibilidad automática</small></span>
+                </a>
+              </li>
+            )}
             {rol === 'admin' && (
               <li>
                 <a className="bp-item" href="#/admin/llegadas" onClick={ir} aria-current={actual === 'llegadas' ? 'page' : undefined}>

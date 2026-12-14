@@ -137,6 +137,12 @@ export const adminEquipo = (clave) => rpc('admin_equipo', { p_clave: clave });
 export const adminEquipoGuardar = (clave, { id = null, alias = null, rol = null, claveNueva = null, activo = null }) =>
   rpc('admin_equipo_guardar', { p_clave: clave, p_id: id, p_alias: alias, p_rol: rol, p_clave_usuario: claveNueva, p_activo: activo });
 export const adminAuditoria = (clave, limite = 40) => rpc('admin_checkin_auditoria', { p_clave: clave, p_limite: limite });
+// Padrón físico preliminar: solo el dueño; no habilita ni altera la disponibilidad de Reservas.
+export const adminInventarioHabitaciones = (clave) => rpc('admin_inventario_habitaciones', { p_clave: clave });
+export const adminInventarioHabitacionGuardar = (clave, habitacion, estado = 'por_verificar', motivo = null) =>
+  rpc('admin_inventario_habitacion_guardar', { p_clave: clave, p_habitacion: habitacion, p_estado: estado, p_motivo: motivo });
+export const adminInventarioHabitacionEstado = (clave, id, estado, motivo) =>
+  rpc('admin_inventario_habitacion_estado', { p_clave: clave, p_id: id, p_estado: estado, p_motivo: motivo });
 // Fotos del documento: el dueño ve todas las de un huésped (también las quitadas), pide permiso para subir una y quita o vuelve a poner.
 // Quitar nunca borra: la foto sigue en Drive y en la base.
 export const adminFotos = (clave, id) => rpc('admin_fotos', { p_clave: clave, p_id: id });
@@ -162,6 +168,11 @@ export const MENSAJES = {
   clave_repetida: 'Esa clave ya la usa otra persona. Elegí una distinta.',
   rol_invalido: 'Elegí qué puede hacer esta persona.',
   sin_permiso: 'Esto lo puede hacer solamente el dueño.',
+  habitacion_duplicada: 'Ese número ya está en el padrón.',
+  estado_invalido: 'Elegí un estado válido.',
+  motivo_obligatorio: 'Contá brevemente por qué confirmás este estado (al menos 5 caracteres).',
+  inventario_activo_requiere_estado: 'Con el inventario activo, una habitación nueva no puede quedar Por verificar.',
+  habitacion_no_existe: 'No se encontró esa habitación. Actualizá la pantalla.',
   usar_equipo: 'Las claves ahora se manejan desde «Equipo».',
   limite_fotos: 'Este huésped ya tiene 10 fotos. Quitá alguna para poder agregar otra.',
   base_obligatoria: 'Ese canal no se puede quitar ni dejar sin cobro: lo usan las reservas de antes.',

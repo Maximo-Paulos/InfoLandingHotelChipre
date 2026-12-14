@@ -33,6 +33,14 @@ async function crearBase(conEstadias) {
   // CHECKIN_SQL=archivo.sql prueba la guía contra otra versión del check-in (por ejemplo, la de antes del medio de pago).
   await db.exec(fs.readFileSync(process.env.CHECKIN_SQL ? fileURLToPath(new URL(process.env.CHECKIN_SQL, `file://${process.cwd()}/`)) : raiz('supabase/checkin.sql'), 'utf8'));
   if (conEstadias) await db.exec(fs.readFileSync(raiz('supabase/estadias.sql'), 'utf8')); // las reservas van después del check-in
+  // Preview explícito: migraciones aisladas solo dentro de este backend PGlite efímero.
+  if (conEstadias && process.env.INVENTARIO_PREVIEW === '1') {
+    for (const archivo of [
+      'supabase/migrations/20261213235000_inventario_base_apagado.sql',
+      'supabase/migrations/20261214000100_extender_y_reubicar_atomico.sql',
+      'supabase/migrations/20261214000200_inventario_dueno_rpc.sql'
+    ]) await db.exec(fs.readFileSync(raiz(archivo), 'utf8'));
+  }
   await db.query(`insert into private.admin (id, hash) values (1, extensions.crypt($1, extensions.gen_salt('bf')))`, [CLAVE_ADMIN]);
   // CONTENIDO_JSON=archivo.json arranca con el contenido de la guía real (sin los bloques nuevos), para probar con datos de verdad.
   const contenido = process.env.CONTENIDO_JSON ? JSON.parse(fs.readFileSync(process.env.CONTENIDO_JSON, 'utf8')) : hotel;
