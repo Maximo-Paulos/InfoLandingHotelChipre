@@ -432,9 +432,13 @@ begin
      and (new.termina is null or now() < new.termina) then
     update private.habitaciones_fisicas set estado_operativo = 'fuera_servicio', estado_desde = now(),
       estado_por = v_actor, actualizado = now(), actualizado_por = v_actor where id = v_room_id;
-    insert into private.habitaciones_eventos (habitacion_id, tipo, actor, rol, motivo, anterior, nuevo)
-      values (v_room_id, 'mantenimiento', v_actor, 'mantenimiento', new.detalle,
-        jsonb_build_object('estado', 'sin_cambio'), jsonb_build_object('bloquea', true, 'id', new.id));
+  end if;
+  if tg_op = 'INSERT' then
+    insert into private.habitaciones_eventos (habitacion_id, tipo, actor, rol, ocurrido_en, motivo, anterior, nuevo)
+      values (v_room_id, 'mantenimiento', v_actor, 'mantenimiento', new.creado, new.detalle,
+        jsonb_build_object('estado', 'sin_cambio'),
+        jsonb_build_object('bloquea', new.bloquea_oferta, 'inicia', new.inicia, 'termina', new.termina,
+          'gravedad', new.gravedad, 'id', new.id));
   elsif tg_op = 'UPDATE' and old.resuelto_en is null and new.resuelto_en is not null and old.bloquea_oferta then
     if old.inicia <= now() then
       if exists (select 1 from private.habitaciones_mantenimiento m where m.habitacion_id = v_room_id

@@ -63,6 +63,8 @@ try {
       where detalle='Fixture cancelado antes del inicio';`);
   ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where habitacion='102'`))[0].estado_operativo === 'lista',
     'resolver un mantenimiento futuro antes de iniciar conserva el estado físico');
+  ok((await b.sql(`select count(*)::int n from private.habitaciones_eventos where habitacion_id=(select id from private.habitaciones_fisicas where habitacion='102') and tipo='mantenimiento'`))[0].n === 4,
+    'alta de mantenimiento futura y su resolución también quedan en Cronología');
   await b.exec(`update private.habitaciones_fisicas set estado_operativo='falta_limpiar',estado_desde=now(),estado_por='fixture' where habitacion='102';`);
 
   const insertStay = (room, day, nights = 1) => b.exec(`insert into private.estadias
