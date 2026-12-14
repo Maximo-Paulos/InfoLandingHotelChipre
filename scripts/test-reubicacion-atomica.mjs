@@ -1,6 +1,6 @@
 // Pruebas sintéticas de la operación dueña «mover reserva entrante + extender».
 import fs from 'node:fs';
-import { iniciarBackend } from './backend-local.mjs';
+import { CLAVE_RECEPCION, SQL_RECEPCION, iniciarBackend } from './backend-local.mjs';
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 const b = await iniciarBackend({ puerto: 0, estadias: true });
 let failures = 0;
@@ -24,6 +24,7 @@ try {
       select id,'{}'::jsonb,'{}'::jsonb,habitacion,id from private.estadias where habitacion in ('201','203');
     update private.habitaciones_fisicas set estado_operativo=case when habitacion in ('201','203') then 'ocupada' else 'lista' end,estado_desde=now(),estado_por='fixture';
     update private.inventario_config set padron_confirmado=true,reservas_revisadas=true,cobertura_desde=date '2026-12-01',cobertura_hasta_exclusiva=date '2027-02-01',habilitado=true where id=1;`);
+  await b.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
   const stays = await b.sql(`select id,habitacion from private.estadias where habitacion in ('201','203') order by habitacion`);
   const ann = await b.sql(`select id,habitacion from private.reservas_anotadas where titular like 'Anotada sintética%' order by habitacion`);
   const ids = Object.fromEntries(stays.map(x => [x.habitacion, x.id]));
@@ -31,6 +32,12 @@ try {
   const request = 'd9aa2140-67a7-43e7-982b-0f0ae7fbf0e1';
   const call = (stayId, annId, dest, requestId) => b.sql(`select public.admin_estadia_extender_reubicar(
     'qa-owner-fixture','${requestId}',${stayId},${annId},'${dest}',1,12000,2,null,'cobro',true,null,'Resolver cruce de reserva confirmado','USD') r`);
+  await b.exec(`update private.checkin_config set activo=true where id=1;`);
+  ok(await fails(() => b.sql(`select public.recepcion_estadia_extender_moneda(
+    '${CLAVE_RECEPCION}',${ids['201']},1,12000,'ARS',1,null,'cobro',true,null)`), 'inventario_reserva_conflicto'),
+    'la ruta normal de extensión activa el bloqueo server-side al cruzar una reserva entrante');
+  ok((await b.sql(`select count(*)::int n from private.estadia_extensiones where estadia_id=${ids['201']}`))[0].n === 0,
+    'la extensión bloqueada por conflicto no deja movimiento ni cobro parcial');
   const [contexto] = await b.sql(`select public.admin_inventario_extension_contexto('qa-owner-fixture',${ids['201']},1) r`);
   ok(contexto.r.ok === true && contexto.r.multiple === false && contexto.r.conflictos.length === 1,
     'el dueño recibe el único cruce con reserva y habitación, sin nombres de huéspedes');

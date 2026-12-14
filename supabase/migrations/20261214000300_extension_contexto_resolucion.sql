@@ -45,7 +45,7 @@ begin
     where x.cancelada_en is null and x.estadia_id is null
       and upper(private.habitacion_normal(x.habitacion))=upper(v_actual)
       and (x.fecha_ingreso is null or x.noches is null or x.noches<=0)) then
-    return json_build_object('ok',false,'error','fecha_desconocida');
+    return json_build_object('ok',false,'error','inventario_fecha_desconocida');
   end if;
 
   select coalesce(jsonb_agg(jsonb_build_object(
