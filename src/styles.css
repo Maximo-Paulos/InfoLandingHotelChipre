@@ -1351,4 +1351,4 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 
 .sal-responsable{display:grid;gap:6px;padding:8px;border:1px solid var(--linea);border-radius:12px;background:var(--superficie)}
 .sal-responsable [role=status]{font-size:12px;line-height:1.3;color:var(--texto-suave)}
-.sal-responsable .btn{min-height:40px;white-space:normal}
+.sal-responsable .btn{min-height:44px;white-space:normal}

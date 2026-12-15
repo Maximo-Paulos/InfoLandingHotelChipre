@@ -2315,11 +2315,16 @@ await seccion('24. Responsable de salida: asignación y reasignación en la UI (
   await hasta(async()=> (await card.getByRole('status').allTextContents()).some(x=>x.includes('vos')));
   const afterOwnerClaim = await card.getByRole('status').allTextContents();
   ok(afterOwnerClaim.some(x=>x.includes('vos')), 'la reasignación queda reflejada como responsable propio para el dueño');
+  await captura(due.page, 'responsable-salida-dueno');
+  await sinDesborde(due.page, 'responsable de salida dueño a 390px');
+  await due.page.setViewportSize({width:320,height:700});
+  await sinDesborde(due.page, 'responsable de salida dueño a 320px');
+  const ownerButtonBox=await card.getByRole('button',{name:'Liberarme'}).boundingBox();
+  ok(ownerButtonBox && ownerButtonBox.x>=0 && ownerButtonBox.x+ownerButtonBox.width<=320, 'el control del dueño queda dentro de la pantalla a 320px');
   const release = card.getByRole('button',{name:'Liberarme'});
   await release.click();
   await card.getByRole('button',{name:'Yo me ocupo'}).waitFor();
   ok(await card.getByRole('button',{name:'Yo me ocupo'}).isVisible(), 'liberar restituye la acción de asignación sin cerrar la salida');
-  await sinDesborde(due.page, 'responsable de salida a 390px');
   await due.ctx.close();
 
   const rec = await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
@@ -2332,7 +2337,12 @@ await seccion('24. Responsable de salida: asignación y reasignación en la UI (
   await cardRec.getByRole('button',{name:'Yo me ocupo'}).click();
   await cardRec.getByRole('button',{name:'Liberarme'}).waitFor();
   ok((await cardRec.getByRole('status').allTextContents()).some(x=>x.includes('vos')), 'la UI confirma la asignación propia a recepción');
+  await captura(rec.page, 'responsable-salida-recepcion');
   await sinDesborde(rec.page, 'responsable de salida recepción a 390px');
+  await rec.page.setViewportSize({width:320,height:700});
+  await sinDesborde(rec.page, 'responsable de salida recepción a 320px');
+  const receptionButtonBox=await cardRec.getByRole('button',{name:'Liberarme'}).boundingBox();
+  ok(receptionButtonBox && receptionButtonBox.x>=0 && receptionButtonBox.x+receptionButtonBox.width<=320, 'el control de recepción queda dentro de la pantalla a 320px');
   await rec.ctx.close();
 });
 
