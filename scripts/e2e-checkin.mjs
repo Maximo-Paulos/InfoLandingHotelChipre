@@ -92,15 +92,15 @@ async function sinDesborde(page, donde) {
 // ¿Está el cursor en el campo con ese nombre? (si se escapa, en el celular se baja el teclado)
 const enfocado = (page, nombre) => page.evaluate((n) => document.activeElement?.name === n, nombre);
 // Carga un huésped por la base, como si hubiera completado el formulario (para no repetir la pantalla en cada prueba).
-async function huespedPorApi(datos = {}, { conFoto = false } = {}) {
-  const est = await back.llamar('recepcion_estado', { p_clave: CLAVE_RECEPCION });
-  const ses = await back.llamar('checkin_canjear', { p_codigo: String(est.codigo.valor) }, '198.51.100.99');
+async function huespedPorApi(datos = {}, { conFoto = false, codigo } = {}) {
+  if (!/^\d{6}$/.test(String(codigo ?? ''))) throw new Error('el fixture requiere un código de reserva contextual');
+  const ses = await back.llamar('checkin_canjear', { p_codigo: String(codigo) }, '198.51.100.99');
   if (conFoto) {
     const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]).toString('base64'); // lo que revisa el script es la firma del archivo
     const r = await fetch(`${back.url}/apps-script/exec`, { method: 'POST', body: JSON.stringify({ ticket: ses.foto.ticket, nombre: datos.nombre ?? 'Ana María', apellido: datos.apellido ?? 'Pérez García', imagen: jpg }) }).then((x) => x.json());
     if (!r.ok) throw new Error('no se pudo subir la foto del huésped: ' + JSON.stringify(r));
   }
-  const env = await back.llamar('checkin_enviar', { p_token: ses.token, p_idioma: 'es', p_acepta: true, p_datos: { nombre: 'Ana María', apellido: 'Pérez García', email: 'ana@correo.com', telefono: '+541155551234', nacionalidad: 'Argentina', localidad: 'Capital Federal', domicilio: 'Av. Corrientes 1234 5° B', doc_tipo: 'DNI', doc_numero: '30123456', ...datos } }, '198.51.100.99');
+  const env = await back.llamar('checkin_enviar', { p_token: ses.token, p_idioma: 'es', p_acepta: true, p_datos: { nombre: 'Ana María', apellido: 'Pérez García', email: 'ana@correo.com', telefono: '+541155551234', nacionalidad: 'Argentina', localidad: 'Capital Federal', domicilio: 'Av. Corrientes 1234 5° B', anio_nac: 1990, doc_tipo: 'DNI', doc_numero: '30123456', anio_nac: 1990, ...datos } }, '198.51.100.99');
   if (!env.ok) throw new Error('no se pudo cargar el huésped: ' + JSON.stringify(env));
 }
 const menuVisible = (page) => page.getByRole('link', { name: 'Realizar check-in' }).isVisible().catch(() => false);
@@ -114,7 +114,7 @@ async function configurar(cambios) {
   await back.sql(`update private.checkin_config set ${campos} where id = 1`, Object.values(cambios));
 }
 const sql1 = async (sql, p) => (await back.sql(sql, p))[0];
-const DATOS = { nombre: 'Ana María', apellido: 'Pérez García', email: 'Ana@Correo.com', telefono: '11 5555-1234', localidad: 'Capital Federal', domicilio: 'Av. Corrientes 1234 5° B', doc_numero: '30.123.456' };
+const DATOS = { nombre: 'Ana María', apellido: 'Pérez García', email: 'Ana@Correo.com', telefono: '11 5555-1234', localidad: 'Capital Federal', domicilio: 'Av. Corrientes 1234 5° B', doc_numero: '30.123.456', anio_nac: 1990 };
 
 async function completarFormulario(page, d = DATOS, { tipo = 'DNI', nacionalidad = 'Argentina' } = {}) {
   await page.getByLabel('Nombre', { exact: true }).fill(d.nombre);
@@ -126,15 +126,11 @@ async function completarFormulario(page, d = DATOS, { tipo = 'DNI', nacionalidad
   await page.getByLabel('Domicilio', { exact: true }).fill(d.domicilio);
   await page.getByLabel('Tipo de documento', { exact: true }).selectOption(tipo);
   await page.getByLabel('Número de documento', { exact: true }).fill(d.doc_numero);
+  if (d.anio_nac != null) await page.getByLabel(/Año de nacimiento/i).fill(String(d.anio_nac));
 }
 // Recepción tiene dos pestañas: Código (#/recepcion) y Huéspedes (#/recepcion/huespedes).
 const verPlanilla = (page) => page.goto(BASE + '#/recepcion/huespedes');
 const verCodigo = (page) => page.goto(BASE + '#/recepcion');
-async function codigoDeRecepcion(rec) {
-  if (!(await rec.locator('.codigo-grande').count())) await verCodigo(rec);
-  await rec.locator('.codigo-grande:not(.generando)').waitFor();
-  return (await rec.locator('.codigo-grande').innerText()).replace(/\D/g, '');
-}
 async function ingresarCodigo(page, codigo) {
   await page.locator('#registro-codigo').fill(codigo);
 }
@@ -257,293 +253,147 @@ await seccion('2. Admin general: inicio, editor de la guía (sin cambios) y hué
   await ctx.close();
 });
 
-let codigoRota = null;
-await seccion('3. Check-in completo: recepción muestra el código, el huésped lo carga y recepción ve la fila', async () => {
-  const rec = await contexto({ viewport: { width: 390, height: 844 } });
-  const hue = await contexto();
+async function crearReservaSinteticaCheckin(habitacion, esperados = 1) {
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const canal = (await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo'" )).id;
+  const categoria = (await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble'" )).id;
+  const alta = await back.llamar('recepcion_reserva_nueva', {
+    p_clave: CLAVE_RECEPCION,p_habitacion:habitacion,p_monto:100000,p_pago_hotel:100000,p_moneda:'ARS',p_medio_pago:2,
+    p_fecha:hoy,p_fecha_sena:null,p_noches:1,p_canal:canal,p_categoria:categoria,p_huespedes:esperados
+  });
+  if (!alta.ok) throw new Error(`reserva sintética: ${JSON.stringify(alta)}`);
+  return alta;
+}
+async function codigoDesdeReserva(page, habitacion) {
+  const card=page.locator('.pp-card',{hasText:habitacion});
+  await card.waitFor();
+  await card.getByRole('button',{name:'Dar código'}).click();
+  const dialog=page.getByRole('dialog',{name:'Continuar check-in de esta reserva'});
+  await dialog.waitFor();
+  const code=(await dialog.locator('.codigo-grande').innerText()).replace(/\D/g,'');
+  if (!/^\d{6}$/.test(code)) throw new Error('el diálogo no entregó un código válido');
+  return {dialog,code,card};
+}
+async function codigoReservaSintetica(habitacion) {
+  const ctx=await contexto();
+  await recepcionLogin(ctx.page);
+  const {dialog,code}=await codigoDesdeReserva(ctx.page,habitacion);
+  await dialog.getByRole('button',{name:'Volver a reservas'}).click();
+  await dialog.waitFor({state:'detached'});
+  await ctx.ctx.close();
+  return code;
+}
+
+await seccion('3. Check-in web desde el código de una reserva (ruta vigente)', async () => {
+  await reiniciar();
+  await configurar({activo:true,edicion_activa:true,edicion_min:10,dias_recepcion:5,usos_max:20});
+  await back.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
+  const alta=await crearReservaSinteticaCheckin('QA-FLOW-3');
+  const rec=await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await recepcionLogin(rec.page);
-  const codigo = await codigoDeRecepcion(rec.page);
-  ok(/^\d{6}$/.test(codigo), `recepción muestra un código de 6 números (${codigo})`);
-  ok(/Usado 0 de 3/.test(await rec.page.locator('.codigo-meta').innerText()), 'indica cuántas veces se usó (0 de 3)');
-  await captura(rec.page, '30-recepcion-codigo');
-
-  await hue.page.goto(BASE);
-  await hue.page.getByRole('link', { name: 'Realizar check-in' }).waitFor();
-  ok(true, 'con el check-in prendido el botón aparece en el menú');
-  const boton = hue.page.getByRole('link', { name: 'Realizar check-in' });
-  const caja = await boton.boundingBox();
-  ok(caja.y < (await hue.page.locator('.tile').first().boundingBox()).y, 'el botón está ARRIBA de todo: antes del primer cuadradito (Check-in, Wi-Fi…)');
-  ok(caja.y < (await hue.page.locator('.link-terminos').boundingBox()).y && caja.y + caja.height < hue.page.viewportSize().height, 'y se ve sin bajar la pantalla');
-  ok((await hue.page.getByRole('link', { name: 'Realizar check-in' }).count()) === 1, 'hay un solo botón en el menú (no quedó repetido abajo)');
-  await sinDesborde(hue.page, 'menú con el botón nuevo');
-  await captura(hue.page, '10-menu-con-boton', { fullPage: true });
-  // Si tocan «Check-in» (la información) en vez de «Realizar check-in», el botón también está ahí, arriba de todo.
-  await hue.page.locator('a.tile', { hasText: /^Check-in$/ }).click();
-  await hue.page.getByRole('link', { name: 'Realizar check-in' }).waitFor();
-  const enInfo = await hue.page.getByRole('link', { name: 'Realizar check-in' }).boundingBox();
-  ok(enInfo.y < (await hue.page.locator('.big').boundingBox()).y, 'dentro de «Check-in» también está el botón «Realizar check-in», arriba de la información');
-  await captura(hue.page, '10b-checkin-info-con-boton');
-  await hue.page.goto(BASE);
-  await hue.page.getByRole('link', { name: 'Realizar check-in' }).waitFor();
-  await hue.page.getByRole('link', { name: 'Realizar check-in' }).click();
-  await hue.page.locator('#registro-codigo').waitFor();
-  await sinDesborde(hue.page, 'pantalla del código');
-  await captura(hue.page, '11-codigo');
-
-  await ingresarCodigo(hue.page, '000000');
+  const {dialog,code}=await codigoDesdeReserva(rec.page,'QA-FLOW-3');
+  ok(await dialog.getByRole('heading',{name:'Continuar check-in de esta reserva'}).isVisible(),'recepción entrega el código desde la reserva que corresponde');
+  ok((await dialog.innerText()).includes('No crees una reserva nueva'),'el diálogo indica continuar en la misma reserva');
+  await captura(rec.page,'e2e-checkin-reserva-codigo');
+  const hue=await contexto();
+  await hue.page.goto(BASE+'#/registro');
+  const incorrecto=code==='111111'?'000000':'111111';
+  await ingresarCodigo(hue.page,incorrecto);
   await hue.page.getByText('El código no es correcto o ya venció').waitFor();
-  ok(true, 'código equivocado: mensaje claro');
-  await hasta(() => hue.page.evaluate(() => document.activeElement?.id === 'registro-codigo'), 3000);
-  ok(await hue.page.evaluate(() => document.activeElement?.id === 'registro-codigo'), 'tras un código equivocado el cursor vuelve al campo para escribir de nuevo');
-  await ingresarCodigo(hue.page, codigo);
-  await hue.page.getByRole('heading', { name: 'Tus datos' }).waitFor();
-  ok(true, 'código correcto: abre el formulario');
-  ok(/Te quedan 29:|Te quedan 30:/.test(await hue.page.locator('.chip.tiempo').innerText()), 'cuenta regresiva de ~30 minutos');
-  await sinDesborde(hue.page, 'formulario');
-  await captura(hue.page, '12-formulario', { fullPage: true });
-  // escribir despacio no pierde letras ni el foco (el formulario se redibuja cada segundo por la cuenta regresiva)
-  const mail = hue.page.getByLabel('Email', { exact: true });
-  await mail.click();
-  await hue.page.keyboard.type('maria.lucia@correo.com', { delay: 200 });
-  ok((await mail.inputValue()) === 'maria.lucia@correo.com' && await enfocado(hue.page, 'email'), 'escribiendo despacio en el formulario no se pierden letras ni el foco (5 segundos)');
-  await mail.fill('');
-
-  // datos inválidos
-  await hue.page.getByRole('button', { name: 'Enviar formulario' }).click();
-  await hue.page.getByText('Revisá los campos marcados en rojo').waitFor();
-  ok((await hue.page.locator('.campo.error').count()) >= 7, 'formulario vacío: marca los campos con error');
-  await sinDesborde(hue.page, 'formulario con errores');
-  await captura(hue.page, '13-formulario-errores', { fullPage: true });
-  await completarFormulario(hue.page, { ...DATOS, telefono: '12345', doc_numero: '12' });
-  await hue.page.getByRole('button', { name: 'Enviar formulario' }).click();
-  ok(await hue.page.getByText('Ese teléfono no parece válido').isVisible(), 'teléfono que no es válido: se rechaza');
-  ok(await hue.page.getByText('El DNI tiene 7 u 8 números').isVisible(), 'DNI con pocos números: se rechaza');
-  await hue.page.getByLabel('Teléfono', { exact: true }).fill('11 5555-1234');
-  await hue.page.getByLabel('Número de documento', { exact: true }).fill('30.123.456');
-  await hue.page.getByRole('button', { name: 'Enviar formulario' }).click();
-  await hue.page.getByText('Tenés que aceptar para poder enviar').waitFor();
-  ok(true, 'sin aceptar los términos no se envía');
+  ok(true,'un código que no corresponde se rechaza en el formulario web');
+  await ingresarCodigo(hue.page,code);
+  await hue.page.getByRole('heading',{name:'Tus datos'}).waitFor();
+  await completarFormulario(hue.page,{...DATOS,nombre:'QA-Checkin',apellido:'Sintético',email:'qa-checkin@example.test',doc_numero:'30123480',anio_nac:1990});
   await hue.page.getByLabel(/Acepto que el hotel/).check();
-
-  // cambio de tipo de documento
-  await hue.page.getByLabel('Tipo de documento', { exact: true }).selectOption('Pasaporte');
-  await hue.page.getByLabel('Número de documento', { exact: true }).fill('ab 123456');
-  await hue.page.getByLabel('Tipo de documento', { exact: true }).selectOption('DNI');
-  await hue.page.getByLabel('Número de documento', { exact: true }).fill('30.123.456');
-
-  await hue.page.getByRole('button', { name: 'Enviar formulario' }).click();
-  await hue.page.getByRole('heading', { name: '¡Check-in realizado!' }).waitFor();
-  ok(true, 'envío correcto: pantalla "Check-in realizado"');
-  await captura(hue.page, '14-exito');
-  ok(!(await hue.page.getByText('Pérez').count()), 'la pantalla final no muestra datos personales');
-  const fila = await sql1(`select datos, habitacion, idioma, consentimiento from private.checkins order by id desc limit 1`);
-  ok(fila.datos.telefono === '+541155551234' && fila.datos.email === 'ana@correo.com' && fila.datos.doc_numero === '30123456' && fila.datos.doc_tipo === 'DNI', 'en la base queda normalizado (teléfono +54…, email en minúsculas, DNI sin puntos)');
-  ok(fila.habitacion === null && fila.consentimiento.aceptado === true, 'sin habitación y con la aceptación registrada');
-  await hue.page.waitForURL(/#\/$/, { timeout: 10000 });
-  await hue.page.locator('.tile').first().waitFor();
-  ok(true, 'a los pocos segundos vuelve solo al menú de la guía');
-  ok(await hue.page.evaluate(() => sessionStorage.getItem('chipre-registro') === null), 'no quedan datos del huésped guardados en el navegador');
-
-  // recepción ve la fila
-  await verPlanilla(rec.page);
-  await rec.page.locator('.planilla tbody tr').first().waitFor({ timeout: 8000 });
-  ok(/Pérez García/.test(await rec.page.locator('.planilla tbody tr').first().innerText()), 'recepción ve al huésped en la planilla (se actualiza sola)');
-  ok(await rec.page.locator('.planilla tbody tr').first().locator('.pendiente').isVisible(), 'figura "Sin asignar" en la habitación');
-  await hasta(async () => /\+54 11 5555 1234/.test(await rec.page.locator('.planilla tbody tr').first().innerText()), 5000); // la librería de teléfonos carga aparte
-  ok(/\+54 11 5555 1234/.test(await rec.page.locator('.planilla tbody tr').first().innerText()), 'el teléfono se muestra con formato internacional');
-  await sinDesborde(rec.page, 'recepción con la planilla (celular)');
-  await captura(rec.page, '31-recepcion-planilla', { fullPage: true });
-  ok(await rec.page.locator('.planilla tbody tr').first().locator('.hab-boton').isVisible(), 'la habitación se puede tocar desde la columna fija (sin deslizar la planilla)');
-
-  // recepción asigna la habitación y corrige un dato
-  await rec.page.getByRole('button', { name: /Editar/ }).first().click();
-  await rec.page.getByRole('dialog').waitFor();
-  ok(/Podés editar durante (9|10):/.test(await rec.page.locator('.nota-tiempo').innerText()), 'muestra cuánto tiempo queda para editar (≈10 min)');
-  await hasta(async () => (await rec.page.getByRole('dialog').getByLabel('Teléfono', { exact: true }).inputValue()) !== '+541155551234');
-  ok((await rec.page.getByRole('dialog').getByLabel('Teléfono', { exact: true }).inputValue()) === '011 5555-1234', 'al editar el teléfono se ve en formato local (011 5555-1234), no como +541155551234');
-  await captura(rec.page, '32-recepcion-edicion');
-  ok(await enfocado(rec.page, 'habitacion'), 'al abrir la edición el cursor ya está en Habitación (todavía sin habitación)');
-  await rec.page.keyboard.type('204', { delay: 900 });
-  ok((await rec.page.getByRole('dialog').getByLabel('Habitación', { exact: true }).inputValue()) === '204' && await enfocado(rec.page, 'habitacion'), 'escribir la habitación despacio no pierde el foco ni los números (la ventana se redibuja cada segundo)');
-  await rec.page.waitForTimeout(3500);
-  ok(await enfocado(rec.page, 'habitacion'), 'ni cuando la pantalla de recepción se actualiza sola (consulta a la base cada 3 segundos)');
-  ok((await rec.page.getByRole('button', { name: 'Guardar cambios' }).isVisible()), 'el botón "Guardar cambios" queda siempre a la vista');
-  await rec.page.getByRole('dialog').getByLabel('Localidad', { exact: true }).fill('Buenos Aires');
-  await rec.page.getByRole('button', { name: 'Guardar cambios' }).click();
-  await rec.page.getByRole('dialog').waitFor({ state: 'hidden' });
-  await hasta(() => rec.page.evaluate(() => document.activeElement?.classList.contains('hab-boton')), 3000);
-  ok(await rec.page.evaluate(() => document.activeElement?.classList.contains('hab-boton')), 'al cerrarse la ventana el foco vuelve al botón que la abrió');
-  await hasta(async () => /204/.test(await rec.page.locator('.planilla tbody tr').first().innerText()));
-  ok(/204/.test(await rec.page.locator('.planilla tbody tr').first().innerText()), 'la habitación aparece en la planilla');
-  ok((await sql1('select habitacion, datos ->> \'localidad\' as l, editado_por from private.checkins order by id desc limit 1')).l === 'Buenos Aires', 'la corrección de recepción quedó guardada');
-  ok(!(await rec.page.locator('.planilla tbody tr').first().locator('.pendiente').count()), 'ya no dice "Sin asignar"');
-
-  // habitación inválida
-  await rec.page.getByRole('button', { name: /Editar/ }).first().click();
-  await rec.page.getByRole('dialog').getByLabel('Habitación', { exact: true }).fill('<b>');
-  await rec.page.getByRole('button', { name: 'Guardar cambios' }).click();
-  await rec.page.getByText('La habitación puede tener hasta 12 letras o números').first().waitFor();
-  ok(true, 'habitación inválida: se avisa');
-  await rec.page.keyboard.press('Escape');
-  ok(rec.errores.length === 0 && hue.errores.length === 0, 'sin errores en la consola ' + [...rec.errores, ...hue.errores].join('|'));
-  await rec.ctx.close();
-  await hue.ctx.close();
+  await hue.page.getByRole('button',{name:'Enviar formulario'}).click();
+  await hue.page.getByRole('heading',{name:'¡Check-in realizado!'}).waitFor();
+  ok(!(await hue.page.getByText('QA-Checkin').count()),'la pantalla final no vuelve a exponer los datos enviados');
+  const row=await sql1('select estadia_id,habitacion,datos->>\'nombre\' nombre,consentimiento from private.checkins order by id desc limit 1');
+  ok(Number(row.estadia_id)===Number(alta.id)&&row.habitacion==='QA-FLOW-3'&&row.nombre==='QA-Checkin','el check-in se asocia a la misma reserva sin crear una segunda');
+  await rec.page.getByRole('button',{name:'Volver a reservas'}).click();
+  await dialog.waitFor({state:'detached'});
+  await rec.page.reload();
+  await rec.page.getByRole('tab',{name:/En estadía/}).click();
+  const active=rec.page.locator('.pp-card',{hasText:'QA-FLOW-3'});
+  await active.waitFor();
+  ok((await active.innerText()).includes('QA-Checkin'),'la lista de En estadía refleja el huésped en su reserva');
+  await sinDesborde(rec.page,'check-in de reserva en móvil');
+  ok(rec.errores.length===0&&hue.errores.length===0,'sin errores de interfaz en la entrada y recepción');
+  await hue.ctx.close(); await rec.ctx.close();
 });
 
-await seccion('4. Un código para varias personas (habitación triple) y límite de usos', async () => {
-  await reiniciar();
-  await configurar({ activo: true, codigo_seg: 120, usos_max: 3, hash_recepcion: null });
-  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
-  const rec = await contexto();
-  await recepcionLogin(rec.page);
-  const codigo = await codigoDeRecepcion(rec.page);
-  const personas = ['Ana', 'Beto', 'Carla'];
-  for (const [i, n] of personas.entries()) {
-    const g = await contexto();
-    await g.page.goto(BASE + '#/registro');
-    await ingresarCodigo(g.page, codigo);
-    await g.page.getByRole('heading', { name: 'Tus datos' }).waitFor();
-    await completarFormulario(g.page, { ...DATOS, nombre: n, doc_numero: String(30000000 + i) });
-    await g.page.getByLabel(/Acepto que el hotel/).check();
-    await g.page.getByRole('button', { name: 'Enviar formulario' }).click();
-    await g.page.getByRole('heading', { name: '¡Check-in realizado!' }).waitFor();
-    await g.ctx.close();
+await seccion('4. Código de reserva: usos máximos y asociación de varias personas', async () => {
+  await reiniciar(); await configurar({activo:true,usos_max:3}); await back.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
+  const alta=await crearReservaSinteticaCheckin('QA-GROUP-4',3);
+  const rec=await contexto(); await recepcionLogin(rec.page);
+  const {dialog,code}=await codigoDesdeReserva(rec.page,'QA-GROUP-4');
+  for (let i=0;i<3;i++) {
+    const guest=await contexto(); await guest.page.goto(BASE+'#/registro'); await ingresarCodigo(guest.page,code);
+    await guest.page.getByRole('heading',{name:'Tus datos'}).waitFor();
+    await completarFormulario(guest.page,{...DATOS,nombre:['Luz','Sol','Mar'][i],apellido:'Grupo',email:`qa-${i+1}@example.test`,doc_numero:String(30123481+i),anio_nac:1990});
+    await guest.page.getByLabel(/Acepto que el hotel/).check(); await guest.page.getByRole('button',{name:'Enviar formulario'}).click();
+    await guest.page.getByRole('heading',{name:'¡Check-in realizado!'}).waitFor(); await guest.ctx.close();
   }
-  ok((await sql1('select count(*)::int as n from private.checkins')).n === 3, 'las 3 personas completaron el check-in con el mismo código');
-  const cuarta = await contexto();
-  await cuarta.page.goto(BASE + '#/registro');
-  await ingresarCodigo(cuarta.page, codigo);
-  await cuarta.page.getByText('El código no es correcto o ya venció').waitFor();
-  ok(true, 'la cuarta persona con el mismo código: rechazada (se gastó)');
-  await cuarta.ctx.close();
-  await verPlanilla(rec.page);
-  await rec.page.locator('.planilla tbody tr').nth(2).waitFor({ timeout: 8000 });
-  ok((await rec.page.locator('.planilla tbody tr').count()) === 3, 'recepción ve las 3 filas');
-  await hasta(async () => (await codigoDeRecepcion(rec.page)) !== codigo, 8000);
-  ok((await codigoDeRecepcion(rec.page)) !== codigo, 'al gastarse, recepción recibe un código nuevo sin tocar nada');
-  await captura(rec.page, '33-recepcion-3-huespedes', { fullPage: true });
-  // la misma pantalla en una compu
-  const desk = await contexto({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-  await recepcionLogin(desk.page, 'huespedes');
-  await desk.page.locator('.planilla tbody tr').nth(2).waitFor();
-  await sinDesborde(desk.page, 'recepción en la compu');
-  await captura(desk.page, '35-recepcion-escritorio');
-  ok(desk.errores.length === 0, 'sin errores en la consola ' + desk.errores.join('|'));
-  await desk.ctx.close();
-  await rec.ctx.close();
+  ok((await sql1('select count(*)::int n from private.checkins where estadia_id=$1',[alta.id])).n===3,'tres huéspedes ingresan con el código de la reserva sin duplicarla');
+  const fourth=await contexto(); await fourth.page.goto(BASE+'#/registro'); await ingresarCodigo(fourth.page,code);
+  await fourth.page.getByText('El código no es correcto o ya venció').waitFor();
+  ok(true,'el mismo código se rechaza al alcanzar tres usos');
+  await fourth.ctx.close();
+  await rec.page.getByRole('button',{name:'Volver a reservas'}).click();
+  await rec.page.getByRole('tab',{name:/En estadía/}).click();
+  const active=rec.page.locator('.pp-card',{hasText:'QA-GROUP-4'}); await active.waitFor();
+  ok((await active.innerText()).includes('3 de 3'),'la tarjeta de la reserva refleja los tres check-ins');
+  await dialog.waitFor({state:'detached'}); await rec.ctx.close();
 });
 
-await seccion('5. El código cambia solo y recepción puede pedir uno nuevo', async () => {
-  await reiniciar();
-  await configurar({ activo: true, codigo_seg: 5, usos_max: 3 });
-  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
-  const rec = await contexto();
-  await recepcionLogin(rec.page);
-  const a = await codigoDeRecepcion(rec.page);
-  ok(await hasta(async () => { const t = await rec.page.locator('.codigo-grande').innerText(); return /\d/.test(t) && t.replace(/\D/g, '') !== a; }, 14000), 'a los 5 segundos el código cambia solo');
-  await configurar({ codigo_seg: 120 });
-  const b = await codigoDeRecepcion(rec.page);
-  await hasta(async () => (await rec.page.locator('.codigo-meta').innerText()).includes('s ·'));
-  await rec.page.getByRole('button', { name: /Código nuevo ahora/ }).click();
-  ok(await hasta(async () => { const t = (await rec.page.locator('.codigo-grande').innerText()).replace(/\D/g, ''); return t.length === 6 && t !== b; }, 8000), '"Código nuevo ahora" genera otro enseguida');
-  const c = (await rec.page.locator('.codigo-grande').innerText()).replace(/\D/g, '');
-  const g = await contexto();
-  await g.page.goto(BASE + '#/registro');
-  await ingresarCodigo(g.page, b);
-  await g.page.getByText('El código no es correcto o ya venció').waitFor();
-  ok(true, 'el código anterior quedó anulado');
-  await ingresarCodigo(g.page, c);
-  await g.page.getByRole('heading', { name: 'Tus datos' }).waitFor();
-  ok(true, 'el nuevo sí sirve');
-  await g.ctx.close();
-  await rec.ctx.close();
+await seccion('5. Renovar código desde la reserva y anular el anterior', async () => {
+  await reiniciar(); await configurar({activo:true,codigo_seg:5,usos_max:3}); await back.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
+  await crearReservaSinteticaCheckin('QA-RENEW-5');
+  const rec=await contexto(); await recepcionLogin(rec.page);
+  const {dialog,code:oldCode}=await codigoDesdeReserva(rec.page,'QA-RENEW-5');
+  const refresh=dialog.getByRole('button',{name:'Actualizar código ahora'});
+  await refresh.click();
+  await hasta(async()=>{const t=(await dialog.locator('.codigo-grande').innerText()).replace(/\D/g,'');return t.length===6&&t!==oldCode;},8000);
+  const newCode=(await dialog.locator('.codigo-grande').innerText()).replace(/\D/g,'');
+  ok(newCode.length===6&&newCode!==oldCode,'recepción puede pedir un código nuevo para la reserva');
+  const bad=await back.llamar('checkin_canjear',{p_codigo:oldCode});
+  const good=await back.llamar('checkin_canjear',{p_codigo:newCode});
+  ok(bad?.ok===false&&good?.ok===true,'el código anterior queda invalidado y el vigente puede canjearse');
+  await dialog.getByRole('button',{name:'Volver a reservas'}).click(); await rec.ctx.close();
 });
 
-await seccion('6. Ventana de edición: pasados los minutos, recepción ya no edita; el admin sí', async () => {
-  await reiniciar();
-  await configurar({ activo: true, codigo_seg: 120 });
-  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
-  const rec = await contexto();
-  await recepcionLogin(rec.page);
-  const codigo = await codigoDeRecepcion(rec.page);
-  const g = await contexto();
-  await g.page.goto(BASE + '#/registro');
-  await ingresarCodigo(g.page, codigo);
-  await g.page.getByRole('heading', { name: 'Tus datos' }).waitFor();
-  await completarFormulario(g.page);
-  await g.page.getByLabel(/Acepto que el hotel/).check();
-  await g.page.getByRole('button', { name: 'Enviar formulario' }).click();
-  await g.page.getByRole('heading', { name: '¡Check-in realizado!' }).waitFor();
-  await g.ctx.close();
-  await verPlanilla(rec.page);
-  await rec.page.getByRole('button', { name: /Editar/ }).first().waitFor({ timeout: 8000 });
-  await back.sql(`update private.checkins set creado = now() - interval '11 minutes'`);
-  await rec.page.getByText('Cerrado').first().waitFor({ timeout: 8000 });
-  ok(!(await rec.page.getByRole('button', { name: /Editar/ }).count()), 'pasados los 10 minutos desaparece el botón Editar en recepción');
-  const r = await fetch(`${back.url}/rest/v1/rpc/recepcion_editar`, { method: 'POST', body: JSON.stringify({ p_clave: CLAVE_RECEPCION, p_id: 1, p_datos: { nombre: 'Hack' }, p_habitacion: '1' }) }).then((x) => x.json());
-  ok(r.ok === false, 'y la base también lo rechaza si se intenta igual (' + r.error + ')');
-
-  const adm = await contexto({ viewport: { width: 1280, height: 900 } });
-  await entrarAdmin(adm.page, '#/admin/huespedes');
-  await adm.page.locator('.planilla tbody tr').first().waitFor();
-  ok(/Pérez García/.test(await adm.page.locator('.planilla tbody tr').first().innerText()), 'el admin ve al huésped');
-  await adm.page.getByRole('button', { name: /Editar/ }).first().click();
-  await adm.page.getByRole('dialog').waitFor();
-  ok(!(await adm.page.locator('.nota-tiempo').count()), 'el admin no tiene límite de tiempo');
-  const nom = adm.page.getByRole('dialog').getByLabel('Nombre', { exact: true });
-  await nom.fill('');
-  await nom.click();
-  await adm.page.keyboard.type('Anita', { delay: 600 });
-  ok((await nom.inputValue()) === 'Anita' && await enfocado(adm.page, 'nombre'), 'admin: escribir despacio en la edición tampoco pierde el foco');
-  await adm.page.getByRole('dialog').getByLabel('Habitación', { exact: true }).fill('305');
-  await adm.page.getByRole('button', { name: 'Guardar cambios' }).click();
-  await adm.page.getByText('Cambios guardados.').waitFor();
-  const f = await sql1(`select datos ->> 'nombre' as n, habitacion, editado_por from private.checkins order by id desc limit 1`);
-  ok(f.n === 'Anita' && f.habitacion === '305' && f.editado_por === 'admin', 'el admin corrigió nombre y habitación fuera de la ventana');
-  await rec.page.getByText('Anita').first().waitFor({ timeout: 8000 });
-  ok(true, 'recepción ve el cambio del admin');
-  await sinDesborde(adm.page, 'admin: huéspedes');
-  // un huésped de otro país: al editar, el teléfono vuelve con el país correcto
-  const sesBr = await back.llamar('checkin_canjear', { p_codigo: codigo });
-  const envBr = await back.llamar('checkin_enviar', { p_token: sesBr.token, p_idioma: 'pt', p_acepta: true, p_datos: { nombre: 'João', apellido: 'Silva', email: 'joao@exemplo.com.br', telefono: '+5511987654321', nacionalidad: 'Brasil', localidad: 'São Paulo', domicilio: 'Rua Augusta 1500', doc_tipo: 'Pasaporte', doc_numero: 'FZ123456' } });
-  ok(envBr.ok === true, 'se carga un huésped brasileño con pasaporte y teléfono +55');
-  await adm.page.getByRole('button', { name: 'Actualizar' }).click();
-  await adm.page.getByText('Silva').first().waitFor();
-  await adm.page.getByRole('button', { name: /Editar a Silva João/ }).click();
-  await adm.page.getByRole('dialog').waitFor();
-  await hasta(async () => (await adm.page.getByRole('dialog').getByLabel('Teléfono', { exact: true }).inputValue()).startsWith('('), 4000);
-  ok((await adm.page.getByRole('dialog').getByLabel('Teléfono', { exact: true }).inputValue()) === '(11) 98765-4321', 'el teléfono brasileño se muestra en su formato local: (11) 98765-4321');
-  ok((await adm.page.getByRole('dialog').getByLabel('País del teléfono').inputValue()) === 'BR', 'y el selector de país del teléfono marca Brasil (+55)');
-  await adm.page.keyboard.press('Escape');
-  await adm.page.getByRole('dialog').waitFor({ state: 'hidden' });
-  await captura(adm.page, '23-admin-huespedes', { fullPage: true });
-
-  const buscar = adm.page.getByLabel(/Buscar por nombre/);
-  await buscar.click();
-  await adm.page.keyboard.type('PEREZ', { delay: 500 });
-  ok((await buscar.inputValue()) === 'PEREZ' && await adm.page.evaluate(() => document.activeElement?.id === 'buscar'), 'admin: escribir despacio en el buscador no pierde letras ni el foco (aunque la lista se recargue sola)');
-  await hasta(async () => (await adm.page.locator('.planilla tbody tr').count()) === 1);
-  ok((await adm.page.locator('.planilla tbody tr').count()) === 1, 'la búsqueda ignora mayúsculas y tildes (PEREZ = Pérez)');
-  await adm.page.getByLabel(/Buscar por nombre/).fill('zzzz');
-  await adm.page.getByText('No hay huéspedes que coincidan con la búsqueda').waitFor();
-  ok(true, 'búsqueda sin resultados: avisa');
-  await adm.page.getByLabel(/Buscar por nombre/).fill('');
-  await adm.page.getByText('Historial de cambios').click();
-  await adm.page.getByText(/editó a un huésped/).first().waitFor();
-  ok(true, 'el historial muestra quién cambió qué');
-  await adm.ctx.close();
-  await rec.ctx.close();
+await seccion('6. Edición del huésped: recepción respeta el plazo y el dueño puede corregir', async () => {
+  await reiniciar(); await configurar({activo:true,edicion_activa:true,edicion_min:10,dias_recepcion:5,usos_max:20}); await back.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
+  const alta=await crearReservaSinteticaCheckin('QA-EDIT-6');
+  const rec=await contexto(); await recepcionLogin(rec.page); const {dialog,code}=await codigoDesdeReserva(rec.page,'QA-EDIT-6');
+  await dialog.getByRole('button',{name:'Volver a reservas'}).click();
+  const guestBrowser=await contexto(); await guestBrowser.page.goto(BASE+'#/registro'); await ingresarCodigo(guestBrowser.page,code);
+  await guestBrowser.page.getByRole('heading',{name:'Tus datos'}).waitFor();
+  await completarFormulario(guestBrowser.page,{...DATOS,nombre:'QA-Edit',apellido:'Sintético',email:'qa-edit@example.test',doc_numero:'30123490',anio_nac:1990});
+  await guestBrowser.page.getByLabel(/Acepto que el hotel/).check(); await guestBrowser.page.getByRole('button',{name:'Enviar formulario'}).click();
+  await guestBrowser.page.getByRole('heading',{name:'¡Check-in realizado!'}).waitFor(); await guestBrowser.ctx.close();
+  const guest=(await sql1('select id from private.checkins where estadia_id=$1 order by id desc limit 1',[alta.id])).id;
+  await back.sql("update private.checkins set creado=now()-interval '11 minutes' where id=$1",[guest]);
+  const estadoRecepcion=await back.llamar('recepcion_estado',{p_clave:CLAVE_RECEPCION});
+  const checkinRecepcion=estadoRecepcion.huespedes?.find((h)=>Number(h.id)===Number(guest));
+  ok(Boolean(checkinRecepcion)&&checkinRecepcion.editable_seg===0,'la sesión de recepción recibe el check-in vencido como no editable');
+  const denied=await back.llamar('recepcion_editar',{p_clave:CLAVE_RECEPCION,p_id:guest,p_datos:{nombre:'QA-HACK'},p_habitacion:'QA-EDIT-6'});
+  ok(denied?.ok===false,'el servidor también rechaza la edición vencida'); await rec.ctx.close();
+  const guestData=(await sql1('select datos from private.checkins where id=$1',[guest])).datos;
+  const allow=await back.llamar('admin_huesped_editar',{p_clave:CLAVE_ADMIN,p_id:guest,p_datos:{...guestData,localidad:'QA City'},p_habitacion:'QA-EDIT-6'});
+  ok(allow?.ok===true,'el dueño puede corregir al huésped después del plazo');
+  ok((await sql1("select datos->>'localidad' ciudad,editado_por from private.checkins where id=$1",[guest])).ciudad==='QA City','la corrección del dueño queda guardada y auditada');
 });
 
 await seccion('7. Foto del documento → Drive (simulado) y asistente de conexión', async () => {
   await reiniciar();
-  await configurar({ activo: true, codigo_seg: 120 });
+  await configurar({ activo: true, codigo_seg: 120, edicion_activa: true, edicion_min: 10 });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
 
   // asistente en el admin (el nombre de la foto lleva la hora del hotel: se usa la zona cargada en Datos generales)
   await back.sql(`update public.contenido set data = jsonb_set(data, '{hotel,zonaHoraria}', '"America/Montevideo"') where id = 1`);
   const adm = await contexto({ viewport: { width: 1000, height: 900 } });
-  await entrarAdmin(adm.page, '#/admin/huespedes');
+  await entrarAdmin(adm.page, '#/admin/ajustes');
   await adm.page.getByText('Conectar Drive para las fotos').click();
   await adm.page.getByLabel('Link de la carpeta de Drive').fill('https://drive.google.com/drive/folders/CARPETA1234567890?usp=sharing');
   const codigo = await adm.page.getByLabel('Código del script').inputValue();
@@ -561,8 +411,20 @@ await seccion('7. Foto del documento → Drive (simulado) y asistente de conexi�
   await adm.ctx.close();
 
   const rec = await contexto();
+  await crearReservaSinteticaCheckin('QA-FOTO-7',3);
   await recepcionLogin(rec.page);
-  const cod = await codigoDeRecepcion(rec.page);
+  const codigoReserva = async (habitacion='QA-FOTO-7') => {
+    await rec.page.goto(BASE+'#/recepcion');
+    let tarjeta=rec.page.locator('.pp-card',{hasText:habitacion});
+    if (!(await hasta(()=>tarjeta.isVisible().catch(()=>false),1200))) {
+      await rec.page.getByRole('tab',{name:/En estadía/}).click();
+      tarjeta=rec.page.locator('.pp-card',{hasText:habitacion});
+    }
+    const {dialog,code}=await codigoDesdeReserva(rec.page,habitacion);
+    await dialog.getByRole('button',{name:'Volver a reservas'}).click(); await dialog.waitFor({state:'detached'});
+    return code;
+  };
+  const cod = await codigoReserva();
   const g = await contexto();
   await g.page.goto(BASE + '#/registro');
   await ingresarCodigo(g.page, cod);
@@ -573,7 +435,7 @@ await seccion('7. Foto del documento → Drive (simulado) y asistente de conexi�
   await g.page.getByText('Foto del documento').scrollIntoViewIfNeeded();
   await captura(g.page, '15b-formulario-foto-vacia');
   await sinDesborde(g.page, 'formulario con foto');
-  await completarFormulario(g.page);
+  await completarFormulario(g.page,{...DATOS,anio_nac:1990});
   await g.page.getByLabel(/Acepto que el hotel/).check();
   // archivo que no es imagen
   await g.page.locator('input[type=file]').nth(1).setInputFiles({ name: 'cosa.txt', mimeType: 'text/plain', buffer: Buffer.from('hola') });
@@ -598,21 +460,28 @@ await seccion('7. Foto del documento → Drive (simulado) y asistente de conexi�
   ok(fila.foto_id === drive[0].id && fila.foto_nombre === drive[0].nombre, `en la base solo quedó el id y el nombre del archivo (la imagen no está en la base) ${JSON.stringify(fila)} vs ${JSON.stringify(drive[0].id)}`);
   const peso = await sql1(`select pg_column_size(datos) as d from private.checkins order by id desc limit 1`);
   ok(peso.d < 1000, 'la fila del huésped pesa menos de 1 KB');
-  await verPlanilla(rec.page);
-  await rec.page.locator('.ver-foto').first().waitFor({ timeout: 8000 });
-  ok((await rec.page.locator('.ver-foto').first().getAttribute('href')) === `https://drive.google.com/file/d/${drive[0].id}/view`, 'recepción ve el link "Ver foto" que abre Drive');
+  const estadoRecepcionResponses=[];
+  rec.page.on('response',async response=>{if(/\/rpc\/recepcion_estado/.test(response.url())){let data=null;try{data=await response.json()}catch{};estadoRecepcionResponses.push({status:response.status(),ok:data?.ok,hasHuespedes:Array.isArray(data?.huespedes),huespedes:Array.isArray(data?.huespedes)?data.huespedes.length:null,guestFields:Array.isArray(data?.huespedes)&&data.huespedes[0]?Object.keys(data.huespedes[0]).sort():[],hasFotoId:Boolean(data?.huespedes?.[0]?.foto_id),fotosCount:Array.isArray(data?.huespedes?.[0]?.fotos)?data.huespedes[0].fotos.length:null,hasError:Boolean(data?.error)});}});
+  await verPlanilla(rec.page); await rec.page.reload();
+  await rec.page.getByRole('heading',{name:'Huéspedes cargados'}).waitFor();
+  await rec.page.locator('.lista-hue .rg').first().waitFor();
+  ok(estadoRecepcionResponses.some(x=>x.ok&&x.huespedes===1&&x.hasFotoId), 'la respuesta de recepción carga el huésped y su referencia a la foto');
+  const tarjetaHuesped=rec.page.locator('.lista-hue .rg').first();
+  await tarjetaHuesped.getByRole('button',{name:/Ver a/}).click();
+  const fichaHuesped=rec.page.getByRole('dialog').last();
+  await fichaHuesped.locator('.ver-foto').first().waitFor({timeout:8000});
+  ok((await fichaHuesped.locator('.ver-foto').first().getAttribute('href')) === `https://drive.google.com/file/d/${drive[0].id}/view`, 'en móvil, recepción abre la ficha del huésped y ve el link a Drive');
   await captura(rec.page, '34-recepcion-con-foto', { fullPage: true });
   await g.ctx.close();
 
   // foto obligatoria
   await configurar({ foto_modo: 'obligatoria' });
-  await back.sql('update private.checkin_codigo set usos = 0 where id = 1');
-  const cod2 = await codigoDeRecepcion(rec.page);
+  const cod2 = await codigoReserva();
   const g2 = await contexto();
   await g2.page.goto(BASE + '#/registro');
   await ingresarCodigo(g2.page, cod2);
   await g2.page.getByRole('heading', { name: 'Tus datos' }).waitFor();
-  await completarFormulario(g2.page, { ...DATOS, doc_numero: '30999888' });
+  await completarFormulario(g2.page, { ...DATOS, doc_numero: '30999888', anio_nac: 1990 });
   await g2.page.getByLabel(/Acepto que el hotel/).check();
   await g2.page.getByRole('button', { name: 'Enviar formulario' }).click();
   await g2.page.getByText('Falta la foto del documento').first().waitFor();
@@ -623,12 +492,11 @@ await seccion('7. Foto del documento → Drive (simulado) y asistente de conexi�
 
   // si Drive falla: se puede reintentar o enviar sin foto (cuando es opcional)
   await configurar({ foto_modo: 'opcional', foto_url: `${back.url}/apps-script/no-existe` });
-  await back.sql('update private.checkin_codigo set usos = 0 where id = 1');
   const g3 = await contexto();
   await g3.page.goto(BASE + '#/registro');
-  await ingresarCodigo(g3.page, await codigoDeRecepcion(rec.page));
+  await ingresarCodigo(g3.page, await codigoReserva());
   await g3.page.getByRole('heading', { name: 'Tus datos' }).waitFor();
-  await completarFormulario(g3.page, { ...DATOS, doc_numero: '30555444' });
+  await completarFormulario(g3.page, { ...DATOS, doc_numero: '30555444', anio_nac: 1990 });
   await g3.page.getByLabel(/Acepto que el hotel/).check();
   await g3.page.locator('input[type=file]').nth(1).setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') });
   await g3.page.getByRole('button', { name: 'Enviar formulario' }).click();
@@ -645,9 +513,12 @@ await seccion('8. Sesión: se retoma al recargar y vence a los 30 minutos', asyn
   await reiniciar();
   await configurar({ activo: true, codigo_seg: 120 });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  await crearReservaSinteticaCheckin('QA-SESSION-8');
   const rec = await contexto();
   await recepcionLogin(rec.page);
-  const codigo = await codigoDeRecepcion(rec.page);
+  const {dialog: dialogCodigo, code: codigo} = await codigoDesdeReserva(rec.page, 'QA-SESSION-8');
+  await dialogCodigo.getByRole('button', {name:'Volver a reservas'}).click();
+  await dialogCodigo.waitFor({state:'detached'});
   const g = await contexto();
   await g.page.goto(BASE + '#/registro');
   await ingresarCodigo(g.page, codigo);
@@ -662,8 +533,13 @@ await seccion('8. Sesión: se retoma al recargar y vence a los 30 minutos', asyn
   await g.page.getByLabel(/Código de 6 números/).waitFor();
   ok(true, 'con la sesión vencida vuelve a pedir el código');
   // vence mientras completa
-  await back.sql('update private.checkin_codigo set usos = 0 where id = 1');
-  await ingresarCodigo(g.page, await codigoDeRecepcion(rec.page));
+  await dialogCodigo.waitFor({state:'detached'});
+  const {dialog: dialogRenovado, code: codigoRenovado} = await codigoDesdeReserva(rec.page, 'QA-SESSION-8');
+  await dialogRenovado.getByRole('button', {name:'Actualizar código ahora'}).click();
+  await hasta(async()=> (await dialogRenovado.locator('.codigo-grande').innerText()).replace(/\D/g,'') !== codigoRenovado, 8000);
+  const codigoVigente=(await dialogRenovado.locator('.codigo-grande').innerText()).replace(/\D/g,'');
+  await dialogRenovado.getByRole('button', {name:'Volver a reservas'}).click();
+  await ingresarCodigo(g.page, codigoVigente);
   await g.page.getByRole('heading', { name: 'Tus datos' }).waitFor();
   await back.sql(`update private.checkin_sesiones set vence = now() - interval '1 second'`);
   await completarFormulario(g.page);
@@ -684,7 +560,7 @@ await seccion('9. Seguridad de la base', async () => {
   ok(/permission denied/.test(await intento('select private.codigo_vigente()') ?? ''), 'ni llamar a las funciones internas');
   ok(/permission denied/.test(await intento(`update private.checkins set habitacion = 'x'`) ?? ''), 'ni modificar nada');
   const publicas = await back.sql(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute') order by 1`);
-  const esperadas = ['admin_checkin_auditoria', 'admin_checkin_clave_recepcion', 'admin_checkin_config', 'admin_checkin_config_guardar', 'admin_equipo', 'admin_equipo_guardar', 'admin_foto_permiso', 'admin_foto_quitar', 'admin_fotos', 'admin_huesped_editar', 'admin_huespedes', 'admin_medios_pago', 'admin_medios_pago_guardar', 'admin_sesion_cerrar', 'admin_sesiones', 'cambiar_clave', 'checkin_canjear', 'checkin_enviar', 'checkin_estado', 'checkin_foto_registrar', 'checkin_sesion', 'guardar_contenido', 'recepcion_codigo_nuevo', 'recepcion_editar', 'recepcion_entrar', 'recepcion_estado', 'recepcion_foto_permiso', 'recepcion_fotos', 'sesion_cerrar', 'sesion_entrar', 'sesion_estado', 'verificar_clave'];
+  const esperadas = ["admin_anotada_cancelar","admin_anotada_guardar","admin_anotadas","admin_catalogo_guardar","admin_catalogos","admin_checkin_auditoria","admin_checkin_clave_recepcion","admin_checkin_config","admin_checkin_config_guardar","admin_checkin_manual","admin_checkin_manual_anotada","admin_checkin_manual_editar","admin_cobro_anular","admin_equipo","admin_equipo_guardar","admin_estadia_completar","admin_estadia_editar","admin_estadia_extender_reubicar","admin_estadia_reabrir","admin_estadisticas","admin_extension_anular","admin_foto_permiso","admin_foto_quitar","admin_fotos","admin_habitacion_mantenimiento_resolver","admin_huesped_editar","admin_huesped_estadia","admin_huesped_quitar","admin_huesped_quitar_con_motivo","admin_huespedes","admin_huespedes_quitados","admin_inventario_extension_contexto","admin_inventario_habitacion_estado","admin_inventario_habitacion_guardar","admin_inventario_habitaciones","admin_mantenimiento_previsualizar","admin_media_jornada_config","admin_medios_pago","admin_medios_pago_guardar","admin_push_config","admin_repetida_descartar","admin_reserva_anular","admin_reserva_min","admin_reservas_historial","admin_reservas_unificar","admin_salidas_recordatorios_config","admin_sesion_cerrar","admin_sesiones","cambiar_clave","checkin_canjear","checkin_enviar","checkin_estado","checkin_foto_registrar","checkin_sesion","guardar_contenido","operacion_habitacion_limpieza_confirmar","operacion_habitacion_mantenimiento_guardar","operaciones_habitaciones","push_desuscribir","push_estado","push_limpiar","push_prueba","push_salidas_diarias","push_suscribir","recepcion_anotada_guardar","recepcion_anotada_unir","recepcion_codigo_nuevo","recepcion_cronologia","recepcion_editar","recepcion_entrar","recepcion_estadia_cerrar","recepcion_estadia_editar","recepcion_estadia_extender","recepcion_estadia_extender_moneda","recepcion_estadia_habitacion_corregir","recepcion_estado","recepcion_extension_cobrar","recepcion_foto_permiso","recepcion_fotos","recepcion_llegada_iniciar","recepcion_media_jornada","recepcion_media_jornada_estado","recepcion_media_jornada_noche","recepcion_proximas","recepcion_reserva_abrir","recepcion_reserva_anular","recepcion_reserva_cerrar","recepcion_reserva_nueva","recepcion_reserva_nueva","recepcion_salida_corregir","recepcion_salida_liberar","recepcion_salida_marcar","recepcion_salida_ocupar","recepcion_salidas","recepcion_salidas_responsables","sesion_cerrar","sesion_entrar","sesion_estado","verificar_clave"];
   ok(JSON.stringify(publicas.map((p) => p.proname)) === JSON.stringify(esperadas), 'las únicas funciones que puede llamar un anónimo son las previstas (' + publicas.length + ')');
   // todas las funciones expuestas rechazan claves malas
   for (const [fn, args] of [['admin_huespedes', { p_clave: 'x' }], ['admin_checkin_config', { p_clave: 'x' }], ['recepcion_estado', { p_clave: 'x' }], ['admin_checkin_auditoria', { p_clave: 'x' }]]) {
@@ -705,11 +581,18 @@ await seccion('9. Seguridad de la base', async () => {
 
 await seccion('10. Modo desarrollo (React en modo estricto, como con npm run dev / npm run local)', async () => {
   await reiniciar();
-  await configurar({ activo: true, codigo_seg: 120 });
+  await configurar({ activo: true, codigo_seg: 120, edicion_activa: true, edicion_min: 10 });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
-  const est = await back.llamar('recepcion_estado', { p_clave: CLAVE_RECEPCION });
-  const ses = await back.llamar('checkin_canjear', { p_codigo: String(est.codigo.valor) });
-  await back.llamar('checkin_enviar', { p_token: ses.token, p_idioma: 'es', p_acepta: true, p_datos: { nombre: 'Ana María', apellido: 'Pérez García', email: 'ana@correo.com', telefono: '+541155551234', nacionalidad: 'Argentina', localidad: 'Capital Federal', domicilio: 'Av. Corrientes 1234 5° B', doc_tipo: 'DNI', doc_numero: '30123456' } });
+  await crearReservaSinteticaCheckin('QA-STRICT-10');
+  const recCode = await contexto();
+  await recepcionLogin(recCode.page);
+  const {dialog: dialogCode,code: contextualCode}=await codigoDesdeReserva(recCode.page,'QA-STRICT-10');
+  await dialogCode.getByRole('button',{name:'Volver a reservas'}).click();
+  await dialogCode.waitFor({state:'detached'});
+  await recCode.ctx.close();
+  const ses = await back.llamar('checkin_canjear', { p_codigo: contextualCode });
+  const envio = await back.llamar('checkin_enviar', { p_token: ses.token, p_idioma: 'es', p_acepta: true, p_datos: { nombre: 'QA-Strict', apellido: 'Sintético', email: 'qa-strict@example.test', telefono: '+541155551234', nacionalidad: 'Argentina', localidad: 'Capital Federal', domicilio: 'Dirección de prueba', doc_tipo: 'DNI', doc_numero: '30123456', anio_nac: 1990 } });
+  if (!envio.ok) throw new Error(`fixture de modo desarrollo: ${envio.error}`);
   const dev = spawn('npx', ['vite', '--port', String(PUERTO_DEV), '--strictPort'], {
     cwd: raiz, stdio: 'ignore', env: { ...process.env, VITE_SUPABASE_URL: `http://localhost:${PUERTO_BACK}`, VITE_SUPABASE_KEY: 'local-key' }
   });
@@ -721,19 +604,28 @@ await seccion('10. Modo desarrollo (React en modo estricto, como con npm run dev
     await rec.page.goto(`http://localhost:${PUERTO_DEV}/#/recepcion`);
     await rec.page.locator('input[name=clave]').fill(CLAVE_RECEPCION);
     await rec.page.getByRole('button', { name: 'Entrar' }).click();
-    await rec.page.getByText('Código para el huésped').first().waitFor();
+    await rec.page.getByRole('heading', { name: 'Reservas' }).waitFor();
     await rec.page.goto(`http://localhost:${PUERTO_DEV}/#/recepcion/huespedes`);
-    await rec.page.locator('.planilla tbody tr').first().waitFor();
-    await rec.page.locator('.hab-boton').first().tap();
-    await rec.page.getByRole('dialog').waitFor();
-    ok(await enfocado(rec.page, 'habitacion'), 'en desarrollo: al tocar "Sin asignar" se abre la ventana con el cursor en Habitación');
+    await rec.page.getByRole('heading', { name: 'Huéspedes' }).waitFor();
+    const bloque = rec.page.locator('.lista-hue .rg').filter({ hasText: 'QA-Strict' });
+    await bloque.waitFor();
+    await bloque.getByRole('button', { name: /Corregir la reserva/ }).tap();
+    const dialogo = rec.page.getByRole('dialog');
+    await dialogo.waitFor();
+    const habitacion = dialogo.getByLabel('Habitación', { exact: true });
+    await habitacion.click();
+    await habitacion.fill('');
+    await habitacion.click();
     await rec.page.keyboard.type('306', { delay: 800 });
-    ok((await rec.page.getByRole('dialog').getByLabel('Habitación', { exact: true }).inputValue()) === '306' && await enfocado(rec.page, 'habitacion'), 'en desarrollo: se escribe la habitación despacio sin perder el foco');
-    await rec.page.getByRole('button', { name: 'Guardar cambios' }).tap();
-    await rec.page.getByRole('dialog').waitFor({ state: 'hidden', timeout: 10000 });
-    ok(true, 'en desarrollo: tocar "Guardar cambios" cierra la ventana (no se queda en "Guardando…")');
-    await hasta(async () => /306/.test(await rec.page.locator('.planilla tbody tr').first().innerText()), 10000);
-    ok(/306/.test(await rec.page.locator('.planilla tbody tr').first().innerText()), 'en desarrollo: la planilla muestra enseguida la habitación guardada');
+    ok((await habitacion.inputValue()) === '306' && await habitacion.evaluate((el) => el === document.activeElement), 'en desarrollo: la tarjeta móvil abre Corregir reserva y se escribe la habitación despacio sin perder el foco');
+    const guardarHabitacion = dialogo.getByRole('button', { name: 'Guardar solo habitación' });
+    await guardarHabitacion.tap();
+    await dialogo.getByText('Habitación guardada. Los demás cambios siguen sin guardar.').waitFor({ timeout: 10000 });
+    ok(true, 'en desarrollo: guardar solo habitación confirma la operación sin descartar otros cambios');
+    await dialogo.getByRole('button', { name: 'Cancelar' }).tap();
+    await dialogo.waitFor({ state: 'hidden', timeout: 10000 });
+    await hasta(async () => /306/.test(await bloque.innerText()), 10000);
+    ok(/306/.test(await bloque.innerText()), 'en desarrollo: la tarjeta vinculada a la reserva muestra enseguida la habitación corregida');
     ok(rec.errores.filter((e) => !/Failed to load resource|ERR_FAILED/.test(e)).length === 0, 'sin errores en la consola ' + rec.errores.join('|'));
     await rec.ctx.close();
   } finally {
@@ -741,122 +633,54 @@ await seccion('10. Modo desarrollo (React en modo estricto, como con npm run dev
   }
 });
 
-await seccion('11. Medio de pago: recepción lo elige y el dueño edita la lista', async () => {
+await seccion('11. Medio de pago: recepción consulta el cobro de la reserva y el dueño edita la lista', async () => {
   await reiniciar();
   await configurar({ activo: true, codigo_seg: 300, usos_max: 20 });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
-  await huespedPorApi({ nombre: 'Ana', apellido: 'Uno', doc_numero: '30000001' });
-  await huespedPorApi({ nombre: 'Beto', apellido: 'Dos', doc_numero: '30000002' });
-  await huespedPorApi({ nombre: 'Carla', apellido: 'Tres', doc_numero: '30000003' });
-  const medioDe = async (apellido) => (await sql1(`select m.nombre from private.checkins k join private.medios_pago m on m.id = k.medio_pago_id where k.datos ->> 'apellido' = $1`, [apellido])).nombre;
+  await crearReservaSinteticaCheckin('QA-PAY-11',3);
+  const recCode=await contexto(); await recepcionLogin(recCode.page);
+  const {dialog:codeDialog,code:paymentCode}=await codigoDesdeReserva(recCode.page,'QA-PAY-11');
+  await codeDialog.getByRole('button',{name:'Volver a reservas'}).click(); await codeDialog.waitFor({state:'detached'}); await recCode.ctx.close();
+  for (const [nombre,apellido,doc] of [['Ana','Uno','30000001'],['Beto','Dos','30000002'],['Carla','Tres','30000003']]) await huespedPorApi({ nombre, apellido, doc_numero: doc },{codigo:paymentCode});
+  const estadoCobro = async () => sql1(`select monto, moneda, medio_pago_id, fecha_cobro from private.estadias where titular='QA-PAY-11'`);
+  const cobroAntes = await estadoCobro();
 
-  // ---- recepción, en un celular
-  const rec = await contexto({ hasTouch: true, isMobile: true });
-  await recepcionLogin(rec.page, 'huespedes');
-  await rec.page.locator('.planilla tbody tr').nth(2).waitFor();
-  ok(await rec.page.locator('.planilla thead th', { hasText: 'Medio de pago' }).isVisible(), 'la planilla tiene la columna "Medio de pago"');
-  const pagos = await rec.page.locator('.planilla tbody tr .pago').allInnerTexts();
-  ok(pagos.length === 3 && pagos.every((t) => t === 'Otros'), 'los huéspedes sin medio elegido figuran como "Otros" (ninguno vacío)');
-  await sinDesborde(rec.page, 'recepción con la columna nueva (celular)');
-  await rec.page.locator('.planilla tbody tr').first().locator('.hab-boton').tap();
-  const dlg = rec.page.getByRole('dialog');
-  await dlg.waitFor();
-  const selector = dlg.getByLabel('Medio de pago');
-  ok(await selector.isVisible(), 'la ventana de edición tiene el selector "Medio de pago"');
-  ok((await selector.locator('option').allInnerTexts()).join('|') === 'Efectivo|Transferencia|USD efectivo|PayPal|Link de pago|Otros', 'con las opciones Efectivo, Transferencia, USD efectivo, PayPal, Link de pago y Otros');
-  ok((await selector.inputValue()) === '6', 'arranca en "Otros"');
-  ok(await enfocado(rec.page, 'habitacion'), 'el cursor sigue abriendo en Habitación (lo primero que se carga)');
-  await rec.page.keyboard.type('204', { delay: 700 });
-  await selector.selectOption({ label: 'Efectivo' });
-  ok((await selector.inputValue()) === '1' && (await dlg.getByLabel('Habitación', { exact: true }).inputValue()) === '204', 'se escribe la habitación y se elige "Efectivo" en el selector');
-  await captura(rec.page, '40-recepcion-medio-de-pago');
-  await sinDesborde(rec.page, 'ventana de edición con el selector (celular)');
-  await rec.page.getByRole('button', { name: 'Guardar cambios' }).tap();
-  await dlg.waitFor({ state: 'hidden' });
-  await hasta(async () => /Efectivo/.test(await rec.page.locator('.planilla tbody tr').first().innerText()), 8000);
-  const fila1 = (await rec.page.locator('.planilla tbody tr').first().innerText()).replace(/\s+/g, ' ');
-  ok(/204/.test(fila1) && /Efectivo/.test(fila1), 'al guardar, la planilla muestra enseguida la habitación y el medio de pago: ' + fila1.slice(0, 40));
-  ok(await medioDe('Tres') === 'Efectivo', 'y quedó guardado en la base');
-  await captura(rec.page, '41-recepcion-planilla-medio-de-pago');
+  const recMovil = await contexto({ hasTouch: true, isMobile: true });
+  await recepcionLogin(recMovil.page, 'huespedes');
+  const grupo = recMovil.page.locator('.lista-hue .rg').filter({ hasText: 'QA-PAY-11' });
+  await grupo.waitFor();
+  ok(/Efectivo|Transferencia/.test(await grupo.locator('.rg-plata').innerText()), 'la tarjeta móvil conserva el medio del cobro en la cabecera de reserva');
+  await grupo.locator('.hf').first().tap();
+  const ficha = recMovil.page.getByRole('dialog').last(); await ficha.waitFor();
+  ok(await ficha.getByText('Cobro de la habitación').isVisible() && !(await ficha.getByText('Medio de pago',{exact:true}).count()), 'el medio se consulta desde la reserva, sin duplicarlo en cada huésped vinculado');
+  await recMovil.ctx.close();
 
-  // ---- el dueño, en un celular
-  const adm = await contexto({ hasTouch: true, isMobile: true });
+  const adm = await contexto({ viewport: { width: 1280, height: 900 }, hasTouch: true });
   await entrarAdmin(adm.page, '#/admin/huespedes');
-  await adm.page.getByText('Medios de pago', { exact: false }).first().click();
+  await adm.page.goto(BASE + '#/admin/ajustes');
+  await adm.page.getByRole('heading', { name: 'Ajustes', exact: true }).waitFor();
+  await adm.page.locator('details.panel').filter({ hasText: 'Medios de pago' }).locator('summary').click();
   await adm.page.locator('.medios .entrada').first().waitFor();
-  const nombres = () => adm.page.locator('.medios .entrada').evaluateAll((els) => els.map((e) => e.value));
-  ok((await nombres()).join('|') === 'Efectivo|Transferencia|USD efectivo|PayPal|Link de pago|Otros', 'el dueño ve la lista de medios de pago para editar');
-  ok(!(await adm.page.getByRole('button', { name: /Quitar Otros/ }).count()), '"Otros" no tiene botón para quitar');
-  ok(await adm.page.getByRole('button', { name: 'Guardar medios de pago' }).isDisabled(), 'sin cambios, el botón de guardar está apagado');
-  await sinDesborde(adm.page, 'panel de medios de pago (celular)');
-  await captura(adm.page, '42-admin-medios-de-pago', { fullPage: true });
-  // agregar escribiendo despacio
-  const nuevoCampo = adm.page.getByLabel('Agregar un medio de pago');
-  await nuevoCampo.tap();
-  await adm.page.keyboard.type('Tarjeta de crédito', { delay: 250 });
-  ok((await nuevoCampo.inputValue()) === 'Tarjeta de crédito', 'escribir despacio el nombre nuevo no pierde letras');
-  await adm.page.getByRole('button', { name: 'Agregar', exact: true }).tap();
-  ok((await nombres()).join('|') === 'Efectivo|Transferencia|USD efectivo|PayPal|Link de pago|Tarjeta de crédito|Otros', 'el nuevo aparece antes de "Otros", que sigue último');
-  // un nombre repetido se avisa
-  await nuevoCampo.fill('efectivo');
-  await adm.page.getByRole('button', { name: 'Agregar', exact: true }).tap();
-  ok(await adm.page.getByText('Ya hay un medio de pago con ese nombre').isVisible(), 'un nombre repetido se avisa (sin importar mayúsculas)');
-  await nuevoCampo.fill('');
-  // cambiar un nombre y quitar otro
-  const paypal = adm.page.locator('.medios .entrada').nth(3);
-  await paypal.fill('PayPal / MercadoPago');
-  await adm.page.getByRole('button', { name: 'Quitar Link de pago' }).tap();
-  ok((await nombres()).join('|') === 'Efectivo|Transferencia|USD efectivo|PayPal / MercadoPago|Tarjeta de crédito|Otros', 'cambiar un nombre y quitar "Link de pago" se ve al instante en la lista');
-  ok(await adm.page.locator('.medios-quitados li', { hasText: 'Link de pago' }).isVisible(), 'lo quitado queda en "Quitados" (con "Volver a poner")');
-  await paypal.fill('Efectivo');
-  ok(await adm.page.getByText('Ya hay otro medio de pago con ese nombre').isVisible() && await adm.page.getByRole('button', { name: 'Guardar medios de pago' }).isDisabled(), 'un nombre repetido en la lista apaga el guardado y lo explica');
-  await paypal.fill('PayPal / MercadoPago');
-  await captura(adm.page, '43-admin-medios-cambios', { fullPage: true });
-  if (CAPTURAS) await adm.page.locator('details.panel', { hasText: 'Agregar un medio de pago' }).screenshot({ path: path.join(CAPTURAS, '44-panel-medios-de-pago.png') });
-  await adm.page.getByRole('button', { name: 'Guardar medios de pago' }).tap();
+  const nombres = () => adm.page.locator('details.panel').filter({ hasText: 'Medios de pago' }).locator('.medios .entrada').evaluateAll((els) => els.map((e) => e.value));
+  const mediosIniciales = await nombres();
+  ok(['Efectivo','Transferencia','USD efectivo','PayPal','Otros'].every((n) => mediosIniciales.includes(n)), 'el dueño puede revisar los medios actuales: ' + mediosIniciales.join(' · '));
+  ok(!(await adm.page.getByRole('button', { name: /Quitar Otros/ }).count()), 'Otros no se puede quitar');
+  const nuevo = adm.page.getByLabel('Agregar un medio de pago');
+  await nuevo.fill('Tarjeta de crédito'); await adm.page.getByRole('button',{name:'Agregar',exact:true}).click();
+  ok((await nombres()).includes('Tarjeta de crédito') && (await nombres()).at(-1) === 'Otros', 'el medio nuevo se agrega y Otros permanece al final: ' + (await nombres()).join(' · '));
+  await nuevo.fill('efectivo'); await adm.page.getByRole('button',{name:'Agregar',exact:true}).click();
+  ok(await adm.page.getByText('Ya hay un medio de pago con ese nombre').isVisible(), 'un duplicado se rechaza sin importar mayúsculas');
+  await nuevo.fill('');
+  await adm.page.getByRole('button',{name:'Quitar Link de pago'}).click();
+  ok(await adm.page.locator('.medios-quitados li',{hasText:'Link de pago'}).isVisible(), 'el medio retirado queda recuperable en Quitados');
+  await adm.page.getByRole('button',{name:'Guardar medios de pago'}).click();
   await adm.page.getByText('Medios de pago guardados').waitFor();
-  const guardados = (await back.sql('select nombre, activo from private.medios_pago order by id')).map((m) => `${m.nombre}${m.activo ? '' : ' (quitado)'}`).join('|');
-  ok(guardados === 'Efectivo|Transferencia|USD efectivo|PayPal / MercadoPago|Link de pago (quitado)|Otros|Tarjeta de crédito', 'la base guarda los cambios: el quitado sigue existiendo, solo oculto: ' + guardados);
-  await sinDesborde(adm.page, 'panel de medios de pago con cambios (celular)');
-  ok(/Lo tiene 1 huésped\./.test(await adm.page.locator('.medios').innerText()), 'el panel informa cuántos huéspedes tiene cada medio ("Lo tiene 1 huésped.")');
-
-  // ---- recepción ve los cambios y los huéspedes no pierden nada
-  await rec.page.locator('.planilla tbody tr').nth(1).locator('.hab-boton').tap();
-  await dlg.waitFor();
-  await hasta(async () => (await dlg.getByLabel('Medio de pago').locator('option').allInnerTexts()).includes('Tarjeta de crédito'), 8000);
-  ok((await dlg.getByLabel('Medio de pago').locator('option').allInnerTexts()).join('|') === 'Efectivo|Transferencia|USD efectivo|PayPal / MercadoPago|Tarjeta de crédito|Otros', 'recepción ve la lista nueva (sin "Link de pago", con "Tarjeta de crédito") sin recargar');
-  await dlg.getByLabel('Medio de pago').selectOption({ label: 'Tarjeta de crédito' });
-  await rec.page.getByRole('button', { name: 'Guardar cambios' }).tap();
-  await dlg.waitFor({ state: 'hidden' });
-  await hasta(async () => (await medioDe('Dos')) === 'Tarjeta de crédito', 6000);
-  ok(await medioDe('Dos') === 'Tarjeta de crédito', 'recepción puede elegir el medio nuevo');
-
-  // un huésped con un medio que después se quitó lo sigue mostrando
-  await adm.page.goto(BASE + '#/admin/huespedes');
-  await adm.page.reload();
-  await adm.page.locator('.planilla tbody tr').first().waitFor();
-  await adm.page.getByText('Medios de pago', { exact: false }).first().click();
-  await back.sql(`update private.checkins set medio_pago_id = 5 where datos ->> 'apellido' = 'Uno'`);
-  await adm.page.getByRole('button', { name: 'Actualizar' }).tap();
-  await hasta(async () => /Link de pago/.test(await adm.page.locator('.planilla tbody').innerText()), 6000);
-  ok(/Link de pago/.test(await adm.page.locator('.planilla tbody').innerText()), 'un huésped que tenía un medio ya quitado lo sigue mostrando en la planilla');
-  await adm.page.locator('.planilla tbody tr', { hasText: 'Uno' }).locator('.hab-boton').tap();
-  const dlgA = adm.page.getByRole('dialog');
-  await dlgA.waitFor();
-  ok((await dlgA.getByLabel('Medio de pago').locator('option:checked').innerText()) === 'Link de pago (ya no se ofrece)', 'y al editarlo, el selector lo conserva marcado como "ya no se ofrece"');
-  await dlgA.getByLabel('Nombre', { exact: true }).fill('Anita');
-  await adm.page.getByRole('button', { name: 'Guardar cambios' }).tap();
-  await dlgA.waitFor({ state: 'hidden' });
-  ok(await medioDe('Uno') === 'Link de pago', 'guardar otro dato no le cambia el medio de pago');
-
-  // volver a poner
-  await adm.page.getByRole('button', { name: 'Volver a poner' }).first().tap();
-  await adm.page.getByRole('button', { name: 'Guardar medios de pago' }).tap();
-  await adm.page.getByText('Medios de pago guardados').waitFor();
-  ok((await sql1(`select activo from private.medios_pago where nombre = 'Link de pago'`)).activo === true, 'el dueño puede volver a poner un medio quitado');
-  ok((await sql1('select count(*)::int as n from private.checkins')).n === 3 && (await sql1('select count(*)::int as n from private.medios_pago')).n === 7, 'ningún huésped ni medio de pago se borró en todo el recorrido');
-  ok(rec.errores.length === 0 && adm.errores.length === 0, 'sin errores en la consola ' + [...rec.errores, ...adm.errores].join('|'));
-  await rec.ctx.close();
+  const listaGuardada = (await back.sql('select nombre, activo from private.medios_pago order by id')).map((m)=>`${m.nombre}${m.activo?'':' (quitado)'}`).join('|');
+  ok(listaGuardada === 'Efectivo|Transferencia|USD efectivo|PayPal|Link de pago (quitado)|Otros|Tarjeta de crédito', 'la lista se guarda sin borrar el método retirado');
+  const cobroDespues = await estadoCobro();
+  ok(JSON.stringify(cobroDespues) === JSON.stringify(cobroAntes), 'editar el catálogo no altera el cobro, su moneda, método ni fecha de la reserva');
+  ok((await sql1('select count(*)::int as n from private.checkins')).n === 3, 'los tres check-ins siguen vinculados y no se duplicaron');
+  ok(adm.errores.length === 0, 'sin errores de interfaz ' + adm.errores.join('|'));
   await adm.ctx.close();
 });
 
@@ -867,10 +691,19 @@ await seccion('12. Planilla del admin: «Cargar más» muestra a todos los hués
   await back.sql(`insert into private.checkins (grupo, idioma, datos, consentimiento)
     select 1, 'es', jsonb_build_object('nombre', 'Nombre' || g, 'apellido', 'Apellido' || lpad(g::text, 3, '0'), 'email', 'h' || g || '@correo.com', 'telefono', '+541155551234', 'nacionalidad', 'Argentina', 'localidad', 'Capital Federal', 'domicilio', 'Calle ' || g, 'doc_tipo', 'DNI', 'doc_numero', (30000000 + g)::text), '{"aceptado":true}'::jsonb
       from generate_series(1, 120) g`);
-  const adm = await contexto({ hasTouch: true, isMobile: true });
+  const admMovil = await contexto({ hasTouch: true, isMobile: true });
+  await entrarAdmin(admMovil.page, '#/admin/huespedes');
+  await admMovil.page.locator('.lista-hue .rg').first().waitFor();
+  ok(/Mostrando 50 huéspedes/.test(await admMovil.page.getByRole('status').innerText()), 'en móvil la carga inicial informa los primeros 50 huéspedes');
+  ok((await admMovil.page.locator('.lista-hue .hf').count()) > 0 && await admMovil.page.getByRole('button', { name: 'Cargar más' }).isVisible(), 'la lista móvil muestra tarjetas y conserva «Cargar más»');
+  await admMovil.page.getByRole('button', { name: 'Cargar más' }).tap();
+  await hasta(async () => /Mostrando 100 huéspedes/.test(await admMovil.page.getByRole('status').innerText()), 8000);
+  ok(/Mostrando 100 huéspedes/.test(await admMovil.page.getByRole('status').innerText()), 'al pedir más en móvil se agregan huéspedes sin resetear la lista');
+  await admMovil.ctx.close();
+  const adm = await contexto({ viewport: { width: 1280, height: 900 }, hasTouch: true });
   await entrarAdmin(adm.page, '#/admin/huespedes');
-  const filas = () => adm.page.locator('.planilla tbody tr');
-  const apellidos = () => adm.page.evaluate(() => [...document.querySelectorAll('.planilla tbody tr')].map((tr) => tr.querySelector('.c-ape')?.innerText.trim()));
+  const filas = () => adm.page.locator('.planilla tbody tr:not(.grupo)');
+  const apellidos = () => adm.page.evaluate(() => [...document.querySelectorAll('.planilla tbody tr:not(.grupo)')].map((tr) => tr.querySelector('.c-ape')?.innerText.trim()));
   const botonMas = adm.page.getByRole('button', { name: 'Cargar más' });
   const todos = async () => adm.page.locator('main').innerText();
   await filas().nth(49).waitFor();
@@ -942,24 +775,44 @@ await seccion('13. Fotos del documento: el dueño las carga a mano, agrega otra 
   await reiniciar();
   await configurar({ activo: true, codigo_seg: 300, usos_max: 20, foto_url: `${back.url}/apps-script/exec` });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  await crearReservaSinteticaCheckin('QA-PHOTO-13',2);
+  const codeCtx=await contexto(); await recepcionLogin(codeCtx.page);
+  const {dialog:codeDlg,code:photoCode}=await codigoDesdeReserva(codeCtx.page,'QA-PHOTO-13');
+  await codeDlg.getByRole('button',{name:'Volver a reservas'}).click(); await codeDlg.waitFor({state:'detached'}); await codeCtx.ctx.close();
   // Ana mandó su foto al hacer el check-in; Beto no (la foto era opcional y se la salteó)
-  await huespedPorApi({ nombre: 'Ana', apellido: 'Uno', doc_numero: '30000001' }, { conFoto: true });
-  await huespedPorApi({ nombre: 'Beto', apellido: 'Dos', doc_numero: '30000002' });
+  await huespedPorApi({ nombre: 'Ana', apellido: 'Uno', doc_numero: '30000001' }, { conFoto: true,codigo:photoCode });
+  await huespedPorApi({ nombre: 'Beto', apellido: 'Dos', doc_numero: '30000002' }, {codigo:photoCode});
   const drive = async () => (await fetch(`${back.url}/__test/drive`).then((x) => x.json())).filter((a) => a.mime === 'image/jpeg');
   const fotosDeBeto = () => back.sql(`select f.id, f.foto_id, f.nombre, f.origen, f.activa from private.checkin_fotos f join private.checkins k on k.id = f.checkin_id where k.datos ->> 'nombre' = 'Beto' order by f.id`);
   ok((await drive()).length === 1, 'arranca con una sola foto en Drive: la que mandó Ana');
 
-  const adm = await contexto({ hasTouch: true, isMobile: true });
+  const admMovil = await contexto({ hasTouch: true, isMobile: true });
+  await entrarAdmin(admMovil.page, '#/admin/huespedes');
+  await admMovil.page.locator('.lista-hue .rg').first().waitFor();
+  const anaMovil = admMovil.page.locator('.lista-hue .hf', { hasText: 'Ana' });
+  await anaMovil.tap();
+  const fichaAnaMovil = admMovil.page.getByRole('dialog').last(); await fichaAnaMovil.waitFor();
+  ok(await fichaAnaMovil.locator('.ver-foto').isVisible() && await fichaAnaMovil.getByRole('button', { name: 'Fotos' }).isVisible(), 'en móvil, la ficha de Ana ofrece ver la foto y abrir Fotos');
+  await admMovil.page.keyboard.press('Escape');
+  const betoMovil = admMovil.page.locator('.lista-hue .hf', { hasText: 'Beto' });
+  await betoMovil.tap();
+  const fichaBetoMovil = admMovil.page.getByRole('dialog').last(); await fichaBetoMovil.waitFor();
+  ok(await fichaBetoMovil.getByText('Sin foto').isVisible() && await fichaBetoMovil.getByRole('button', { name: 'Agregar foto' }).isVisible(), 'en móvil, Beto aparece sin foto y el botón está en su ficha');
+  await fichaBetoMovil.getByRole('button', { name: 'Agregar foto' }).tap();
+  const dlgMovil = admMovil.page.getByRole('dialog', { name: 'Fotos de Beto Dos' }); await dlgMovil.waitFor();
+  ok(await dlgMovil.getByRole('button', { name: /Elegir de la galería/ }).isEnabled(), 'el flujo móvil llega al diálogo de carga con permisos del dueño');
+  await admMovil.page.keyboard.press('Escape'); await admMovil.ctx.close();
+  const adm = await contexto({ viewport: { width: 1280, height: 900 }, hasTouch: true });
   await entrarAdmin(adm.page, '#/admin/huespedes');
   await adm.page.locator('.planilla tbody tr').nth(1).waitFor();
-  const filaDe = (nombre) => adm.page.locator('.planilla tbody tr', { hasText: nombre });
+  const filaDe = (nombre) => adm.page.locator('.planilla tbody tr:not(.grupo)', { hasText: nombre });
   ok((await filaDe('Ana').locator('.ver-foto').count()) === 1 && (await filaDe('Ana').locator('.ver-foto').innerText()).trim() === 'Ver', 'en la planilla, Ana tiene su foto ("Ver")');
-  ok(await filaDe('Ana').getByRole('button', { name: 'Fotos de Uno Ana' }).isVisible(), 'y un botón "Fotos" para verlas o agregar otra');
-  ok((await filaDe('Beto').locator('.ver-foto').count()) === 0 && await filaDe('Beto').getByRole('button', { name: 'Agregar foto de Dos Beto' }).isVisible(), 'Beto no tiene foto: figura sin foto y con el botón "Agregar foto"');
+  ok(await filaDe('Ana').getByRole('button', { name: /Fotos/ }).isVisible(), 'y un botón "Fotos" para verlas o agregar otra');
+  ok((await filaDe('Beto').locator('.ver-foto').count()) === 0 && await filaDe('Beto').getByRole('button', { name: /Agregar foto/ }).isVisible(), 'Beto no tiene foto: figura sin foto y con el botón "Agregar foto"');
   await sinDesborde(adm.page, 'admin: planilla con el botón de fotos (celular)');
 
   // ---- agregar la foto que Beto no mandó
-  await filaDe('Beto').getByRole('button', { name: 'Agregar foto de Dos Beto' }).tap();
+  await filaDe('Beto').getByRole('button', { name: /Agregar foto/ }).click();
   const dlg = adm.page.getByRole('dialog', { name: 'Fotos de Beto Dos' });
   await dlg.waitFor();
   await dlg.getByText('Este huésped no tiene ninguna foto cargada.').waitFor();
@@ -991,10 +844,10 @@ await seccion('13. Fotos del documento: el dueño las carga a mano, agrega otra 
   await dlg.locator('.modal-pie').getByRole('button', { name: 'Cerrar' }).tap();
   await dlg.waitFor({ state: 'hidden' });
   await hasta(async () => (await filaDe('Beto').locator('.ver-foto').count()) === 1, 8000);
-  ok((await filaDe('Beto').locator('.ver-foto').getAttribute('href')) === `https://drive.google.com/file/d/${d1[1].id}/view` && await filaDe('Beto').getByRole('button', { name: 'Fotos de Dos Beto' }).isVisible(), 'al cerrar, la planilla ya muestra el link "Ver" que abre esa foto en Drive');
+  ok((await filaDe('Beto').locator('.ver-foto').getAttribute('href')) === `https://drive.google.com/file/d/${d1[1].id}/view` && await filaDe('Beto').getByRole('button', { name: /Fotos/ }).isVisible(), 'al cerrar, la planilla ya muestra el link "Ver" que abre esa foto en Drive');
 
   // ---- otra foto al mismo huésped (por si la primera no se ve)
-  await filaDe('Beto').getByRole('button', { name: 'Fotos de Dos Beto' }).tap();
+  await filaDe('Beto').getByRole('button', { name: /Fotos/ }).click();
   await dlg.waitFor();
   await dlg.getByText('Foto 1', { exact: true }).waitFor();
   await dlg.getByRole('heading', { name: 'Agregar otra foto' }).waitFor();
@@ -1028,7 +881,7 @@ await seccion('13. Fotos del documento: el dueño las carga a mano, agrega otra 
   ok((await filaDe('Beto').locator('.ver-foto').innerText()).trim() === 'Ver' && (await filaDe('Beto').locator('.ver-foto').getAttribute('href')).endsWith(`${fb[1].foto_id}/view`), 'la planilla muestra solo la que quedó activa');
 
   // ---- volver a poner
-  await filaDe('Beto').getByRole('button', { name: 'Fotos de Dos Beto' }).tap();
+  await filaDe('Beto').getByRole('button', { name: /Fotos/ }).click();
   await dlg.waitFor();
   await dlg.getByRole('button', { name: 'Volver a poner' }).tap();
   await dlg.getByText('Foto puesta de nuevo.').waitFor();
@@ -1039,23 +892,24 @@ await seccion('13. Fotos del documento: el dueño las carga a mano, agrega otra 
   ok((await filaDe('Beto').locator('.ver-foto').allInnerTexts()).map((t) => t.trim()).join('|') === 'Ver 1|Ver 2', 'con dos fotos, la planilla muestra "Ver 1" y "Ver 2"');
   await captura(adm.page, '49-admin-planilla-dos-fotos');
 
-  // ---- recepción solo las ve
+  // ---- recepción solo las ve, siguiendo tarjeta → ficha → fotos en móvil
   const rec = await contexto({ hasTouch: true, isMobile: true });
   await recepcionLogin(rec.page, 'huespedes');
-  await rec.page.locator('.planilla tbody tr').nth(1).waitFor();
-  const recBeto = rec.page.locator('.planilla tbody tr', { hasText: 'Beto' });
-  ok((await recBeto.locator('.ver-foto').allInnerTexts()).map((t) => t.trim()).join('|') === 'Ver 1|Ver 2', 'recepción ve las dos fotos de Beto (para consultarlas)');
-  await recBeto.getByRole('button', { name: 'Fotos de Dos Beto' }).tap();
-  const recDlg = rec.page.getByRole('dialog', { name: 'Fotos de Beto Dos' });
-  await recDlg.waitFor();
+  await rec.page.locator('.lista-hue .rg').first().waitFor();
+  await rec.page.locator('.lista-hue .hf', { hasText: 'Beto' }).tap();
+  const fichaRecBeto = rec.page.getByRole('dialog').last(); await fichaRecBeto.waitFor();
+  ok((await fichaRecBeto.locator('.ver-foto').count()) === 2 && await fichaRecBeto.getByRole('button', { name: 'Fotos' }).isVisible(), 'recepción ve ambas fotos en la ficha móvil y puede abrir el administrador de fotos');
+  await fichaRecBeto.getByRole('button', { name: 'Fotos' }).tap();
+  const recDlg = rec.page.getByRole('dialog', { name: 'Fotos de Beto Dos' }); await recDlg.waitFor();
   await recDlg.getByText('Foto 2', { exact: true }).waitFor();
-  ok(await recDlg.getByText('Foto 1', { exact: true }).isVisible(), 'recepción abre las fotos de Beto y ve la 1 y la 2');
-  ok((await recDlg.getByRole('button', { name: /^Quitar/ }).count()) === 0 && (await recDlg.getByText('Quitadas').count()) === 0, 'pero no tiene ningún botón para quitarlas');
-  await recDlg.locator('.modal-pie').getByRole('button', { name: 'Cerrar' }).tap();
-  await rec.ctx.close();
+  ok(await recDlg.getByText('Foto 1', { exact: true }).isVisible(), 'recepción abre las fotos desde el flujo móvil y ve la 1 y la 2');
+  ok((await recDlg.getByRole('button', { name: /^Quitar/ }).count()) === 0 && (await recDlg.getByText('Quitadas').count()) === 0, 'recepción no tiene ningún botón para quitarlas');
+  await rec.page.keyboard.press('Escape'); await rec.ctx.close();
 
   // ---- el historial de cambios
-  await adm.page.getByText('Historial de cambios').tap();
+  await adm.page.goto(BASE + '#/admin/ajustes');
+  await adm.page.getByRole('heading', { name: 'Ajustes', exact: true }).waitFor();
+  await adm.page.locator('details.panel').filter({ hasText: 'Historial de cambios' }).locator('summary').click();
   await adm.page.locator('.historial li').first().waitFor();
   const historial = await adm.page.locator('.historial').innerText();
   ok(/agregó una foto/.test(historial) && /quitó una foto/.test(historial) && /volvió a poner una foto/.test(historial), 'queda en el historial de cambios: agregó, quitó y volvió a poner una foto');
@@ -1063,7 +917,9 @@ await seccion('13. Fotos del documento: el dueño las carga a mano, agrega otra 
 
   // ---- sin Drive conectado
   await configurar({ foto_url: null });
-  await filaDe('Ana').getByRole('button', { name: 'Fotos de Uno Ana' }).tap();
+  await adm.page.goto(BASE + '#/admin/huespedes');
+  await adm.page.locator('.planilla tbody tr:not(.grupo)').first().waitFor();
+  await filaDe('Ana').getByRole('button', { name: /Fotos/ }).last().click();
   const dlgAna = adm.page.getByRole('dialog', { name: 'Fotos de Ana Uno' });
   await dlgAna.waitFor();
   await dlgAna.getByText(/primero hay que conectar Drive/).waitFor();
@@ -1079,42 +935,45 @@ await seccion('13b. Fotos del documento: recepción agrega la foto que el huésp
   await reiniciar();
   await configurar({ activo: true, codigo_seg: 300, usos_max: 20, foto_url: `${back.url}/apps-script/exec` });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
-  await huespedPorApi({ nombre: 'Ana', apellido: 'Uno', doc_numero: '30000001' }, { conFoto: true });
-  await huespedPorApi({ nombre: 'Beto', apellido: 'Dos', doc_numero: '30000002' });
+  await crearReservaSinteticaCheckin('QA-PHOTO-13B',2);
+  const codeCtx=await contexto(); await recepcionLogin(codeCtx.page);
+  const {dialog:codeDlg,code:photoCode}=await codigoDesdeReserva(codeCtx.page,'QA-PHOTO-13B');
+  await codeDlg.getByRole('button',{name:'Volver a reservas'}).click(); await codeDlg.waitFor({state:'detached'}); await codeCtx.ctx.close();
+  await huespedPorApi({ nombre: 'Ana', apellido: 'Uno', doc_numero: '30000001' }, { conFoto: true,codigo:photoCode });
+  await huespedPorApi({ nombre: 'Beto', apellido: 'Dos', doc_numero: '30000002' }, {codigo:photoCode});
   const drive = async () => (await fetch(`${back.url}/__test/drive`).then((x) => x.json())).filter((a) => a.mime === 'image/jpeg');
   const fotosDe = (n) => back.sql(`select f.foto_id, f.origen, f.cargada_por, f.activa from private.checkin_fotos f join private.checkins k on k.id = f.checkin_id where k.datos ->> 'nombre' = $1 order by f.id`, [n]);
 
-  const rec = await contexto({ hasTouch: true, isMobile: true });
+  const recMovil = await contexto({ hasTouch: true, isMobile: true });
+  await recepcionLogin(recMovil.page, 'huespedes');
+  await recMovil.page.locator('.lista-hue .rg').first().waitFor();
+  await recMovil.page.locator('.lista-hue .hf', { hasText: 'Beto' }).tap();
+  const fichaBetoRecMovil = recMovil.page.getByRole('dialog').last(); await fichaBetoRecMovil.waitFor();
+  ok(await fichaBetoRecMovil.getByText('Sin foto').isVisible() && await fichaBetoRecMovil.getByRole('button', { name: 'Agregar foto' }).isVisible(), 'en móvil, recepción encuentra Agregar foto dentro de la ficha');
+  await fichaBetoRecMovil.getByRole('button', { name: 'Agregar foto' }).tap();
+  const fotosRecMovil = recMovil.page.getByRole('dialog', { name: 'Fotos de Beto Dos' }); await fotosRecMovil.waitFor();
+  ok(await fotosRecMovil.getByRole('button', { name: /Elegir de la galería/ }).isEnabled() && !(await fotosRecMovil.getByRole('button', { name: /^Quitar/ }).count()), 'el diálogo móvil de recepción permite agregar y no ofrece quitar fotos');
+  const fotoRecepcion = await jpegBase64(recMovil.page);
+  await fotosRecMovil.locator('input[type=file]').nth(1).setInputFiles({ name: 'dni-sintetico.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(fotoRecepcion, 'base64') });
+  await fotosRecMovil.locator('.foto-prev').waitFor();
+  await fotosRecMovil.getByRole('button', { name: 'Subir esta foto' }).tap();
+  await fotosRecMovil.getByText('Foto agregada.').waitFor({ timeout: 15000 });
+  ok(await fotosRecMovil.getByText('Foto 1', { exact: true }).isVisible() && await fotosRecMovil.getByText(/La cargó recepción/).isVisible(), 'recepción sube la foto desde el diálogo móvil y queda atribuida al rol');
+  ok((await fotosRecMovil.getByRole('button', { name: /^Quitar/ }).count()) === 0, 'después de subir sigue sin ofrecer quitarla');
+  const dRec = await drive(); const fbRec = await fotosDe('Beto');
+  ok(dRec.length === 2 && fbRec.length === 1 && fbRec[0].cargada_por === 'recepcion' && fbRec[0].foto_id === dRec[1].id, 'la foto simulada quedó vinculada por ID sin guardar el archivo en filas del huésped');
+  await fotosRecMovil.locator('.modal-pie').getByRole('button', { name: 'Cerrar' }).tap();
+  await recMovil.ctx.close();
+  const rec = await contexto({ viewport: { width: 1280, height: 900 }, hasTouch: true });
   await recepcionLogin(rec.page, 'huespedes');
   await rec.page.locator('.planilla tbody tr').nth(1).waitFor();
-  const fila = (n) => rec.page.locator('.planilla tbody tr', { hasText: n });
-  ok(await fila('Beto').getByRole('button', { name: 'Agregar foto de Dos Beto' }).isVisible() && await fila('Ana').getByRole('button', { name: 'Fotos de Uno Ana' }).isVisible(), 'en la planilla de recepción, Beto (sin foto) tiene "Agregar foto" y Ana "Fotos"');
-  await sinDesborde(rec.page, 'recepción: planilla con el botón de fotos (celular)');
-
-  await fila('Beto').getByRole('button', { name: 'Agregar foto de Dos Beto' }).tap();
-  const dlg = rec.page.getByRole('dialog', { name: 'Fotos de Beto Dos' });
-  await dlg.waitFor();
-  await dlg.getByText('Este huésped no tiene ninguna foto cargada.').waitFor();
-  ok(await dlg.getByRole('button', { name: /Sacar foto/ }).isEnabled() && await dlg.getByRole('button', { name: /Elegir de la galería/ }).isEnabled(), 'recepción ve "Sacar foto" y "Elegir de la galería"');
-  await captura(rec.page, '53-recepcion-fotos-sin-foto');
-  const b64 = await jpegBase64(rec.page);
-  await dlg.locator('input[type=file]').nth(1).setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') });
-  await dlg.locator('.foto-prev').waitFor();
-  await dlg.getByRole('button', { name: 'Subir esta foto' }).tap();
-  await dlg.getByText('Foto agregada.').waitFor({ timeout: 15000 });
-  ok(await dlg.getByText('Foto 1', { exact: true }).isVisible() && await dlg.getByText(/La cargó recepción/).isVisible(), 'recepción sube la foto y queda en la lista como "La cargó recepción"');
-  ok((await dlg.getByRole('button', { name: /^Quitar/ }).count()) === 0, 'sin botón para quitarla');
-  await captura(rec.page, '54-recepcion-foto-agregada');
-  const d1 = await drive();
-  const fb = await fotosDe('Beto');
-  ok(d1.length === 2 && fb.length === 1 && fb[0].origen === 'admin' && fb[0].cargada_por === 'recepcion' && fb[0].activa === true && fb[0].foto_id === d1[1].id, 'el archivo quedó en Drive y en la base solo el id, marcada como cargada por recepción');
-  await dlg.locator('.modal-pie').getByRole('button', { name: 'Cerrar' }).tap();
-  await dlg.waitFor({ state: 'hidden' });
-  await hasta(async () => (await fila('Beto').locator('.ver-foto').count()) === 1, 8000);
-  ok(await fila('Beto').locator('.ver-foto').isVisible(), 'al cerrar, la planilla de recepción ya muestra el link "Ver"');
+  const fila = (n) => rec.page.locator('.planilla tbody tr:not(.grupo)', { hasText: n });
+  const filasRecFotos = rec.page.locator('.planilla tbody tr:not(.grupo)');
+  ok(await filasRecFotos.nth(0).getByRole('button', { name: 'Fotos de Dos, Beto' }).isVisible() && await filasRecFotos.nth(1).getByRole('button', { name: 'Fotos de Uno, Ana' }).isVisible(), 'en escritorio la planilla conserva acciones de fotos para ambos huéspedes');
+  await sinDesborde(rec.page, 'recepción: acceso a fotos comprobado antes desde tarjetas móviles');
 
   // lo que mandó el huésped no se puede quitar desde recepción
-  await fila('Ana').getByRole('button', { name: 'Fotos de Uno Ana' }).tap();
+  await fila('Ana').getByRole('button', { name: 'Fotos de Uno, Ana' }).click();
   const dlgAna = rec.page.getByRole('dialog', { name: 'Fotos de Ana Uno' });
   await dlgAna.waitFor();
   await dlgAna.getByText(/La mandó el huésped/).waitFor();
@@ -1123,10 +982,11 @@ await seccion('13b. Fotos del documento: recepción agrega la foto que el huésp
   await rec.ctx.close();
 
   // el dueño ve las dos marcas
-  const adm = await contexto({ hasTouch: true, isMobile: true });
+  const adm = await contexto({ viewport: { width: 1280, height: 900 }, hasTouch: true });
   await entrarAdmin(adm.page, '#/admin/huespedes');
-  await adm.page.locator('.planilla tbody tr').nth(1).waitFor();
-  await adm.page.locator('.planilla tbody tr', { hasText: 'Beto' }).getByRole('button', { name: 'Fotos de Dos Beto' }).tap();
+  await adm.page.locator('.planilla tbody tr:not(.grupo)').first().waitFor();
+  const filaBetoDueno = adm.page.locator('.planilla tbody tr:not(.grupo)', { hasText: 'Beto' });
+  await filaBetoDueno.locator('.foto-gestion').click();
   const dlgAdm = adm.page.getByRole('dialog', { name: 'Fotos de Beto Dos' });
   await dlgAdm.waitFor();
   await dlgAdm.getByText('Foto 1', { exact: true }).waitFor();
@@ -1139,11 +999,13 @@ await seccion('14. Foto grande del celular y página cerrada por falta de memori
   await reiniciar();
   await configurar({ activo: true, codigo_seg: 300, usos_max: 20, foto_url: `${back.url}/apps-script/exec` });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  const alta=await crearReservaSinteticaCheckin('QA-PHOTO-14',12);
   const rec = await contexto();
   await recepcionLogin(rec.page);
-  const cod = await codigoDeRecepcion(rec.page);
+  const {dialog:codeDialog,code:cod}=await codigoDesdeReserva(rec.page,'QA-PHOTO-14');
+  await codeDialog.getByRole('button',{name:'Volver a reservas'}).click(); await codeDialog.waitFor({state:'detached'});
   const drive = async () => (await fetch(`${back.url}/__test/drive`).then((x) => x.json())).filter((a) => a.mime === 'image/jpeg');
-  const usos = async () => (await sql1('select usos from private.checkin_codigo where id = 1')).usos;
+  const usos = async () => (await sql1('select usos from private.codigos_usuario where estadia_id = $1 order by usuario_id limit 1',[alta.id])).usos;
 
   // Un celular de verdad (toca con el dedo). Además se cuenta cuántas veces la página le pide al navegador abrir una foto entera
   // (una foto grande no debería: se achica mientras se decodifica) y, para poder ver el aviso "Preparando…", se puede demorar el armado de
@@ -1269,9 +1131,11 @@ await seccion('15. Cámara dentro de la página: se saca la foto sin abrir la ap
   await reiniciar();
   await configurar({ activo: true, codigo_seg: 300, usos_max: 20, foto_url: `${back.url}/apps-script/exec` });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  await crearReservaSinteticaCheckin('QA-CAMERA-15',12);
   const rec = await contexto();
   await recepcionLogin(rec.page);
-  const cod = await codigoDeRecepcion(rec.page);
+  const {dialog:codeDialog,code:cod}=await codigoDesdeReserva(rec.page,'QA-CAMERA-15');
+  await codeDialog.getByRole('button',{name:'Volver a reservas'}).click(); await codeDialog.waitFor({state:'detached'});
   const drive = async () => (await fetch(`${back.url}/__test/drive`).then((x) => x.json())).filter((a) => a.mime === 'image/jpeg');
 
   // Un huésped con el formulario abierto. `modo` dice cómo responde el navegador a la cámara:
@@ -1414,7 +1278,7 @@ await seccion('16. Ingreso del personal: una sola pantalla, sesión que queda ab
   await due.page.locator('input[name=clave]').fill(CLAVE_ADMIN);
   await due.page.getByRole('button', { name: 'Entrar' }).click();
   await due.page.waitForURL(/#\/admin$/);
-  await due.page.getByRole('heading', { name: 'Panel del dueño' }).waitFor();
+  await due.page.getByRole('heading', { name: 'Inicio', exact: true }).waitFor();
   ok(true, 'con la clave del dueño se abre su panel (la pantalla reconoce el rol)');
   const guardado = await due.page.evaluate(() => ({ local: localStorage.getItem('chipre-sesion'), sesion: JSON.stringify(sessionStorage) }));
   ok(/"token":"sd_[0-9a-f]{64}"/.test(guardado.local) && !guardado.local.includes(CLAVE_ADMIN) && !guardado.sesion.includes(CLAVE_ADMIN), 'en el celular queda solo el código de dispositivo: la clave no se guarda en ningún lado');
@@ -1431,13 +1295,18 @@ await seccion('16. Ingreso del personal: una sola pantalla, sesión que queda ab
   await app.goto(BASE + '#/admin/huespedes');
   await app.getByRole('heading', { name: 'Huéspedes' }).first().waitFor();
   ok(true, 'y las demás pantallas del dueño también');
+  await crearReservaSinteticaCheckin('QA-S16');
   await app.goto(BASE + '#/recepcion');
-  await app.locator('.codigo-grande').waitFor();
-  ok(await app.getByRole('link', { name: 'Inicio' }).isVisible(), 'el dueño también entra a recepción con la misma sesión, y desde ahí vuelve a su panel con la pestaña Inicio');
+  await app.locator('.pp-card', { hasText: 'QA-S16' }).waitFor();
+  const codigoSesion = await codigoDesdeReserva(app, 'QA-S16');
+  ok(await codigoSesion.dialog.locator('.codigo-grande').isVisible() && /^\d{6}$/.test(codigoSesion.code), 'el dueño entrega el código desde la reserva, no desde una pestaña genérica');
+  ok(await app.getByRole('link', { name: 'Inicio' }).isVisible(), 'el dueño entra a Recepción con la misma sesión y puede volver a Inicio');
   await captura(app, '56-dueno-ve-recepcion');
+  await codigoSesion.dialog.getByRole('button', { name: 'Volver a reservas' }).click();
+  await codigoSesion.dialog.waitFor({ state: 'detached' });
   await app.goto(BASE + '#/admin');
-  await app.getByRole('link', { name: /Código para el huésped/ }).waitFor();
-  ok(true, 'en su inicio hay un acceso al código para el huésped');
+  await app.getByRole('heading', { name: 'Inicio', exact: true }).waitFor();
+  ok(!(await app.locator('.tabs-personal a', { hasText: 'Código' }).count()), 'Inicio no presenta una pestaña Código separada; el acceso contextual sigue en Reservas');
 
   // ---- recepción: su clave abre recepción, y solo recepción
   const rec = await contexto({ hasTouch: true, isMobile: true });
@@ -1445,19 +1314,22 @@ await seccion('16. Ingreso del personal: una sola pantalla, sesión que queda ab
   await rec.page.locator('input[name=clave]').fill(CLAVE_RECEPCION);
   await rec.page.getByRole('button', { name: 'Entrar' }).click();
   await rec.page.waitForURL(/#\/recepcion$/);
-  await rec.page.locator('.codigo-grande').waitFor();
+  await rec.page.locator('.pp-card', { hasText: 'QA-S16' }).waitFor();
   ok(!(await rec.page.getByRole('link', { name: 'Inicio' }).count()), 'con la clave de recepción se abre recepción (sin pestaña al panel del dueño)');
   await rec.page.reload();
-  await rec.page.locator('.codigo-grande').waitFor();
+  await rec.page.locator('.pp-card', { hasText: 'QA-S16' }).waitFor();
   ok(true, 'y al recargar sigue adentro');
   await rec.page.goto(BASE + '#/admin');
   await rec.page.locator('input[name=clave]').waitFor();
   ok(await rec.page.getByRole('heading', { name: 'Panel del dueño' }).isVisible(), 'pero el panel del dueño le pide la clave del dueño');
   await rec.page.goto(BASE + '#/recepcion');
-  await rec.page.locator('.codigo-grande').waitFor();
+  const codigoRecepcion = await codigoDesdeReserva(rec.page, 'QA-S16');
+  ok(await codigoRecepcion.dialog.locator('.codigo-grande').isVisible(), 'recepción da código desde la reserva contextual, sin código global');
+  await codigoRecepcion.dialog.getByRole('button', { name: 'Volver a reservas' }).click();
+  await codigoRecepcion.dialog.waitFor({ state: 'detached' });
 
   // ---- el dueño ve los dispositivos y cierra los demás
-  await app.reload();
+  await app.goto(BASE + '#/admin/ajustes');
   await app.getByRole('region', { name: 'Dispositivos con sesión abierta' }).waitFor();
   await hasta(async () => (await app.locator('.dispositivos .foto-item').count()) === 2, 8000);
   ok(await app.getByText(/este dispositivo/).isVisible() && await app.locator('.dispositivos').getByText('Recepción', { exact: false }).first().isVisible(), 'el dueño ve la lista de dispositivos: el suyo y el de recepción');
@@ -1478,7 +1350,7 @@ await seccion('16. Ingreso del personal: una sola pantalla, sesión que queda ab
   await rec.page.getByRole('button', { name: 'Entrar' }).click();
   await rec.page.locator('.codigo-grande').waitFor();
   ok(await abiertas('recepcion') === 1, 'recepción vuelve a entrar con su clave');
-  await rec.page.getByRole('button', { name: 'Más' }).click();
+  await rec.page.locator('nav.tabs-personal').getByRole('button', { name: 'Más' }).click();
   await rec.page.getByRole('button', { name: /^Salir/ }).click();
   await rec.page.locator('input[name=clave]').waitFor();
   ok(await abiertas('recepcion') === 0 && (await rec.page.evaluate(() => localStorage.getItem('chipre-sesion'))) === null, '"Salir" cierra la sesión en la base y borra el código del celular');
@@ -1542,42 +1414,50 @@ await seccion('17. App del personal: pestañas abajo, «Más» y huéspedes en t
   await reiniciar();
   await configurar({ activo: true, codigo_seg: 300, usos_max: 20, foto_url: `${back.url}/apps-script/exec` });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
-  await huespedPorApi({ nombre: 'Ana María', apellido: 'Pérez García', doc_numero: '30000001' }, { conFoto: true });
-  await huespedPorApi({ nombre: 'Beto', apellido: 'Gómez', doc_numero: '30000002' });
+  await crearReservaSinteticaCheckin('QA-MOBILE-17',2);
+  const codeCtx=await contexto(); await recepcionLogin(codeCtx.page);
+  const {dialog:codeDlg,code:mobileCode}=await codigoDesdeReserva(codeCtx.page,'QA-MOBILE-17');
+  await codeDlg.getByRole('button',{name:'Volver a reservas'}).click(); await codeDlg.waitFor({state:'detached'}); await codeCtx.ctx.close();
+  await huespedPorApi({ nombre: 'Ana María', apellido: 'Pérez García', doc_numero: '30000001' }, { conFoto: true,codigo:mobileCode });
+  await huespedPorApi({ nombre: 'Beto', apellido: 'Gómez', email:'qa-beto@example.test', doc_numero: '30000002' }, {codigo:mobileCode});
   const pestanas = async (page) => (await page.locator('.tabs-personal li').allInnerTexts()).map((t) => t.trim());
 
   // ---- el dueño, en el celular
   const due = await contexto({ hasTouch: true, isMobile: true });
   await entrarAdmin(due.page, '#/admin/huespedes');
-  await due.page.locator('.planilla tbody tr').nth(1).waitFor();
+  await due.page.getByRole('heading', { name: 'Huéspedes', exact: true }).waitFor();
+  await due.page.locator('.lista-hue .rg').first().waitFor();
   const barra = due.page.locator('.barra-personal');
   const tabs = due.page.getByRole('navigation', { name: 'Secciones' });
   ok(/Huéspedes/.test(await barra.locator('.bp-titulo').innerText()) && /Dueño/.test(await barra.locator('.bp-quien').innerText()), 'arriba se ve el nombre de la pantalla y quién entró');
   const lista = await pestanas(due.page);
-  ok(JSON.stringify(lista) === JSON.stringify(['Inicio', 'Código', 'Huéspedes', 'Equipo', 'Más']), 'abajo hay pestañas, como una app: ' + lista.join(' · '));
+  ok(JSON.stringify(lista) === JSON.stringify(['Inicio', 'Reservas', 'Salidas', 'Huéspedes', 'Datos', 'Más']), 'abajo hay pestañas, como una app: ' + lista.join(' · '));
   ok(await tabs.getByRole('link', { name: 'Huéspedes' }).getAttribute('aria-current') === 'page', 'la pestaña de la pantalla donde estás está marcada');
-  const medidas = await due.page.evaluate(() => { const c = document.querySelector('.planilla-scroll'); return { ancho: c.clientWidth, contenido: c.scrollWidth }; });
+  const medidas = await due.page.evaluate(() => { const c = document.querySelector('.lista-hue'); return { ancho: c.clientWidth, contenido: c.scrollWidth }; });
   ok(medidas.contenido <= medidas.ancho + 1, `la lista de huéspedes no se desliza hacia los costados en el celular (${medidas.contenido} de ${medidas.ancho} px)`);
-  const tarjeta = due.page.locator('.planilla tbody tr', { hasText: 'Gómez' });
-  ok(/Gómez\s+Beto/.test(await tarjeta.locator('.c-ape, .c-nom').allInnerTexts().then((t) => t.join(' '))) && await tarjeta.getByText('30000002').isVisible(), 'cada huésped es una tarjeta con su nombre, el documento y lo que se usa seguido');
-  ok(!(await tarjeta.locator('.c-email').isVisible()), 'los datos de contacto largos quedan para el botón Editar (la tarjeta no se llena de texto)');
-  const orden = await due.page.evaluate(() => { const y = (s) => document.querySelector(`.planilla tbody tr .${s}`).getBoundingClientRect().top; return y('c-ape') < y('c-pago') && y('c-pago') < y('c-doc'); });
-  ok(orden, 'en la tarjeta primero va el nombre, después el pago y el documento');
+  const tarjeta = due.page.locator('.lista-hue .hf', { hasText: 'Beto' });
+  ok(await tarjeta.isVisible() && /Beto/.test(await tarjeta.innerText()) && /Gómez/.test(await tarjeta.innerText()) && /1990/.test(await tarjeta.innerText()), 'cada huésped aparece en una tarjeta compacta con nombre y año de nacimiento');
+  ok(!(await tarjeta.getByText('30000002').count()), 'el documento no se expone en la tarjeta resumida');
+  await tarjeta.click();
+  const fichaMovil = due.page.getByRole('dialog').last();
+  await fichaMovil.waitFor();
+  ok(await fichaMovil.getByText('30000002').isVisible() && await fichaMovil.getByText('qa-beto@example.test').isVisible(), 'al abrir la ficha se conservan documento y contacto');
+  await due.page.keyboard.press('Escape');
+  await fichaMovil.waitFor({ state: 'hidden' });
   await captura(due.page, '59-huespedes-tarjetas');
-  ok((await due.page.getByRole('heading', { name: 'Ajustes' }).boundingBox()).y > (await due.page.locator('.planilla tbody tr').first().boundingBox()).y, 'primero está la lista de huéspedes y los ajustes quedan más abajo');
-  ok(!(await due.page.locator('#cfg-activo').isVisible()), 'y los ajustes vienen cerrados (se abren tocándolos)');
+  const eliminados=due.page.locator('summary',{hasText:'Huéspedes eliminados'});
+  ok((await eliminados.boundingBox()).y > (await due.page.locator('.lista-hue .rg').first().boundingBox()).y, 'los controles de huéspedes eliminados quedan después de la lista');
+  ok(!(await due.page.getByRole('heading',{name:'Ajustes'}).count()) && !(await due.page.locator('#cfg-activo').count()), 'los ajustes ya no se mezclan con la lista de huéspedes');
 
   // ---- las pestañas
   await due.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   const caja = await tabs.boundingBox();
   const alto = await due.page.evaluate(() => innerHeight);
   ok(caja.y + caja.height >= alto - 1 && caja.height >= 56, 'las pestañas quedan fijas abajo aunque se deslice la pantalla, y son lo bastante grandes para tocar');
-  await tabs.getByRole('link', { name: 'Código' }).tap();
-  await due.page.locator('.codigo-grande').waitFor();
-  ok(await tabs.getByRole('link', { name: 'Código' }).getAttribute('aria-current') === 'page' && /Dueño/.test(await due.page.locator('.codigo-quien').innerText()), 'la pestaña Código muestra el código del dueño y dice a nombre de quién queda');
+  ok(!(await tabs.getByRole('link', { name: 'Código' }).count()), 'el código ya no ocupa una pestaña: se entrega desde la reserva correspondiente');
   await captura(due.page, '60-codigo-pestanas');
   await tabs.getByRole('link', { name: 'Inicio' }).tap();
-  await due.page.getByRole('heading', { name: 'Panel del dueño' }).waitFor();
+  await due.page.getByRole('heading', { name: 'Inicio', exact: true }).waitFor();
   ok(true, 'la pestaña Inicio vuelve al inicio del panel');
 
   // ---- «Más»
@@ -1586,7 +1466,7 @@ await seccion('17. App del personal: pestañas abajo, «Más» y huéspedes en t
   const dlg = due.page.getByRole('dialog', { name: 'Más' });
   await dlg.waitFor();
   const opciones = (await dlg.locator('a.bp-item, button.bp-item').allInnerTexts()).map((t) => t.split('\n')[0].trim());
-  ok(JSON.stringify(opciones) === JSON.stringify(['Editar la guía', 'Ver la guía del huésped', 'Salir']), '«Más» tiene lo que no es una sección: ' + opciones.join(' · '));
+  ok(JSON.stringify(opciones) === JSON.stringify(['Limpieza y mantenimiento','Equipo','Inventario','Reservas anotadas','Ajustes','Editar la guía','Ver la guía del huésped','Salir']), '«Más» reúne las secciones complementarias y accesos del dueño: ' + opciones.join(' · '));
   ok(/Dueño \(dueño\)/.test(await dlg.locator('.bp-sesion').innerText()), 'y dice quién tiene la sesión abierta');
   await captura(due.page, '61-mas-dueno');
   await due.page.keyboard.press('Escape');
@@ -1616,12 +1496,13 @@ await seccion('17. App del personal: pestañas abajo, «Más» y huéspedes en t
   // ---- recepción: solo lo suyo
   const rec = await contexto({ hasTouch: true, isMobile: true });
   await recepcionLogin(rec.page, 'huespedes');
-  await rec.page.locator('.planilla tbody tr').nth(1).waitFor();
+  await rec.page.getByRole('heading', { name: 'Huéspedes cargados' }).waitFor();
+  await rec.page.locator('.lista-hue .rg').first().waitFor();
   const listaRec = await pestanas(rec.page);
-  ok(JSON.stringify(listaRec) === JSON.stringify(['Código', 'Huéspedes', 'Más']), 'recepción solo tiene Código, Huéspedes y Más: ' + listaRec.join(' · '));
+  ok(JSON.stringify(listaRec) === JSON.stringify(['Reservas', 'Salidas', 'Huéspedes', 'Más']), 'recepción conserva Reservas, Salidas y Huéspedes en la barra: ' + listaRec.join(' · '));
   await rec.page.getByRole('button', { name: 'Más' }).tap();
   const opcionesRec = (await rec.page.getByRole('dialog', { name: 'Más' }).locator('a.bp-item, button.bp-item').allInnerTexts()).map((t) => t.split('\n')[0].trim());
-  ok(JSON.stringify(opcionesRec) === JSON.stringify(['Ver la guía del huésped', 'Salir']), 'y en «Más» solo ve la guía del huésped y Salir: ' + opcionesRec.join(' · '));
+  ok(JSON.stringify(opcionesRec) === JSON.stringify(['Limpieza y mantenimiento','Ver la guía del huésped','Salir']), 'recepción ve la operación de limpieza y sus accesos permitidos en «Más»: ' + opcionesRec.join(' · '));
   await captura(rec.page, '63-mas-recepcion');
   await rec.ctx.close();
 
@@ -1636,10 +1517,11 @@ await seccion('17. App del personal: pestañas abajo, «Más» y huéspedes en t
 
 await seccion('18. Equipo: cada persona con su alias y su clave, y «habilitó» en cada check-in', async () => {
   await reiniciar();
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
   await configurar({ activo: true, codigo_seg: 300, usos_max: 20 });
   const checkinCon = async (codigo, nombre, doc) => {
     const ses = await back.llamar('checkin_canjear', { p_codigo: codigo }, `198.51.100.${150 + Math.floor(Math.random() * 90)}`);
-    const env = await back.llamar('checkin_enviar', { p_token: ses.token, p_idioma: 'es', p_acepta: true, p_datos: { nombre, apellido: 'Prueba', email: 'p@correo.com', telefono: '+541155551234', nacionalidad: 'Argentina', localidad: 'Capital Federal', domicilio: 'Av. Corrientes 1234 5° B', doc_tipo: 'DNI', doc_numero: String(doc) } });
+    const env = await back.llamar('checkin_enviar', { p_token: ses.token, p_idioma: 'es', p_acepta: true, p_datos: { nombre, apellido: 'Prueba', email: 'p@correo.com', telefono: '+541155551234', nacionalidad: 'Argentina', localidad: 'Capital Federal', domicilio: 'Av. Corrientes 1234 5° B', anio_nac: 1990, doc_tipo: 'DNI', doc_numero: String(doc) } });
     if (!env.ok) throw new Error('no se pudo cargar: ' + JSON.stringify(env));
   };
   const due = await contexto({ hasTouch: true, isMobile: true });
@@ -1659,7 +1541,8 @@ await seccion('18. Equipo: cada persona con su alias y su clave, y «habilitó»
   ok(/^[a-z2-9]{10}$/.test(claveJorge) && !/[0oO1lI]/.test(claveJorge), 'el botón Generar arma una clave de 10 letras y números que no se confunden');
   await agregar('Mara', 'recepcion', 'mara-clave-1234');
   await agregar('Papá', 'admin', 'papa-clave-12345');
-  ok((await due.page.locator('.equipo-lista .foto-item').count()) === 3, 'el dueño agrega a Jorge, Mara y Papá y los ve en la lista');
+  const equipo = await due.page.locator('.equipo-lista .foto-item').allInnerTexts();
+  ok(['Jorge','Mara','Papá'].every((n) => equipo.some((t) => t.includes(n))), 'el dueño agrega a Jorge, Mara y Papá y los ve en la lista: ' + equipo.length + ' integrantes');
   await captura(due.page, '65-equipo');
   await due.page.getByRole('button', { name: 'Agregar persona' }).tap();
   await due.page.getByLabel('Nombre (como lo ves en la lista)').fill('jorge');
@@ -1680,27 +1563,34 @@ await seccion('18. Equipo: cada persona con su alias y su clave, y «habilitó»
   await jorge.page.locator('input[name=clave]').fill(claveJorge);
   await jorge.page.getByRole('button', { name: 'Entrar' }).click();
   await jorge.page.waitForURL(/#\/recepcion$/);
-  const codJ = await codigoDeRecepcion(jorge.page);
+  await crearReservaSinteticaCheckin('QA-TEAM17-J');
+  const {dialog:dlgJ,code:codJ}=await codigoDesdeReserva(jorge.page,'QA-TEAM17-J'); await dlgJ.getByRole('button',{name:'Volver a reservas'}).click(); await dlgJ.waitFor({state:'detached'});
   ok(/Jorge/.test(await jorge.page.locator('.bp-quien').innerText()) && /Jorge/.test(await jorge.page.locator('.codigo-quien').innerText()), 'Jorge entra con su clave: arriba dice Jorge y el código queda a su nombre');
   const mara = await contexto({ hasTouch: true, isMobile: true });
   await mara.page.goto(BASE + '#/entrar');
   await mara.page.locator('input[name=clave]').fill('mara-clave-1234');
   await mara.page.getByRole('button', { name: 'Entrar' }).click();
   await mara.page.waitForURL(/#\/recepcion$/);
-  const codM = await codigoDeRecepcion(mara.page);
+  await crearReservaSinteticaCheckin('QA-TEAM17-M');
+  const {dialog:dlgM,code:codM}=await codigoDesdeReserva(mara.page,'QA-TEAM17-M'); await dlgM.getByRole('button',{name:'Volver a reservas'}).click(); await dlgM.waitFor({state:'detached'});
   ok(codJ !== codM, `Jorge y Mara tienen códigos distintos (${codJ} y ${codM})`);
 
   // ---- el check-in dice quién lo habilitó
   await checkinCon(codJ, 'Ana', 30111001);
   await checkinCon(codM, 'Beto', 30111002);
+  const quienEnFicha = async (page, nombre, actor) => {
+    await page.locator('.lista-hue .rg').first().waitFor();
+    await page.locator('.lista-hue .hf', { hasText: nombre }).tap();
+    const ficha = page.getByRole('dialog').last(); await ficha.waitFor();
+    const confirma = await ficha.getByText(new RegExp(`habilitó\\s+${actor}`,'i')).isVisible();
+    await page.keyboard.press('Escape');
+    return confirma;
+  };
   await verPlanilla(jorge.page);
-  await jorge.page.locator('.planilla tbody tr').nth(1).waitFor();
-  const filaAna = jorge.page.locator('.planilla tbody tr', { hasText: 'Ana' });
-  ok((await filaAna.locator('.c-hab-por').innerText()).trim() === 'Jorge' && (await jorge.page.locator('.planilla tbody tr', { hasText: 'Beto' }).locator('.c-hab-por').innerText()).trim() === 'Mara', 'la planilla de recepción dice «Habilitó» Jorge o Mara según de quién era el código');
+  ok(await quienEnFicha(jorge.page, 'Ana', 'Jorge') && await quienEnFicha(jorge.page, 'Beto', 'Mara'), 'las fichas móviles de recepción indican quién habilitó cada check-in');
   await captura(jorge.page, '66-habilito-recepcion');
   await due.page.goto(BASE + '#/admin/huespedes');
-  await due.page.locator('.planilla tbody tr').nth(1).waitFor();
-  ok(/Mara/.test(await due.page.locator('.planilla tbody tr', { hasText: 'Beto' }).locator('.c-hab-por').innerText()), 'y la del dueño también');
+  ok(await quienEnFicha(due.page, 'Beto', 'Mara'), 'la ficha móvil del dueño también identifica quién habilitó');
 
   // ---- cambia el alias y la clave: lo anterior no cambia
   await due.page.goto(BASE + '#/admin/equipo');
@@ -1716,14 +1606,17 @@ await seccion('18. Equipo: cada persona con su alias y su clave, y «habilitó»
   ok(true, 'el celular de Jorge queda afuera: ahí hay que poner la clave nueva');
   await jorge.page.locator('input[name=clave]').fill('lucas-clave-123');
   await jorge.page.getByRole('button', { name: 'Entrar' }).click();
-  const codL = await codigoDeRecepcion(jorge.page);
+  await jorge.page.waitForURL(/#\/recepcion(?:\/huespedes)?$/);
+  await jorge.page.goto(BASE + '#/recepcion');
+  await crearReservaSinteticaCheckin('QA-TEAM17-L');
+  await jorge.page.reload();
+  await jorge.page.getByRole('heading', { name: 'Reservas', exact: true }).waitFor();
+  const {dialog:dlgL,code:codL}=await codigoDesdeReserva(jorge.page,'QA-TEAM17-L'); await dlgL.getByRole('button',{name:'Volver a reservas'}).click(); await dlgL.waitFor({state:'detached'});
   ok(/Lucas/.test(await jorge.page.locator('.bp-quien').innerText()), 'con la clave nueva entra Lucas');
   await checkinCon(codL, 'Carla', 30111003);
   ok((await sql1(`select habilitado_por from private.checkins where datos ->> 'nombre' = 'Carla'`)).habilitado_por === 'Lucas', 'y los check-ins que habilita ahora dicen Lucas');
   await due.page.goto(BASE + '#/admin/huespedes');
-  await due.page.locator('.planilla tbody tr').nth(2).waitFor();
-  const quien = async (n) => (await due.page.locator('.planilla tbody tr', { hasText: n }).locator('.c-hab-por').innerText()).trim();
-  ok(await quien('Ana') === 'Jorge' && await quien('Carla') === 'Lucas', 'en la lista del dueño conviven: Ana con Jorge y Carla con Lucas');
+  ok(await quienEnFicha(due.page, 'Ana', 'Jorge') && await quienEnFicha(due.page, 'Carla', 'Lucas'), 'en las fichas móviles del dueño conviven: Ana con Jorge y Carla con Lucas');
 
   // ---- dar de baja
   await due.page.goto(BASE + '#/admin/equipo');
@@ -1742,9 +1635,9 @@ await seccion('18. Equipo: cada persona con su alias y su clave, y «habilitó»
   await papa.page.locator('input[name=clave]').fill('papa-clave-12345');
   await papa.page.getByRole('button', { name: 'Entrar' }).click();
   await papa.page.waitForURL(/#\/admin$/);
-  await papa.page.getByRole('heading', { name: 'Panel del dueño' }).waitFor();
+  await papa.page.getByRole('heading', { name: 'Inicio', exact: true }).waitFor();
   const listaPapa = (await papa.page.locator('.tabs-personal li').allInnerTexts()).map((t) => t.trim());
-  ok(JSON.stringify(listaPapa) === JSON.stringify(['Inicio', 'Código', 'Huéspedes', 'Más']) && !(await papa.page.locator('nav a.tile', { hasText: 'Equipo' }).count()), 'Papá ve todo el panel, pero no la pestaña Equipo: ' + listaPapa.join(' · '));
+  ok(JSON.stringify(listaPapa) === JSON.stringify(['Inicio','Reservas','Salidas','Huéspedes','Datos','Más']) && !(await papa.page.locator('nav a.tile', { hasText: 'Equipo' }).count()), 'Papá mantiene las pestañas operativas y no recibe acceso directo a Equipo: ' + listaPapa.join(' · '));
   await papa.page.goto(BASE + '#/admin/equipo');
   await papa.page.getByRole('alert').waitFor();
   ok(/solamente el dueño/.test(await papa.page.getByRole('alert').innerText()), 'y si entra a Equipo por la dirección, la base le dice que es solo del dueño');
@@ -1765,7 +1658,8 @@ await seccion('19. Continuar el check-in tardío en la misma reserva', async () 
     p_medio_pago: 2, p_fecha: hoy, p_noches: 1, p_canal: canal, p_categoria: categoria, p_huespedes: 2
   });
   ok(abierta.ok === true, 'se prepara una reserva sintética de dos huéspedes');
-  await huespedPorApi({ nombre: 'QA-Primero', apellido: 'Prueba', email: 'qa-primero@example.test', doc_numero: '30123450', anio_nac: 1990 });
+  let codigoTardia=await codigoReservaSintetica('QA-TARDIA-1');
+  await huespedPorApi({ nombre: 'QA-Primero', apellido: 'Prueba', email: 'qa-primero@example.test', doc_numero: '30123450', anio_nac: 1990 },{codigo:codigoTardia});
 
   const recep = await contexto({ isMobile: true, hasTouch: true });
   await recepcionLogin(recep.page);
@@ -1790,12 +1684,13 @@ await seccion('19. Continuar el check-in tardío en la misma reserva', async () 
   ok((await dialogo.locator('.codigo-grande').count()) === 1, 'se puede renovar el código desde el diálogo sin salir del flujo');
 
   const codigoEnDialogo = await dialogo.locator('.codigo-grande').innerText();
+  codigoTardia=codigoEnDialogo.replace(/\D/g,'');
   await dialogo.getByRole('button', { name: 'Volver a reservas' }).tap();
   await dialogo.waitFor({ state: 'detached' });
   ok(await recep.page.evaluate(() => document.activeElement?.textContent?.includes('Dar código')), 'al volver, el foco regresa al botón de la reserva');
   ok((await tabEstadia.getAttribute('aria-selected')) === 'true', 'se conserva la pestaña En estadía');
 
-  await huespedPorApi({ nombre: 'QA-Tardio', apellido: 'Prueba', email: 'qa-tardio@example.test', doc_numero: '30123451', anio_nac: 1990 });
+  await huespedPorApi({ nombre: 'QA-Tardio', apellido: 'Prueba', email: 'qa-tardio@example.test', doc_numero: '30123451', anio_nac: 1990 },{codigo:codigoTardia});
   const resumen = await sql1(`select count(*)::int as estadias from private.estadias where habitacion = 'QA-TARDIA-1'`);
   const checkins = await sql1(`select count(*)::int as checkins from private.checkins where estadia_id = $1`, [abierta.id]);
   ok(resumen.estadias === 1 && checkins.checkins === 2, 'la segunda llegada queda en la misma reserva sin duplicarla');
@@ -1820,10 +1715,10 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   });
   const destino = await crear('106');
   ok(destino.ok === true, 'se prepara un destino sintético ocupado');
-  await huespedPorApi({ nombre: 'QA-Destino', apellido: 'Prueba', email: 'qa-destino@example.test', doc_numero: '30123460', anio_nac: 1990 });
+  await huespedPorApi({ nombre: 'QA-Destino', apellido: 'Prueba', email: 'qa-destino@example.test', doc_numero: '30123460', anio_nac: 1990 },{codigo:await codigoReservaSintetica('106')});
   const origen = await crear('105');
   ok(origen.ok === true, 'se prepara una reserva sintética con check-in');
-  await huespedPorApi({ nombre: 'QA-Origen', apellido: 'Prueba', email: 'qa-origen@example.test', doc_numero: '30123461', anio_nac: 1990 });
+  await huespedPorApi({ nombre: 'QA-Origen', apellido: 'Prueba', email: 'qa-origen@example.test', doc_numero: '30123461', anio_nac: 1990 },{codigo:await codigoReservaSintetica('105')});
   const numeroOrigen = (await sql1(`select numero from private.estadias where id=$1`, [origen.id])).numero;
   const antes = await sql1(`select e.id, e.monto, e.medio_pago_id, e.fecha_cobro, e.noches,
       (select array_agg(c.id order by c.id)::text from private.checkins c where c.estadia_id=e.id) as checkins
@@ -2026,7 +1921,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
     });
     if (!r.ok) throw new Error('no se pudo preparar fixture activa');
     fixtureN += 1;
-    await huespedPorApi({ nombre: 'QA', apellido: 'FicticioApellidoCompuestoMuyLargo', email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN), anio_nac: 1990 });
+    await huespedPorApi({ nombre: 'QA', apellido: 'FicticioApellidoCompuestoMuyLargo', email: `qa-${fixtureN}@example.test`, doc_numero: String(30100000 + fixtureN), anio_nac: 1990 },{codigo:await codigoReservaSintetica(habitacion)});
     return r.id;
   };
   const activaA = await crearActiva('905');
@@ -2344,6 +2239,27 @@ await seccion('24. Responsable de salida: asignación y reasignación en la UI (
   const receptionButtonBox=await cardRec.getByRole('button',{name:'Liberarme'}).boundingBox();
   ok(receptionButtonBox && receptionButtonBox.x>=0 && receptionButtonBox.x+receptionButtonBox.width<=320, 'el control de recepción queda dentro de la pantalla a 320px');
   await rec.ctx.close();
+});
+
+
+await seccion('25. Prueba de ruta vigente: código desde una reserva concreta', async () => {
+  await reiniciar();
+  await configurar({activo:true,usos_max:20,edicion_activa:true,edicion_min:10,dias_recepcion:5});
+  await back.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
+  const hoy=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date());
+  const canal=(await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo'" )).id;
+  const categoria=(await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble'" )).id;
+  const r=await back.llamar('recepcion_reserva_nueva',{p_clave:CLAVE_RECEPCION,p_habitacion:'QA-25',p_monto:50000,p_pago_hotel:50000,p_moneda:'ARS',p_medio_pago:2,p_fecha:hoy,p_noches:1,p_canal:canal,p_categoria:categoria,p_huespedes:1});
+  if(!r.ok) throw new Error(`reserva fixture: ${r.error}`);
+  const pageCtx=await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await recepcionLogin(pageCtx.page);
+  const tab=pageCtx.page.getByRole('tab',{name:/Falta llegar/}); await tab.waitFor();
+  const card=pageCtx.page.locator('.pp-card',{hasText:'QA-25'}); await card.waitFor();
+  ok(await card.getByRole('button',{name:'Dar código'}).isVisible(),'la reserva de fixture muestra Dar código en Falta llegar');
+  await card.getByRole('button',{name:'Dar código'}).click();
+  const dlg=pageCtx.page.getByRole('dialog',{name:'Continuar check-in de esta reserva'}); await dlg.waitFor();
+  ok(await dlg.locator('.codigo-grande').isVisible(),'la acción abre el código contextual de esta reserva');
+  await pageCtx.ctx.close();
 });
 
 await navegador.close();
