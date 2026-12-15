@@ -91,6 +91,12 @@ export const recepcionSalidas = (clave) => rpc('recepcion_salidas', { p_clave: c
 //   el cobro) | false (queda pendiente), cobradoEn: fecha/hora real del cobro (solo el dueño; recepción solo «ahora») }. En obra social (canal sin cobro) la base la deja como «factura aparte» y no genera cobros.
 export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null, { cobertura = 'cobro', cobrar = true, cobradoEn = null, moneda = 'ARS' } = {}) =>
   rpc('recepcion_estadia_extender_moneda', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null, p_cobertura: cobertura, p_cobrar: cobrar, p_cobrado_en: cobradoEn, p_moneda: moneda });
+export const recepcionMediaJornadaEstado = (clave, id = null) => rpc('recepcion_media_jornada_estado', { p_clave: clave, p_id: id });
+export const adminMediaJornadaConfig = (clave, habilitada = null) => rpc('admin_media_jornada_config', { p_clave: clave, p_habilitada: habilitada });
+export const recepcionMediaJornada = (clave, id, hora, monto, moneda, nota = null) =>
+  rpc('recepcion_media_jornada', { p_clave: clave, p_id: id, p_hora: hora, p_monto: monto, p_moneda: moneda, p_nota: nota || null });
+export const recepcionMediaJornadaNoche = (clave, jornada, precioNoche, moneda, nota = null) =>
+  rpc('recepcion_media_jornada_noche', { p_clave: clave, p_jornada_id: jornada, p_precio_noche: precioNoche, p_moneda: moneda, p_nota: nota || null });
 // When the opt-in inventory blocks a normal extension, only the owner can inspect
 // anonymous conflict context and choose a fully verified destination.
 export const adminInventarioExtensionContexto = (clave, estadia, noches) =>
@@ -218,6 +224,17 @@ export const MENSAJES = {
   solicitud_reutilizada: 'Esta solicitud ya se usó con otros datos. Actualizá la pantalla antes de volver a intentarlo.',
   inventario_reubicacion_atomica_no_disponible: 'La habitación no se puede cambiar durante esta operación. No se guardaron cambios.',
   extension_requiere_dueno: 'La extensión se cruza con una reserva. Requiere dueño; recepción no puede reubicarla. No se guardó ningún cambio.',
+  media_jornada_apagada: 'La media jornada todavía no está habilitada para este piloto.',
+  media_jornada_ya_registrada: 'Ya hay una media jornada registrada para esta salida.',
+  media_jornada_no_activa: 'La media jornada cambió o ya no está activa. Actualizá Salidas.',
+  media_jornada_vencida: 'Ya pasó la hora de salida de la media jornada. Actualizá Salidas.',
+  media_jornada_convertida: 'Esta media jornada ya forma parte de una noche completa; revisá esa extensión antes de corregir el cobro.',
+  moneda_jornada_distinta: 'La noche completa debe conservar la moneda de la media jornada.',
+  jornada_solo_checkout_hoy: 'La media jornada solo se puede registrar para una salida prevista hoy en Buenos Aires.',
+  jornada_reserva_conflicto: 'El horario se superpone con otra reserva. No se guardó ningún cambio.',
+  jornada_fecha_desconocida: 'No se puede verificar el horario porque hay fechas de reserva sin confirmar.',
+  jornada_hora_invalida: 'Elegí una hora de salida válida, posterior a las 10:00.',
+  inventario_media_jornada_incompatible: 'La media jornada no se puede usar mientras el piloto de inventario está activo. No se guardó ningún cambio.',
   conflicto_no_confirmado: 'El cruce ya no está vigente. Actualizá Salidas y revisá la extensión antes de guardar.',
   anotada_no_es_conflicto: 'La reserva ya no se cruza con esta extensión. Actualizá Salidas y volvé a revisar.',
   anotada_no_disponible: 'La reserva de llegada ya cambió. Actualizá Salidas; no se guardó la operación.',

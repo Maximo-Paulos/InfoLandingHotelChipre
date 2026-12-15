@@ -40,7 +40,8 @@ async function crearBase(conEstadias) {
       'supabase/migrations/20261214000100_extender_y_reubicar_atomico.sql',
       'supabase/migrations/20261214000200_inventario_dueno_rpc.sql',
       'supabase/migrations/20261214000300_extension_contexto_resolucion.sql',
-      'supabase/migrations/20261214000400_limpieza_mantenimiento.sql'
+      'supabase/migrations/20261214000400_limpieza_mantenimiento.sql',
+      'supabase/migrations/20261215000000_media_jornada.sql'
     ]) await db.exec(fs.readFileSync(raiz(archivo), 'utf8'));
   }
   await db.query(`insert into private.admin (id, hash) values (1, extensions.crypt($1, extensions.gen_salt('bf')))`, [CLAVE_ADMIN]);

@@ -101,7 +101,8 @@ export function resumenSalidas(datos) {
 }
 
 // Las extensiones que valen (las que el dueño no deshizo).
-export const vigentes = (s) => (s?.extensiones ?? []).filter((x) => !x.anulada);
+// Un medio día reemplazado conserva su historial/cobros originales, pero no se suma de nuevo a las noches ni al saldo vigente.
+export const vigentes = (s) => (s?.extensiones ?? []).filter((x) => !x.anulada && !x.reemplazada);
 
 // Cuánto cobrar por noche, de arranque: lo que costó la última extensión vigente que se cobra o, si no hay, la reserva ORIGINAL (su monto ÷ sus noches). null si la reserva no cobra (obra social), no
 // tiene noches o no se puede calcular. Siempre se puede cambiar: el precio de la extensión puede ser otro (fin de semana vs. día de semana).
@@ -140,12 +141,15 @@ export function cuentaExtension(s, noches, precioNoche, totalPropio = null, cubi
 export function extensionesTexto(s, plata) {
   const v = vigentes(s);
   if (!v.length) return '';
-  const noches = v.reduce((t, x) => t + Number(x.noches), 0);
+  const noches = v.filter((x) => x.tipo !== 'media_jornada').reduce((t, x) => t + Number(x.noches), 0);
+  const medias = v.filter((x) => x.tipo === 'media_jornada');
   const montos = new Map();
   for (const x of v.filter((e) => e.cobertura === 'cobro')) { const moneda = x.moneda ?? s.moneda; montos.set(moneda, (montos.get(moneda) ?? 0) + Number(x.monto)); }
   const cubiertas = v.filter((x) => x.cobertura === 'cubierta').length;
   const aparte = v.filter((x) => x.cobertura === 'factura_aparte').length;
-  const partes = [`+${noches} ${noches === 1 ? 'noche' : 'noches'}`];
+  const partes = [];
+  if (noches) partes.push(`+${noches} ${noches === 1 ? 'noche' : 'noches'}`);
+  if (medias.length) partes.push(`${medias.length} ${medias.length === 1 ? 'media jornada' : 'medias jornadas'}`);
   for (const [moneda, monto] of montos) if (monto > 0) partes.push(plata(monto, moneda));
   if (cubiertas) partes.push(cubiertas === 1 ? 'una a $0 ya cubierta' : `${cubiertas} a $0 ya cubiertas`);
   if (aparte) partes.push('factura aparte');

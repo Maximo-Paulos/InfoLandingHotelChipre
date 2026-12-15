@@ -5,13 +5,15 @@ import { iniciarBackend } from './backend-local.mjs';
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 const b = await iniciarBackend({ puerto: 0, estadias: true });
 let failures = 0;
+const hoyAR = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+const moverDias = (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const ok = (condition, message) => {
   console.log(`${condition ? 'OK    ' : 'FALLA '}${message}`);
   if (!condition) failures += 1;
 };
 const fails = async (fn, contains) => {
   try { await fn(); return false; }
-  catch (e) { return String(e.message).includes(contains); }
+  catch (e) { const matched = String(e.message).includes(contains); if (!matched) console.log(`  esperado «${contains}», recibido «${e.message}»`); return matched; }
 };
 try {
   const migration = read('../supabase/migrations/20261213235000_inventario_base_apagado.sql');
@@ -137,11 +139,13 @@ try {
     values (${roomId},${stayId},'2026-12-14 10:00:00-03','2026-12-14 11:00:00-03','fixture');`);
   ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where id=${roomId}`))[0].estado_operativo === 'lista',
     'limpieza posterior al checkout registra el estado y el evento');
+  const inicioMantenimiento = moverDias(hoyAR, 3);
+  const finMantenimiento = moverDias(hoyAR, 4);
   await b.exec(`insert into private.habitaciones_mantenimiento (habitacion_id,inicia,termina,gravedad,bloquea_oferta,detalle,creado_por)
-    values (${roomId},'2026-12-15 00:00+00','2026-12-16 00:00+00','grave',true,'Fixture fuera de servicio','fixture');`);
-  ok(await fails(() => insertStay('101', '2026-12-15', 1), 'inventario_mantenimiento'),
+    values (${roomId},'${inicioMantenimiento} 00:00-03','${finMantenimiento} 00:00-03','grave',true,'Fixture fuera de servicio','fixture');`);
+  ok(await fails(() => insertStay('101', inicioMantenimiento, 1), 'inventario_mantenimiento'),
     'mantenimiento grave bloquea desde el comienzo del intervalo previsto');
-  ok(await fails(() => insertStay('101', '2026-12-17', 1), 'inventario_mantenimiento'),
+  ok(await fails(() => insertStay('101', moverDias(hoyAR, 5), 1), 'inventario_mantenimiento'),
     'vencimiento de una reserva de mantenimiento no confirma que se reparó');
   ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where id=${roomId}`))[0].estado_operativo === 'lista',
     'crear bloqueo futuro no finge que la habitación ya está fuera de servicio hoy');

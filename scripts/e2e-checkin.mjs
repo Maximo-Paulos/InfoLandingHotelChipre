@@ -188,11 +188,12 @@ await seccion('2. Admin general: inicio, editor de la guía (sin cambios) y hué
   ok(true, 'clave de admin incorrecta: no entra');
   await page.locator('input[name=clave]').fill(CLAVE_ADMIN);
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await page.getByRole('heading', { name: 'Panel del administrador' }).waitFor();
-  ok((await page.locator('nav a.tile').count()) === 4, 'inicio del admin con 4 botones: editar, huéspedes, código y equipo');
+  await page.getByRole('heading', { name: 'Inicio', exact: true }).waitFor();
+  ok((await page.locator('nav.tabs-personal a').count()) === 5 && await page.locator('nav.tabs-personal').getByRole('button', { name: 'Más' }).isVisible(), 'Inicio del dueño conserva sus cinco accesos y el menú Más');
   await captura(page, '20-admin-inicio');
 
-  await page.getByRole('link', { name: /Editar landing page/ }).click();
+  await page.locator('nav.tabs-personal').getByRole('button', { name: 'Más' }).click();
+  await page.getByRole('dialog', { name: 'Más' }).getByRole('link', { name: 'Editar la guía' }).click();
   await page.locator('.barra-personal').waitFor();
   await page.locator('.tile-wrap').first().waitFor();
   ok(await page.locator('.tile-wrap').count() >= 12, 'el editor de la landing es el de siempre (12 botones con sus cajas)');
@@ -209,7 +210,7 @@ await seccion('2. Admin general: inicio, editor de la guía (sin cambios) y hué
   await page.getByRole('link', { name: /Menú/ }).first().click();
   await page.locator('.tile-wrap').first().waitFor();
   await page.locator('.barra-personal').getByRole('link', { name: 'Inicio' }).click();
-  await page.getByRole('heading', { name: 'Panel del administrador' }).waitFor();
+  await page.getByRole('heading', { name: 'Inicio', exact: true }).waitFor();
   ok(true, 'el link "Inicio" vuelve al inicio del admin');
 
   await page.goto(BASE + '#/admin/wifi');
@@ -219,9 +220,9 @@ await seccion('2. Admin general: inicio, editor de la guía (sin cambios) y hué
   await page.getByRole('heading', { name: 'Datos generales' }).waitFor();
   ok(true, 'y #/admin/editar/datos abre Datos generales');
 
-  await page.goto(BASE + '#/admin/huespedes');
-  await page.getByRole('heading', { name: 'Huéspedes', exact: true }).waitFor();
-  await page.getByText('Configuración del check-in').click(); // los ajustes vienen cerrados: lo primero que se ve es la lista de huéspedes
+  await page.goto(BASE + '#/admin/ajustes');
+  await page.getByRole('heading', { name: 'Ajustes', exact: true }).waitFor();
+  await page.getByText('Configuración del check-in').click(); // los ajustes vienen plegados dentro de Más → Ajustes
   await page.locator('#cfg-activo').waitFor();
   ok((await page.locator('#cfg-codigo_seg').inputValue()) === '15' && (await page.locator('#cfg-usos_max').inputValue()) === '3', 'configuración con los valores iniciales (15 s, 3 personas)');
   ok((await page.locator('#cfg-edicion_min').inputValue()) === '10', 'edición de recepción: 10 minutos');
@@ -236,8 +237,6 @@ await seccion('2. Admin general: inicio, editor de la guía (sin cambios) y hué
   await page.getByText('Configuración guardada.').waitFor();
   const cfg = await sql1('select activo, codigo_seg, usos_max from private.checkin_config where id = 1');
   ok(cfg.activo === true && cfg.codigo_seg === 120, 'la configuración queda guardada en la base');
-  await page.getByText('Todavía no hay nadie en el equipo').waitFor();
-  ok(true, 'avisa que todavía no hay nadie en el equipo');
   await page.goto(BASE + '#/admin/equipo');
   await page.getByRole('heading', { name: 'Equipo', exact: true }).waitFor();
   await page.getByText('Todavía no cargaste a nadie').waitFor();
@@ -1414,7 +1413,7 @@ await seccion('16. Ingreso del personal: una sola pantalla, sesión que queda ab
   await due.page.locator('input[name=clave]').fill(CLAVE_ADMIN);
   await due.page.getByRole('button', { name: 'Entrar' }).click();
   await due.page.waitForURL(/#\/admin$/);
-  await due.page.getByRole('heading', { name: 'Panel del administrador' }).waitFor();
+  await due.page.getByRole('heading', { name: 'Panel del dueño' }).waitFor();
   ok(true, 'con la clave del dueño se abre su panel (la pantalla reconoce el rol)');
   const guardado = await due.page.evaluate(() => ({ local: localStorage.getItem('chipre-sesion'), sesion: JSON.stringify(sessionStorage) }));
   ok(/"token":"sd_[0-9a-f]{64}"/.test(guardado.local) && !guardado.local.includes(CLAVE_ADMIN) && !guardado.sesion.includes(CLAVE_ADMIN), 'en el celular queda solo el código de dispositivo: la clave no se guarda en ningún lado');
@@ -1426,7 +1425,7 @@ await seccion('16. Ingreso del personal: una sola pantalla, sesión que queda ab
   app.setDefaultTimeout(12000);
   await app.goto(BASE + '#/entrar');
   await app.waitForURL(/#\/admin$/);
-  await app.getByRole('heading', { name: 'Panel del administrador' }).waitFor();
+  await app.getByRole('heading', { name: 'Panel del dueño' }).waitFor();
   ok(!(await app.locator('input[name=clave]').count()), 'al volver a abrir la app entra directo, sin pedir la clave');
   await app.goto(BASE + '#/admin/huespedes');
   await app.getByRole('heading', { name: 'Huéspedes' }).first().waitFor();
@@ -1577,7 +1576,7 @@ await seccion('17. App del personal: pestañas abajo, «Más» y huéspedes en t
   ok(await tabs.getByRole('link', { name: 'Código' }).getAttribute('aria-current') === 'page' && /Dueño/.test(await due.page.locator('.codigo-quien').innerText()), 'la pestaña Código muestra el código del dueño y dice a nombre de quién queda');
   await captura(due.page, '60-codigo-pestanas');
   await tabs.getByRole('link', { name: 'Inicio' }).tap();
-  await due.page.getByRole('heading', { name: 'Panel del administrador' }).waitFor();
+  await due.page.getByRole('heading', { name: 'Panel del dueño' }).waitFor();
   ok(true, 'la pestaña Inicio vuelve al inicio del panel');
 
   // ---- «Más»
@@ -1742,7 +1741,7 @@ await seccion('18. Equipo: cada persona con su alias y su clave, y «habilitó»
   await papa.page.locator('input[name=clave]').fill('papa-clave-12345');
   await papa.page.getByRole('button', { name: 'Entrar' }).click();
   await papa.page.waitForURL(/#\/admin$/);
-  await papa.page.getByRole('heading', { name: 'Panel del administrador' }).waitFor();
+  await papa.page.getByRole('heading', { name: 'Panel del dueño' }).waitFor();
   const listaPapa = (await papa.page.locator('.tabs-personal li').allInnerTexts()).map((t) => t.trim());
   ok(JSON.stringify(listaPapa) === JSON.stringify(['Inicio', 'Código', 'Huéspedes', 'Más']) && !(await papa.page.locator('nav a.tile', { hasText: 'Equipo' }).count()), 'Papá ve todo el panel, pero no la pestaña Equipo: ' + listaPapa.join(' · '));
   await papa.page.goto(BASE + '#/admin/equipo');
@@ -2205,6 +2204,80 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
   ok(await cardRec.getByRole('button', { name: 'Corregir reserva' }).isVisible(), 'recepción conserva la acción dentro de su ventana autorizada');
   await layout(rec.page, 390, cardRec, 'Falta llegar con rol recepción');
   await rec.ctx.close();
+});
+
+await seccion('23. Media jornada: salida, upgrade y pago separado (fixture sintético)', async () => {
+  await reiniciar();
+  await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const ayer = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
+  const canal = await sql1(`select id from private.catalogo where tipo='canal' and nombre='Directo'`);
+  const categoria = await sql1(`select id from private.catalogo where tipo='categoria' and nombre='Doble'`);
+  const alta = await back.llamar('recepcion_reserva_nueva', {
+    p_clave: CLAVE_RECEPCION, p_habitacion: '709', p_monto: 100000, p_pago_hotel: 100000, p_moneda: 'ARS', p_medio_pago: 2,
+    p_fecha: hoy, p_fecha_sena: null, p_noches: 1, p_canal: canal.id, p_categoria: categoria.id, p_huespedes: 1,
+    p_llegada_real: `${ayer(hoy)}T14:00:00-03:00`
+  });
+  if (!alta.ok) throw new Error(`fixture no creado: ${alta.error}`);
+  await back.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values(1,'{}'::jsonb,'{"aceptado":true}'::jsonb,'709',$1)`, [alta.id]);
+  const habilitado = await back.llamar('admin_media_jornada_config', { p_clave: CLAVE_ADMIN, p_habilitada: true });
+  if (!habilitado.ok) throw new Error(`piloto sintético no habilitado: ${habilitado.error}`);
+  const due = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await entrarAdmin(due.page, '#/recepcion/salidas');
+  await due.page.getByRole('heading', { name: 'Salidas' }).first().waitFor();
+  await due.page.getByRole('button', { name: 'Extender estadía' }).click();
+  const modal = due.page.getByRole('dialog', { name: 'Extender la Hab. 709' });
+  await modal.waitFor();
+  await due.page.getByRole('radio', { name: /Media jornada/ }).check();
+  ok(await due.page.getByLabel('Hora de salida').inputValue() === '16:00', 'móvil muestra media jornada con salida 16:00 por defecto');
+  await due.page.getByLabel('Tarifa de media jornada (ARS)').fill('25000');
+  await due.page.screenshot({ path: path.join(os.tmpdir(), 'chipre-media-jornada-390.png'), fullPage: true, timeout: 60000 });
+  await due.page.getByRole('button', { name: 'Anotar media jornada' }).click();
+  await modal.waitFor({ state: 'detached' });
+  const estadoJornada = await back.llamar('recepcion_media_jornada_estado', { p_clave: CLAVE_RECEPCION, p_id: alta.id });
+  const cobroJornada = await back.llamar('recepcion_extension_cobrar', { p_clave: CLAVE_RECEPCION, p_extension: estadoJornada.jornada.id, p_monto: 10000, p_medio_pago: 2 });
+  if (!cobroJornada.ok) throw new Error(`cobro sintético de media jornada no anotado: ${cobroJornada.error}`);
+  await due.page.getByRole('button', { name: 'Extender estadía' }).click();
+  const upgradeModal = due.page.getByRole('dialog', { name: 'Extender la Hab. 709' });
+  await due.page.getByRole('radio', { name: /Pasar a noche completa/ }).check();
+  await due.page.getByLabel('Tarifa de la noche completa (ARS)').fill('40000');
+  ok(await due.page.getByText(/Diferencia pendiente: ARS 30.000/).isVisible(), 'la diferencia pendiente descuenta solo los 10.000 efectivamente pagados');
+  await due.page.getByRole('button', { name: 'Pasar a noche completa' }).click();
+  await upgradeModal.waitFor({ state: 'detached' });
+  const estado = await back.llamar('recepcion_salidas', { p_clave: CLAVE_RECEPCION });
+  const fila = estado.salidas.find((x) => x.id === alta.id);
+  const manana = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+  ok(fila?.salida === manana(hoy), 'el fixture queda con salida prevista mañana');
+  const totals = await sql1(`select e.monto::numeric original,e.pago_hotel::numeric pagado,e.noches,
+    (select count(*) from private.estadia_cobros c where c.estadia_id=e.id and c.extension_id is null) pagos_originales,
+    private.estadia_salida(e.id)::text salida,private.estadia_hora_salida(e.id)::text hora
+    from private.estadias e where e.id=$1`, [alta.id]);
+  ok(Number(totals.original) === 100000 && Number(totals.pagado) === 100000 && totals.noches === 1 && totals.salida !== hoy && totals.hora === '10:00:00', 'upgrade conserva la reserva y fija checkout a las 10 del día siguiente');
+  const extensions = await back.sql(`select tipo,noches,monto::numeric monto,cobertura,reemplazada_en from private.estadia_extensiones where estadia_id=$1 order by id`, [alta.id]);
+  ok(extensions.length === 2 && extensions[0].tipo === 'media_jornada' && extensions[0].reemplazada_en && extensions[1].tipo === 'noche' && Number(extensions[1].monto) === 40000, 'queda una línea de media jornada histórica y una de noche completa');
+  ok(fila?.salida_hora === '10:00:00' && totals.pagos_originales === 0, 'Salidas muestra 10:00 y no se registró cobro del upgrade automáticamente');
+  await sinDesborde(due.page, 'media jornada a 390px');
+  await due.ctx.close();
+
+  // Recepción también ve la opción del piloto habilitado, pero el dueño sigue
+  // siendo quien activa/desactiva la bandera. Este segundo fixture solo abre el modal.
+  const altaRec = await back.llamar('recepcion_reserva_nueva', {
+    p_clave: CLAVE_RECEPCION, p_habitacion: '710', p_monto: 50000, p_pago_hotel: 50000, p_moneda: 'ARS', p_medio_pago: 2,
+    p_fecha: hoy, p_fecha_sena: null, p_noches: 1, p_canal: canal.id, p_categoria: categoria.id, p_huespedes: 1,
+    p_llegada_real: `${ayer(hoy)}T14:00:00-03:00`
+  });
+  if (!altaRec.ok) throw new Error(`fixture de recepción no creado: ${altaRec.error}`);
+  await back.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values(1,'{}'::jsonb,'{"aceptado":true}'::jsonb,'710',$1)`, [altaRec.id]);
+  const recep = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await recepcionLogin(recep.page);
+  await recep.page.goto(BASE + '#/recepcion/salidas');
+  await recep.page.getByRole('heading', { name: 'Salidas' }).first().waitFor();
+  await recep.page.getByRole('button', { name: 'Extender estadía' }).click();
+  await recep.page.getByRole('dialog', { name: 'Extender la Hab. 710' }).waitFor();
+  ok(await recep.page.getByRole('radio', { name: /Media jornada/ }).isVisible(), 'recepción ve la opción del piloto habilitado y puede abrirla');
+  await recep.page.getByRole('button', { name: 'Cancelar' }).click();
+  await recep.ctx.close();
 });
 
 await navegador.close();
