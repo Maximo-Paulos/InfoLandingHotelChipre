@@ -186,15 +186,29 @@ create trigger anotadas_media_jornada_lock before insert or update of habitacion
 -- activo se mantiene la validación vigente de días completos.
 create or replace function private.inventario_validar_extension()
 returns trigger language plpgsql security definer set search_path = '' as $$
-declare e private.estadias; v_salida date; v_resultado text;
+declare e private.estadias; cfg private.inventario_config; v_salida date; v_resultado text; h private.habitaciones_fisicas; v_desde timestamptz; v_hasta timestamptz;
 begin
-  if not coalesce((select i.habilitado from private.inventario_config i where i.id=1),false) then return new; end if;
+  select * into cfg from private.inventario_config where id=1;
+  if not coalesce(cfg.habilitado,false) then return new; end if;
   select * into e from private.estadias where id=new.estadia_id for update;
   if not found then raise exception using errcode='P0001',message='inventario_estadia_no_existe'; end if;
   if e.anulada_en is not null or e.salio_en is not null then raise exception using errcode='P0001',message='inventario_estadia_cerrada'; end if;
   v_salida:=private.estadia_salida(e.id);
   if v_salida is null then raise exception using errcode='P0001',message='inventario_salida_desconocida'; end if;
-  if new.tipo='media_jornada' then raise exception using errcode='P0001',message='inventario_media_jornada_incompatible'; end if;
+  if new.tipo='media_jornada' then
+    select * into h from private.habitaciones_fisicas where habitacion_key=upper(private.habitacion_normal(e.habitacion));
+    if not found then raise exception using errcode='P0001',message='inventario_habitacion_desconocida'; end if;
+    if h.estado_operativo='por_verificar' then raise exception using errcode='P0001',message='inventario_estado_desconocido'; end if;
+    if h.estado_operativo='fuera_servicio' then raise exception using errcode='P0001',message='inventario_fuera_servicio'; end if;
+    if h.estado_operativo<>'ocupada' then raise exception using errcode='P0001',message='inventario_habitacion_no_ocupada'; end if;
+    if cfg.cobertura_desde is null or cfg.cobertura_hasta_exclusiva is null or new.salida_anterior<cfg.cobertura_desde or new.salida_anterior>=cfg.cobertura_hasta_exclusiva then
+      raise exception using errcode='P0001',message='inventario_cobertura_desconocida'; end if;
+    v_desde:=(new.salida_anterior+coalesce(new.salida_hora_anterior,time '10:00')) at time zone 'America/Argentina/Buenos_Aires';
+    v_hasta:=(new.salida_anterior+new.salida_hora) at time zone 'America/Argentina/Buenos_Aires';
+    if exists(select 1 from private.habitaciones_mantenimiento m where m.habitacion_id=h.id and m.resuelto_en is null and m.bloquea_oferta
+      and m.inicia<v_hasta and (m.termina is null or m.termina>v_desde)) then raise exception using errcode='P0001',message='inventario_mantenimiento'; end if;
+    return new;
+  end if;
   v_resultado:=private.inventario_validar_intervalo(e.habitacion,v_salida,v_salida+new.noches,e.id,null,true,false);
   if v_resultado<>'ok' then raise exception using errcode='P0001',message='inventario_'||v_resultado; end if;
   return new;
@@ -318,7 +332,6 @@ begin
   r:=private.comprobar_recepcion(p_clave); if r<>'ok' then return json_build_object('ok',false,'error',r); end if;
   a:=private.actor(p_clave); select * into c from private.media_jornada_config where id=1;
   if not coalesce(c.habilitada,false) then return json_build_object('ok',false,'error','media_jornada_apagada'); end if;
-  if coalesce((select i.habilitado from private.inventario_config i where i.id=1),false) then return json_build_object('ok',false,'error','inventario_media_jornada_incompatible'); end if;
   if p_hora is null or p_hora !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then return json_build_object('ok',false,'error','jornada_hora_invalida'); end if;
   v_hora:=p_hora::time; v_moneda:=upper(coalesce(p_moneda,''));
   if v_hora<=time '10:00' or v_moneda not in ('ARS','USD') or (p_nota is not null and (length(p_nota)>200 or p_nota~'[[:cntrl:]]')) then

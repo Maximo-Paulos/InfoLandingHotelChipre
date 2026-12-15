@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { recepcionSalidas, textoCodigo } from './checkinApi.js';
+import { recepcionSalidaLiberar, recepcionSalidaOcupar, recepcionSalidas, recepcionSalidasResponsables, textoCodigo } from './checkinApi.js';
 import { cuando, fechaCorta } from './Llegadas.jsx';
 import { numeroTexto } from './proximas.js';
 import { cobroLinea, nochesTexto, plata } from './ReservaForm.jsx';
@@ -28,6 +28,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
   const [pestana, setPestana] = useState('hoy');
+  const [responsableOcupado, setResponsableOcupado] = useState(null);
   const botones = useRef({});
   const reloj = useRef(null);
 
@@ -39,12 +40,37 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
         setError(textoCodigo(r.error));
         return;
       }
-      setDatos(r);
+      const q = await recepcionSalidasResponsables(clave).catch(() => null);
+      const responsables = q?.ok ? Object.fromEntries((q.responsables ?? []).map((x) => [x.estadia_id, x])) : {};
+      setDatos({ ...r, responsables });
       setError('');
     } catch {
       setError('Sin conexión. Reintentando…');
     }
   }, [clave, salir]);
+
+  const tomarResponsabilidad = async (s, reasignar = false) => {
+    setResponsableOcupado(s.id);
+    try {
+      const r = await recepcionSalidaOcupar(clave, s.id, reasignar);
+      if (!r?.ok) {
+        setError(r?.error === 'salida_ya_asignada' ? `Ya se ocupa ${r.alias ?? 'otra persona'}. Si hay que cambiarlo, pedile al dueño que reasigne.` : textoCodigo(r?.error));
+        return;
+      }
+      setError('');
+      await cargar();
+    } catch { setError('No se pudo asignar. Actualizá Salidas antes de volver a intentar.'); }
+    finally { setResponsableOcupado(null); }
+  };
+  const liberarResponsabilidad = async (s) => {
+    setResponsableOcupado(s.id);
+    try {
+      const r = await recepcionSalidaLiberar(clave, s.id);
+      if (!r?.ok) { setError(textoCodigo(r?.error)); return; }
+      setError(''); await cargar();
+    } catch { setError('No se pudo liberar la tarea. Actualizá Salidas antes de volver a intentar.'); }
+    finally { setResponsableOcupado(null); }
+  };
 
   // Se pide al abrir, cada tanto mientras la pantalla se ve y cada vez que `version` cambia (se extendió o se marcó una salida).
   useEffect(() => {
@@ -92,6 +118,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
     const extra = Number(s.noches_extra) > 0 ? ' + extensiones' : '';
     const fuente = s.salida_fuente === 'noches' ? `llegada ${s.llegada_fuente === 'real' ? '(hora real registrada) ' : s.llegada_fuente === 'alta' ? '(día del alta: no hay llegada anotada) ' : ''}+ noches${extra}` : s.salida_fuente === 'conocida' ? `fecha conocida (la completó ${s.completado_por ?? 'el dueño'})${extra}` : null;
     const noSale = s.canal_cobra === false;
+    const responsable = datos?.responsables?.[s.id];
     return (
       <li key={s.id} className={`sal-card ${clase}`}>
         <div className="sal-datos">
@@ -151,6 +178,12 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           {noSale && ext.some((x) => !x.anulada) && <span className="pp-det sal-aparte">Obra social: las extensiones quedan como factura aparte, sin cobros en caja.</span>}
         </div>
         <div className="pp-acciones">
+          {!salio && !sinFecha && <div className="sal-responsable" role="group" aria-label={`Responsable de salida de habitación ${s.habitacion}`}>
+            {responsable ? <span role="status">Se ocupa {responsable.alias}{responsable.propia ? ' (vos)' : ''}</span> : <span role="status">Sin responsable</span>}
+            {!responsable && <button type="button" className="btn mini claro" onClick={() => tomarResponsabilidad(s)} disabled={responsableOcupado === s.id}>{responsableOcupado === s.id ? 'Asignando…' : 'Yo me ocupo'}</button>}
+            {responsable?.propia && <button type="button" className="btn mini claro" onClick={() => liberarResponsabilidad(s)} disabled={responsableOcupado === s.id}>{responsableOcupado === s.id ? 'Liberando…' : 'Liberarme'}</button>}
+            {dueno && responsable && !responsable.propia && <button type="button" className="btn mini claro" onClick={() => tomarResponsabilidad(s, true)} disabled={responsableOcupado === s.id}>{responsableOcupado === s.id ? 'Reasignando…' : 'Reasignar a mí'}</button>}
+          </div>}
           <small className="sal-correccion-ayuda">Recepción puede corregir durante los primeros 10 minutos. Después, solo el dueño y con motivo; cada cambio queda en Cronología.</small>
           {!salio && !sinFecha && <button type="button" className="btn mini" onClick={() => onExtender(s)} disabled={ocupado}>Extender estadía</button>}
           {!salio && sinFecha && dueno && <button type="button" className="btn mini" onClick={() => onCompletar(s)} disabled={ocupado}>Completar salida</button>}

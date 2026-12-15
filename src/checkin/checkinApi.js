@@ -86,6 +86,10 @@ export const pushPrueba = (clave, endpoint) => rpc('push_prueba', { p_clave: cla
 export const adminPushConfig = (clave, nombre = null, checkinRecepcion = null) => rpc('admin_push_config', { p_clave: clave, p_nombre: nombre, p_checkin_recepcion: checkinRecepcion });
 // Salidas: las reservas con gente adentro y cuándo salen (llegada + noches), con sus extensiones. Recepción ve los días que fija el dueño; el dueño, 60 días para cada lado.
 export const recepcionSalidas = (clave) => rpc('recepcion_salidas', { p_clave: clave });
+export const recepcionSalidasResponsables = (clave) => rpc('recepcion_salidas_responsables', { p_clave: clave });
+export const recepcionSalidaOcupar = (clave, estadia, reasignar = false) => rpc('recepcion_salida_ocupar', { p_clave: clave, p_estadia_id: estadia, p_reasignar: reasignar });
+export const recepcionSalidaLiberar = (clave, estadia) => rpc('recepcion_salida_liberar', { p_clave: clave, p_estadia_id: estadia });
+export const adminSalidasRecordatoriosConfig = (clave, habilitado) => rpc('admin_salidas_recordatorios_config', { p_clave: clave, p_habilitado: habilitado });
 // Extiende una estadía: suma `noches` y corre la salida. NO toca el pago original de la reserva: la plata de la extensión son COBROS propios de la extensión.
 //   monto: lo que cuesta la extensión (con el precio por noche que sea: puede ser distinto del de la reserva) · opciones: { cobertura: 'cobro' | 'cubierta' (a $0, ya cubierta), cobrar: true (registrar enseguida
 //   el cobro) | false (queda pendiente), cobradoEn: fecha/hora real del cobro (solo el dueño; recepción solo «ahora») }. En obra social (canal sin cobro) la base la deja como «factura aparte» y no genera cobros.
@@ -273,6 +277,10 @@ export const MENSAJES = {
   disponibilidad_desconocida: 'No se puede confirmar que esté libre: faltan fechas o una salida efectiva. No se guardó ningún cambio.',
   usar_corregir_habitacion: 'No se guardó ningún cambio. Desde «Corregir reserva», guardá primero solo la habitación; los demás cambios quedan para un guardado aparte.',
   salida_desconocida: 'No se sabe cuándo sale esa reserva (es una reserva vieja sin noches). El dueño puede completar la salida que conoce.',
+  salida_no_pendiente: 'La salida ya no está pendiente. Actualizá Salidas.',
+  salida_ya_asignada: 'Otra persona ya se ocupa de esta salida. Si hace falta reasignarla, pedile al dueño que la tome.',
+  salida_sin_responsable: 'Esta salida ya no tiene responsable asignado. Actualizá Salidas.',
+  programador_no_disponible: 'No se pudo verificar el programador. Los avisos siguen apagados.',
   excede_saldo: 'Ese cobro es más de lo que falta cobrar de la extensión.',
   extension_sin_cobro: 'Esa extensión no se cobra acá (ya está cubierta o se factura aparte).',
   ya_tiene_salida: 'Esa reserva ya tiene la salida cargada: no se pisa.',

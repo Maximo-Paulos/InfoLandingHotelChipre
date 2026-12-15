@@ -14,6 +14,7 @@ import { CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION, iniciarBackend } from './b
 import { infoJpeg } from '../src/checkin/jpegReducido.js';
 import { ESQUINAS_EXIF, conOrientacion, esquinasDe, jpegGrande } from './fotos-ayuda.mjs';
 
+process.env.INVENTARIO_PREVIEW = '1'; // Fixtures efímeros; carga todas las migraciones opt-in sin tocar servicios externos.
 const require = createRequire(import.meta.url);
 const raiz = fileURLToPath(new URL('..', import.meta.url));
 const PUERTO_BACK = 54321;
@@ -2270,14 +2271,69 @@ await seccion('23. Media jornada: salida, upgrade y pago separado (fixture sint�
   if (!altaRec.ok) throw new Error(`fixture de recepción no creado: ${altaRec.error}`);
   await back.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values(1,'{}'::jsonb,'{"aceptado":true}'::jsonb,'710',$1)`, [altaRec.id]);
   const recep = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const mediaStatusReception = await back.llamar('recepcion_media_jornada_estado', {p_clave:CLAVE_RECEPCION,p_id:altaRec.id});
+  ok(mediaStatusReception.ok && mediaStatusReception.habilitada, `el servidor devuelve piloto habilitado a recepción (${mediaStatusReception.error ?? mediaStatusReception.habilitada})`);
   await recepcionLogin(recep.page);
   await recep.page.goto(BASE + '#/recepcion/salidas');
   await recep.page.getByRole('heading', { name: 'Salidas' }).first().waitFor();
   await recep.page.getByRole('button', { name: 'Extender estadía' }).click();
   await recep.page.getByRole('dialog', { name: 'Extender la Hab. 710' }).waitFor();
-  ok(await recep.page.getByRole('radio', { name: /Media jornada/ }).isVisible(), 'recepción ve la opción del piloto habilitado y puede abrirla');
+  const mediaReceptionOption = recep.page.getByRole('radio', { name: /Media jornada/ });
+  await mediaReceptionOption.waitFor({ state: 'visible' });
+  ok(await mediaReceptionOption.isVisible(), 'recepción ve la opción del piloto habilitado y puede abrirla');
   await recep.page.getByRole('button', { name: 'Cancelar' }).click();
   await recep.ctx.close();
+});
+
+
+await seccion('24. Responsable de salida: asignación y reasignación en la UI (fixtures)', async () => {
+  await reiniciar();
+  await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const ayer = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
+  const canal = await sql1(`select id from private.catalogo where tipo='canal' and nombre='Directo'`);
+  const categoria = await sql1(`select id from private.catalogo where tipo='categoria' and nombre='Doble'`);
+  const alta = await back.llamar('recepcion_reserva_nueva', {
+    p_clave: CLAVE_RECEPCION,p_habitacion:'711',p_monto:100000,p_pago_hotel:100000,p_moneda:'ARS',p_medio_pago:2,
+    p_fecha:hoy,p_fecha_sena:null,p_noches:1,p_canal:canal.id,p_categoria:categoria.id,p_huespedes:1,
+    p_llegada_real:`${ayer(hoy)}T14:00:00-03:00`
+  });
+  if (!alta.ok) throw new Error(`fixture no creado: ${alta.error}`);
+  await back.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values(1,'{}'::jsonb,'{"aceptado":true}'::jsonb,'711',$1)`, [alta.id]);
+  const asignada = await back.llamar('recepcion_salida_ocupar', {p_clave:CLAVE_RECEPCION,p_estadia_id:alta.id,p_reasignar:false});
+  if (!asignada.ok) throw new Error(`asignación sintética falló: ${asignada.error}`);
+  const due = await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await entrarAdmin(due.page, '#/recepcion/salidas');
+  const card = due.page.locator('.sal-card', {hasText:'Hab. 711'});
+  await card.waitFor();
+  ok(await card.getByRole('status').filter({hasText:'Se ocupa'}).isVisible(), 'dueño ve quién tomó la salida');
+  const reassign = card.getByRole('button',{name:'Reasignar a mí'});
+  ok(await reassign.isVisible(), 'solo dueño recibe la acción de reasignar');
+  await reassign.click();
+  await card.getByRole('status').filter({hasText:'Se ocupa'}).waitFor();
+  await hasta(async()=> (await card.getByRole('status').allTextContents()).some(x=>x.includes('vos')));
+  const afterOwnerClaim = await card.getByRole('status').allTextContents();
+  ok(afterOwnerClaim.some(x=>x.includes('vos')), 'la reasignación queda reflejada como responsable propio para el dueño');
+  const release = card.getByRole('button',{name:'Liberarme'});
+  await release.click();
+  await card.getByRole('button',{name:'Yo me ocupo'}).waitFor();
+  ok(await card.getByRole('button',{name:'Yo me ocupo'}).isVisible(), 'liberar restituye la acción de asignación sin cerrar la salida');
+  await sinDesborde(due.page, 'responsable de salida a 390px');
+  await due.ctx.close();
+
+  const rec = await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await recepcionLogin(rec.page);
+  await rec.page.goto(BASE+'#/recepcion/salidas');
+  const cardRec=rec.page.locator('.sal-card',{hasText:'Hab. 711'});
+  await cardRec.waitFor();
+  ok(await cardRec.getByRole('button',{name:'Yo me ocupo'}).isVisible(), 'recepción puede tomar una salida sin responsable');
+  ok(await cardRec.getByRole('button',{name:'Reasignar a mí'}).count()===0, 'recepción no puede reasignar una tarea de otro rol');
+  await cardRec.getByRole('button',{name:'Yo me ocupo'}).click();
+  await cardRec.getByRole('button',{name:'Liberarme'}).waitFor();
+  ok((await cardRec.getByRole('status').allTextContents()).some(x=>x.includes('vos')), 'la UI confirma la asignación propia a recepción');
+  await sinDesborde(rec.page, 'responsable de salida recepción a 390px');
+  await rec.ctx.close();
 });
 
 await navegador.close();

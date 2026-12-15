@@ -1348,3 +1348,7 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .ops-dialog{width:min(100%,520px);max-height:90dvh;overflow:auto;border-radius:20px;background:var(--superficie);padding:20px;color:var(--texto)}
 .ops-dialog h2{font:500 24px/1.2 var(--serif);margin:0 0 12px}.ops-dialog ul{padding-left:20px}
 .ops-dialog .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+
+.sal-responsable{display:grid;gap:6px;padding:8px;border:1px solid var(--linea);border-radius:12px;background:var(--superficie)}
+.sal-responsable [role=status]{font-size:12px;line-height:1.3;color:var(--texto-suave)}
+.sal-responsable .btn{min-height:40px;white-space:normal}
