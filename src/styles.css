@@ -1340,3 +1340,11 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .inv-row>small{display:block;margin-top:5px;color:var(--texto-suave);font-size:12px}
 .inv-estado{display:inline-flex;align-items:center;min-height:28px;padding:3px 10px;border-radius:999px;background:var(--verde-claro);color:var(--verde-oscuro);font-size:12px;font-weight:700}
 .inv-estado.pendiente{background:#f3e8ce;color:#594522}
+.ops-hab section{margin:20px 0}.ops-hab section h2{font:500 22px/1.2 var(--serif);margin:0 0 10px}
+.ops-item{display:grid;gap:9px;margin:12px 0;padding:15px;border:1px solid var(--linea);border-radius:16px;background:var(--superficie)}
+.ops-item>p,.ops-item>small{margin:0}.ops-item>small,.ops-subitem small{font-size:12px;color:var(--texto-suave)}
+.ops-subitem{display:grid;gap:7px;border-top:1px solid var(--linea);padding-top:12px;margin-top:8px}
+.ops-modal{position:fixed;inset:0;z-index:100;background:rgba(15,25,20,.48);display:grid;place-items:center;padding:16px}
+.ops-dialog{width:min(100%,520px);max-height:90dvh;overflow:auto;border-radius:20px;background:var(--superficie);padding:20px;color:var(--texto)}
+.ops-dialog h2{font:500 24px/1.2 var(--serif);margin:0 0 12px}.ops-dialog ul{padding-left:20px}
+.ops-dialog .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}

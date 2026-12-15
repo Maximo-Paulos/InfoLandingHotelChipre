@@ -14,7 +14,11 @@ const CODIGOS_RPC_SEGUROS = new Set([
   'inventario_reserva_conflicto', 'inventario_limpieza_pendiente', 'inventario_mantenimiento',
   'inventario_cobertura_desconocida', 'inventario_estado_desconocido', 'inventario_fecha_desconocida',
   'inventario_habitacion_desconocida', 'inventario_habitacion_invalida', 'inventario_estado_no_disponible',
-  'inventario_fuera_servicio', 'inventario_intervalo_invalido', 'inventario_reubicacion_atomica_no_disponible'
+  'inventario_fuera_servicio', 'inventario_intervalo_invalido', 'inventario_reubicacion_atomica_no_disponible',
+  'inventario_apagado', 'inventario_mantenimiento_abierto', 'limpieza_salida_no_confirmada',
+  'limpieza_habitacion_no_coincide', 'limpieza_anterior_a_salida', 'limpieza_ya_registrada',
+  'mantenimiento_datos_invalidos', 'mantenimiento_no_existe', 'mantenimiento_ya_resuelto',
+  'resolucion_obligatoria', 'solicitud_reutilizada'
 ]);
 
 export const MENSAJES = {

@@ -98,6 +98,22 @@ export default function BarraPersonal({ titulo, actual, atras, salir, confirmar,
           <ul className="bp-lista">
             {rol === 'admin' && dueno && (
               <li>
+                <a className="bp-item" href="#/admin/habitaciones" onClick={ir} aria-current={actual === 'habitaciones' ? 'page' : undefined}>
+                  <Icon name="cama" size={26} sw={1.6} />
+                  <span><b>Limpieza y mantenimiento</b><small>Operación complementaria de habitaciones</small></span>
+                </a>
+              </li>
+            )}
+            {rol === 'recepcion' && (
+              <li>
+                <a className="bp-item" href="#/recepcion/habitaciones" onClick={ir} aria-current={actual === 'habitaciones' ? 'page' : undefined}>
+                  <Icon name="cama" size={26} sw={1.6} />
+                  <span><b>Limpieza y mantenimiento</b><small>Tareas operativas de habitaciones</small></span>
+                </a>
+              </li>
+            )}
+            {rol === 'admin' && dueno && (
+              <li>
                 <a className="bp-item" href="#/admin/equipo" onClick={ir} aria-current={actual === 'equipo' ? 'page' : undefined}>
                   <Icon name="equipo" size={26} sw={1.6} />
                   <span><b>Equipo</b><small>Quién tiene clave y su código</small></span>

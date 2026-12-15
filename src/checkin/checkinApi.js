@@ -155,6 +155,15 @@ export const adminInventarioHabitacionGuardar = (clave, habitacion, estado = 'po
   rpc('admin_inventario_habitacion_guardar', { p_clave: clave, p_habitacion: habitacion, p_estado: estado, p_motivo: motivo });
 export const adminInventarioHabitacionEstado = (clave, id, estado, motivo) =>
   rpc('admin_inventario_habitacion_estado', { p_clave: clave, p_id: id, p_estado: estado, p_motivo: motivo });
+export const operacionesHabitaciones = (clave) => rpc('operaciones_habitaciones', { p_clave: clave });
+export const operacionLimpiezaConfirmar = (clave, estadia, nota = null) =>
+  rpc('operacion_habitacion_limpieza_confirmar', { p_clave: clave, p_estadia_id: estadia, p_nota: nota });
+export const operacionMantenimientoGuardar = (clave, solicitud, habitacion, gravedad, dias, detalle) =>
+  rpc('operacion_habitacion_mantenimiento_guardar', { p_clave: clave, p_solicitud: solicitud, p_habitacion_id: habitacion, p_gravedad: gravedad, p_dias: dias, p_detalle: detalle });
+export const adminMantenimientoPrevisualizar = (clave, habitacion, dias) =>
+  rpc('admin_mantenimiento_previsualizar', { p_clave: clave, p_habitacion_id: habitacion, p_dias: dias });
+export const adminMantenimientoResolver = (clave, id, resolucion) =>
+  rpc('admin_habitacion_mantenimiento_resolver', { p_clave: clave, p_id: id, p_resolucion: resolucion });
 // Fotos del documento: el dueño ve todas las de un huésped (también las quitadas), pide permiso para subir una y quita o vuelve a poner.
 // Quitar nunca borra: la foto sigue en Drive y en la base.
 export const adminFotos = (clave, id) => rpc('admin_fotos', { p_clave: clave, p_id: id });
@@ -196,6 +205,17 @@ export const MENSAJES = {
   inventario_estado_no_disponible: 'La habitación no está disponible para el intervalo solicitado.',
   inventario_fuera_servicio: 'La habitación figura fuera de servicio para esas fechas.',
   inventario_intervalo_invalido: 'No se pudo validar el intervalo solicitado.',
+  inventario_apagado: 'El piloto de inventario está apagado. No se registró ningún cambio.',
+  inventario_mantenimiento_abierto: 'Hay un mantenimiento grave abierto. Resolverlo no confirma la limpieza.',
+  limpieza_salida_no_confirmada: 'La salida todavía no está registrada. No se puede confirmar la limpieza.',
+  limpieza_habitacion_no_coincide: 'La habitación no coincide con la estadía.',
+  limpieza_anterior_a_salida: 'La limpieza debe registrarse después de la salida.',
+  limpieza_ya_registrada: 'La limpieza de esta salida ya está registrada.',
+  mantenimiento_datos_invalidos: 'Revisá el tipo, plazo y detalle del mantenimiento.',
+  mantenimiento_no_existe: 'No se encontró ese mantenimiento.',
+  mantenimiento_ya_resuelto: 'Este mantenimiento ya está resuelto.',
+  resolucion_obligatoria: 'Contá qué se resolvió (al menos 5 caracteres).',
+  solicitud_reutilizada: 'Esta solicitud ya se usó con otros datos. Actualizá la pantalla antes de volver a intentarlo.',
   inventario_reubicacion_atomica_no_disponible: 'La habitación no se puede cambiar durante esta operación. No se guardaron cambios.',
   extension_requiere_dueno: 'La extensión se cruza con una reserva. Requiere dueño; recepción no puede reubicarla. No se guardó ningún cambio.',
   conflicto_no_confirmado: 'El cruce ya no está vigente. Actualizá Salidas y revisá la extensión antes de guardar.',
