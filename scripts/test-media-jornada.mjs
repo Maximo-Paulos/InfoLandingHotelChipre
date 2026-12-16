@@ -18,9 +18,9 @@ const idDe = async (tipo, nombre) => (await back.sql('select id from private.cat
 const directo = await idDe('canal', 'Directo');
 const obra = await idDe('canal', 'Obra social');
 const cat = await idDe('categoria', 'Doble');
-const nueva = async (habitacion, llegada, canal = directo, monto = canal === obra ? 0 : 100000) => llamar('recepcion_reserva_nueva', {
+const nueva = async (habitacion, llegada, canal = directo, monto = canal === obra ? 0 : 100000, noches = 1) => llamar('recepcion_reserva_nueva', {
   p_clave: CLAVE_RECEPCION, p_habitacion: habitacion, p_monto: monto, p_pago_hotel: monto, p_moneda: monto ? 'ARS' : null,
-  p_medio_pago: monto ? 2 : null, p_fecha: hoy, p_fecha_sena: null, p_noches: 1, p_canal: canal, p_categoria: cat,
+  p_medio_pago: monto ? 2 : null, p_fecha: hoy, p_fecha_sena: null, p_noches: noches, p_canal: canal, p_categoria: cat,
   p_huespedes: 1, p_llegada_real: llegada
 });
 const huesped = (id, hab) => back.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
@@ -32,7 +32,12 @@ const reserva = await nueva('701', checkEn(anoche));
 await huesped(reserva.id, '701');
 const normal = await nueva('706', checkEn(anoche)); await huesped(normal.id, '706');
 const choque = await nueva('703', checkEn(anoche)); await huesped(choque.id, '703');
-const entra = await nueva('703', ahoraIso); await huesped(entra.id, '703');
+// Una anotada con ingreso hoy representa de forma estable una entrada posterior a las 05:00,
+// incluso si la suite se ejecuta antes del corte y las rápidas corresponden a la noche anterior.
+const entraAnotada = await llamar('admin_anotada_guardar', { p_clave: CLAVE_ADMIN, p_id: null, p_titular: 'Entrada fixture', p_ingreso: hoy, p_habitacion: '703', p_noches: 1, p_categoria: cat, p_canal: directo, p_huespedes: 1, p_efectivo: 100000, p_transferencia: null, p_usd: null, p_sena: 0, p_fecha_sena: null, p_nota: null });
+if (!entraAnotada?.ok) throw new Error(`No se pudo preparar la reserva entrante sintética: ${entraAnotada?.error}`);
+const entra = await llamar('admin_checkin_manual_anotada', { p_clave: CLAVE_ADMIN, p_anotada: entraAnotada.id, p_huespedes: [{ nombre: 'Entrante', apellido: 'Fixture' }], p_forma: 'efectivo', p_medio_pago: 2 });
+if (!entra?.ok) throw new Error(`No se pudo preparar la entrada sintética: ${entra?.error}`);
 const desconocida = await nueva('704', checkEn(anoche)); await huesped(desconocida.id, '704');
 await back.sql(`insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,canal_id,huespedes_esperados)
   values('704',0,'ARS',2,$1,'Fixture',0,$2,1)`, [hoy, directo]);
@@ -109,12 +114,12 @@ ok(limiteUpgrade[0].antes_de_la_salida && limiteUpgrade[0].antes_de_las_diez && 
   'el upgrade sigue disponible tras las 16:00 y bloquea exactamente a las 10:00 del día siguiente');
 r = await llamar('recepcion_media_jornada', { p_clave: CLAVE_RECEPCION, p_id: desconocida.id, p_hora: '16:00', p_monto: 20000, p_moneda: 'ARS' });
 ok(r.error === 'jornada_fecha_desconocida', 'no inventa fecha libre ante una estadía legada sin salida verificable');
-const dosNoches = await nueva('705', ahoraIso); await huesped(dosNoches.id, '705');
+const dosNoches = await nueva('705', ahoraIso, directo, 100000, 2); await huesped(dosNoches.id, '705');
 // La función de fecha se fija dentro del DB efímero para probar el segundo checkout sin esperar al día siguiente.
 await back.sql(`create or replace function private.media_jornada_hoy() returns date language sql stable security definer set search_path='' as $$ select '${manana(hoy)}'::date $$`);
 r = await llamar('recepcion_media_jornada', { p_clave: CLAVE_RECEPCION, p_id: dosNoches.id, p_hora: '16:00', p_monto: 20000, p_moneda: 'ARS' });
 ok(r.ok && r.salida === manana(hoy), 'permite la siguiente media jornada en la nueva fecha de salida prevista');
-ok((await back.sql('select noches from private.estadias where id=$1', [dosNoches.id]))[0].noches === 1, 'la media jornada siguiente no cambia las noches pactadas');
+ok((await back.sql('select noches from private.estadias where id=$1', [dosNoches.id]))[0].noches === 2, 'la media jornada siguiente no cambia las dos noches pactadas');
 const texto = extensionesTexto({ moneda: 'ARS', saldo_extensiones: 30000, extensiones: [
   { tipo: 'media_jornada', noches: 0, monto: 25000, cobertura: 'cobro', saldo: 0, cobrado: 10000, reemplazada: true },
   { tipo: 'noche', noches: 1, monto: 40000, cobertura: 'cobro', saldo: 30000, cobrado: 10000 }
