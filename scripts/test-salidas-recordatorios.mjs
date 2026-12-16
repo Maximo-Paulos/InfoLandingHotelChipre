@@ -131,7 +131,9 @@ try{
     &&actorAuditoria({quien:'recepcion',detalle:{alias:'Recepción'},accion:'salida_responsable_liberar'})==='Recepción (recepción)'
     &&actorAuditoria({quien:'sistema',detalle:{alias:'Sistema'},accion:'salida_responsable_liberar'})==='Sistema (sistema)'
     &&actorAuditoria({quien:'Sistema',accion:'salida_responsable_liberar'})==='Sistema'
-    &&actorAuditoria({quien:'Dueño',accion:'salida_responsable'})==='Dueño',
+    &&actorAuditoria({quien:'Dueño',accion:'salida_responsable'})==='Dueño'
+    &&actorAuditoria({quien:'Recepción',accion:'salida_responsable_liberar'})==='Recepción'
+    &&actorAuditoria({quien:'Recepción',detalle:{alias:'Recepción'},accion:'salida_responsable_liberar'})==='Recepción (recepción)',
     'la cronología separa rol/alias y sigue mostrando correctamente los roles canónicos e históricos');
 }catch(e){console.error('ERROR:',e.stack||e);fallas++;}
 finally{await b.cerrar();}
