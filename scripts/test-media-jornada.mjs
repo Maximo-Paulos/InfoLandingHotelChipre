@@ -32,12 +32,9 @@ const reserva = await nueva('701', checkEn(anoche));
 await huesped(reserva.id, '701');
 const normal = await nueva('706', checkEn(anoche)); await huesped(normal.id, '706');
 const choque = await nueva('703', checkEn(anoche)); await huesped(choque.id, '703');
-// Una anotada con ingreso hoy representa de forma estable una entrada posterior a las 05:00,
-// incluso si la suite se ejecuta antes del corte y las rápidas corresponden a la noche anterior.
-const entraAnotada = await llamar('admin_anotada_guardar', { p_clave: CLAVE_ADMIN, p_id: null, p_titular: 'Entrada fixture', p_ingreso: hoy, p_habitacion: '703', p_noches: 1, p_categoria: cat, p_canal: directo, p_huespedes: 1, p_efectivo: 100000, p_transferencia: null, p_usd: null, p_sena: 0, p_fecha_sena: null, p_nota: null });
-if (!entraAnotada?.ok) throw new Error(`No se pudo preparar la reserva entrante sintética: ${entraAnotada?.error}`);
-const entra = await llamar('admin_checkin_manual_anotada', { p_clave: CLAVE_ADMIN, p_anotada: entraAnotada.id, p_huespedes: [{ nombre: 'Entrante', apellido: 'Fixture' }], p_forma: 'efectivo', p_medio_pago: 2 });
-if (!entra?.ok) throw new Error(`No se pudo preparar la entrada sintética: ${entra?.error}`);
+// La llegada pactada para hoy no depende de la hora real de ejecución ni de la regla de 05:00 de una rápida.
+const entra = await llamar('recepcion_anotada_guardar', { p_clave: CLAVE_RECEPCION, p_id: null, p_titular: 'Entrada fixture', p_ingreso: hoy, p_habitacion: '703', p_noches: 1, p_categoria: cat, p_canal: directo, p_huespedes: 1, p_efectivo: 100000, p_transferencia: null, p_usd: null, p_sena: 0, p_fecha_sena: null, p_nota: null });
+if (!entra?.ok) throw new Error(`No se pudo preparar la reserva entrante sintética: ${entra?.error}`);
 const desconocida = await nueva('704', checkEn(anoche)); await huesped(desconocida.id, '704');
 await back.sql(`insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,canal_id,huespedes_esperados)
   values('704',0,'ARS',2,$1,'Fixture',0,$2,1)`, [hoy, directo]);
