@@ -18,9 +18,9 @@ const idDe = async (tipo, nombre) => (await back.sql('select id from private.cat
 const directo = await idDe('canal', 'Directo');
 const obra = await idDe('canal', 'Obra social');
 const cat = await idDe('categoria', 'Doble');
-const nueva = async (habitacion, llegada, canal = directo, monto = canal === obra ? 0 : 100000, noches = 1) => llamar('recepcion_reserva_nueva', {
+const nueva = async (habitacion, llegada, canal = directo, monto = canal === obra ? 0 : 100000, noches = 1, fecha = hoy) => llamar('recepcion_reserva_nueva', {
   p_clave: CLAVE_RECEPCION, p_habitacion: habitacion, p_monto: monto, p_pago_hotel: monto, p_moneda: monto ? 'ARS' : null,
-  p_medio_pago: monto ? 2 : null, p_fecha: hoy, p_fecha_sena: null, p_noches: noches, p_canal: canal, p_categoria: cat,
+  p_medio_pago: monto ? 2 : null, p_fecha: fecha, p_fecha_sena: null, p_noches: noches, p_canal: canal, p_categoria: cat,
   p_huespedes: 1, p_llegada_real: llegada
 });
 const huesped = (id, hab) => back.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
@@ -111,7 +111,7 @@ ok(limiteUpgrade[0].antes_de_la_salida && limiteUpgrade[0].antes_de_las_diez && 
   'el upgrade sigue disponible tras las 16:00 y bloquea exactamente a las 10:00 del día siguiente');
 r = await llamar('recepcion_media_jornada', { p_clave: CLAVE_RECEPCION, p_id: desconocida.id, p_hora: '16:00', p_monto: 20000, p_moneda: 'ARS' });
 ok(r.error === 'jornada_fecha_desconocida', 'no inventa fecha libre ante una estadía legada sin salida verificable');
-const dosNoches = await nueva('705', ahoraIso, directo, 100000, 2); await huesped(dosNoches.id, '705');
+const dosNoches = await nueva('705', checkEn(anoche), directo, 100000, 2, anoche); await huesped(dosNoches.id, '705');
 // La función de fecha se fija dentro del DB efímero para probar el segundo checkout sin esperar al día siguiente.
 await back.sql(`create or replace function private.media_jornada_hoy() returns date language sql stable security definer set search_path='' as $$ select '${manana(hoy)}'::date $$`);
 r = await llamar('recepcion_media_jornada', { p_clave: CLAVE_RECEPCION, p_id: dosNoches.id, p_hora: '16:00', p_monto: 20000, p_moneda: 'ARS' });
