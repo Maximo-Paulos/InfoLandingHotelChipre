@@ -6,6 +6,28 @@ alter table private.habitaciones_mantenimiento add column if not exists solicitu
 create unique index if not exists habitaciones_mantenimiento_solicitud_uidx
   on private.habitaciones_mantenimiento(solicitud_id) where solicitud_id is not null;
 
+-- Apply the existing shared reception-attempt limiter to the raw-key endpoints
+-- in this migration. High-entropy device sessions keep the normal actor path.
+-- Return errors (rather than raising) so failed-attempt rows commit, and so a
+-- denied role never rolls back or partially changes an operation.
+create or replace function private.actor_operaciones(p_clave text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a jsonb;
+begin
+  if p_clave ~ '^sd_[0-9a-f]{64}$' then
+    a:=private.actor(p_clave);
+    return coalesce(a,jsonb_build_object('_auth_error','clave_incorrecta'));
+  end if;
+  if private.limite_alcanzado('rec',8) then return jsonb_build_object('_auth_error','demasiados_intentos'); end if;
+  a:=private.actor(p_clave);
+  if a is null then
+    perform private.registrar_fallo('rec');
+    return jsonb_build_object('_auth_error','clave_incorrecta');
+  end if;
+  return a;
+end; $$;
+revoke all on function private.actor_operaciones(text) from public,anon,authenticated;
+
 create or replace function private.inventario_no_lista_con_bloqueo()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -81,8 +103,9 @@ create or replace function public.operaciones_habitaciones(p_clave text)
 returns json language plpgsql security definer set search_path = '' as $$
 declare r text; a jsonb; cfg private.inventario_config;
 begin
-  a:=private.actor(p_clave);
-  if a is null then return json_build_object('ok',false,'error','clave_incorrecta'); end if;
+  a:=private.actor_operaciones(p_clave);
+  r:=a->>'_auth_error';
+  if r is not null then return json_build_object('ok',false,'error',r); end if;
   if coalesce(a->>'rol','') not in ('admin','recepcion') then return json_build_object('ok',false,'error','sin_permiso'); end if;
   select * into cfg from private.inventario_config where id=1;
   if not found then return json_build_object('ok',false,'error','config_no_disponible'); end if;
@@ -115,8 +138,9 @@ create or replace function public.operacion_habitacion_limpieza_confirmar(p_clav
 returns json language plpgsql security definer set search_path = '' as $$
 declare r text; a jsonb; e private.estadias; h private.habitaciones_fisicas; cfg private.inventario_config; who text;
 begin
-  a:=private.actor(p_clave);
-  if a is null then return json_build_object('ok',false,'error','clave_incorrecta'); end if;
+  a:=private.actor_operaciones(p_clave);
+  r:=a->>'_auth_error';
+  if r is not null then return json_build_object('ok',false,'error',r); end if;
   if coalesce(a->>'rol','') not in ('admin','recepcion') then return json_build_object('ok',false,'error','sin_permiso'); end if;
   select * into cfg from private.inventario_config where id=1;
   if not coalesce(cfg.habilitado,false) then return json_build_object('ok',false,'error','inventario_apagado'); end if;
@@ -141,8 +165,9 @@ create or replace function public.operacion_habitacion_mantenimiento_guardar(p_c
 returns json language plpgsql security definer set search_path = '' as $$
 declare r text; a jsonb; cfg private.inventario_config; h private.habitaciones_fisicas; who text; v_id bigint; v_hash text; v_old_hash text;
 begin
-  a:=private.actor(p_clave);
-  if a is null then return json_build_object('ok',false,'error','clave_incorrecta'); end if;
+  a:=private.actor_operaciones(p_clave);
+  r:=a->>'_auth_error';
+  if r is not null then return json_build_object('ok',false,'error',r); end if;
   if coalesce(a->>'rol','') not in ('admin','recepcion') then return json_build_object('ok',false,'error','sin_permiso'); end if;
   select * into cfg from private.inventario_config where id=1;
   if not coalesce(cfg.habilitado,false) then return json_build_object('ok',false,'error','inventario_apagado'); end if;
@@ -212,8 +237,9 @@ create or replace function public.admin_habitacion_mantenimiento_resolver(p_clav
 returns json language plpgsql security definer set search_path = '' as $$
 declare r text; a jsonb; who text; m private.habitaciones_mantenimiento;
 begin
-  a:=private.actor(p_clave);
-  if a is null then return json_build_object('ok',false,'error','clave_incorrecta'); end if;
+  a:=private.actor_operaciones(p_clave);
+  r:=a->>'_auth_error';
+  if r is not null then return json_build_object('ok',false,'error',r); end if;
   if coalesce((a->>'dueno')::boolean,false) is not true then return json_build_object('ok',false,'error','sin_permiso'); end if;
   if p_resolucion is null or length(btrim(p_resolucion)) not between 5 and 300 then return json_build_object('ok',false,'error','resolucion_obligatoria'); end if;
   select * into m from private.habitaciones_mantenimiento where id=p_id for update;

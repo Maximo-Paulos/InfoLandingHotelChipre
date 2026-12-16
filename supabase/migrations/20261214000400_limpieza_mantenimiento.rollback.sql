@@ -7,6 +7,7 @@ drop function if exists public.admin_habitacion_mantenimiento_resolver(text,bigi
 drop function if exists public.operacion_habitacion_mantenimiento_guardar(text,uuid,bigint,text,int,text);
 drop function if exists public.operacion_habitacion_limpieza_confirmar(text,bigint,text);
 drop function if exists public.operaciones_habitaciones(text);
+drop function if exists private.actor_operaciones(text);
 drop trigger if exists habitaciones_no_lista_con_bloqueo on private.habitaciones_fisicas;
 drop function if exists private.inventario_no_lista_con_bloqueo();
 

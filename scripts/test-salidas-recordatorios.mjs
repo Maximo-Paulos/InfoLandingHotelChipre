@@ -1,10 +1,11 @@
 // Avisos 30/15/0, reaviso, idempotencia y «Yo me ocupo» sobre Postgres sintético.
 import { CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION, iniciarBackend } from './backend-local.mjs';
+import { actorAuditoria } from '../src/admin/actorAuditoria.js';
 process.env.INVENTARIO_PREVIEW='1';
 let fallas=0;
 const ok=(c,m)=>{console.log(`${c?'OK    ':'FALLA '}${m}`);if(!c)fallas++;};
 const b=await iniciarBackend({puerto:0,estadias:true});
-const llamar=(n,a)=>b.llamar(n,a);
+const llamar=(n,a,ip)=>b.llamar(n,a,ip);
 const hoy=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date());
 const sumar=(d,n)=>{const x=new Date(`${d}T12:00:00Z`);x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
 const idCanal=(await b.sql("select id from private.catalogo where tipo='canal' and nombre='Directo'"))[0].id;
@@ -19,6 +20,49 @@ const alta=async(hab,llegada,noches=1)=>{
 };
 const etapa=async(fecha,hora)=>b.sql('select private.push_salidas_recordatorios($1::timestamptz) r',[`${fecha}T${hora}:00-03:00`]).then(x=>x[0].r);
 try{
+  const ipAuth='203.0.113.201';
+  const denied=[];
+  for(let i=0;i<8;i++) denied.push(await llamar('operaciones_habitaciones',{p_clave:`invalid-${i}`},ipAuth));
+  const blockedGuess=await llamar('operaciones_habitaciones',{p_clave:'invalid-9'},ipAuth);
+  const blockedValidRaw=await llamar('operaciones_habitaciones',{p_clave:CLAVE_ADMIN},ipAuth);
+  ok(denied.every(x=>x.error==='clave_incorrecta')&&blockedGuess.error==='demasiados_intentos'&&blockedValidRaw.error==='demasiados_intentos',
+    'RPC de operaciones comparte rate limit por IP para claves inválidas sin impedir registrar el bloqueo');
+  const securedCalls=[
+    ['operaciones_habitaciones',{p_clave:'wrong'}],
+    ['operacion_habitacion_limpieza_confirmar',{p_clave:'wrong',p_estadia_id:999,p_nota:null}],
+    ['operacion_habitacion_mantenimiento_guardar',{p_clave:'wrong',p_solicitud:'00000000-0000-4000-8000-000000000010',p_habitacion_id:999,p_gravedad:'grave',p_dias:5,p_detalle:'Fixture inválido'}],
+    ['admin_habitacion_mantenimiento_resolver',{p_clave:'wrong',p_id:999,p_resolucion:'Fixture inválido'}]
+  ];
+  for (let n=0;n<securedCalls.length;n++) {
+    const [rpc,args]=securedCalls[n]; const ip=`203.0.113.${210+n}`;
+    const attempts=[];
+    for(let i=0;i<8;i++) attempts.push(await llamar(rpc,args,ip));
+    const lockedRpc=await llamar(rpc,args,ip);
+    ok(attempts.every(x=>x.error==='clave_incorrecta')&&lockedRpc.error==='demasiados_intentos',
+      `${rpc} persiste intentos fallidos y bloquea al superar ocho en un minuto`);
+  }
+  const sharedIp='203.0.113.205';
+  const mix=[
+    ['operaciones_habitaciones',{p_clave:'bad-a'}],
+    ['operacion_habitacion_limpieza_confirmar',{p_clave:'bad-b',p_estadia_id:999,p_nota:null}],
+    ['operacion_habitacion_mantenimiento_guardar',{p_clave:'bad-c',p_solicitud:'00000000-0000-4000-8000-000000000020',p_habitacion_id:999,p_gravedad:'grave',p_dias:5,p_detalle:'Fixture inválido'}],
+    ['admin_habitacion_mantenimiento_resolver',{p_clave:'bad-d',p_id:999,p_resolucion:'Fixture inválido'}]
+  ];
+  for(let i=0;i<2;i++) for(const [rpc,args] of mix) await llamar(rpc,args,sharedIp);
+  const sharedLock=await llamar('operacion_habitacion_limpieza_confirmar',{p_clave:'bad-e',p_estadia_id:999,p_nota:null},sharedIp);
+  const writesOnDenied=(await b.sql("select count(*)::int n from private.habitaciones_mantenimiento where solicitud_id='00000000-0000-4000-8000-000000000020'"))[0].n;
+  ok(sharedLock.error==='demasiados_intentos'&&writesOnDenied===0,
+    'los cuatro endpoints comparten el mismo límite por IP y los rechazos no dejan escritura parcial');
+  const sessionKey=`sd_${'f'.repeat(64)}`;
+  const sessionHash=(await b.sql("select encode(extensions.digest($1,'sha256'),'hex') hash",[sessionKey]))[0].hash;
+  await b.sql("insert into private.sesiones(token_hash,rol,vence,usuario_id) values($1,'admin',now()+interval '1 day',null)",[sessionHash]);
+  const sessionOk=await llamar('operaciones_habitaciones',{p_clave:sessionKey},ipAuth);
+  const beforeTokenGuess=(await b.sql("select count(*)::int n from private.intentos where ip='rec|'||$1",[ipAuth]))[0].n;
+  const badSession=await llamar('operaciones_habitaciones',{p_clave:`sd_${'0'.repeat(64)}`},ipAuth);
+  const afterTokenGuess=(await b.sql("select count(*)::int n from private.intentos where ip='rec|'||$1",[ipAuth]))[0].n;
+  ok(sessionOk.ok&&badSession.error==='clave_incorrecta'&&afterTokenGuess===beforeTokenGuess,
+    'sesiones de alta entropía siguen el bypass ya usado en comprobar_recepcion, sin sumar falsos intentos de clave');
+
   const noOwner=await llamar('admin_salidas_recordatorios_config',{p_clave:CLAVE_RECEPCION,p_habilitado:true});
   ok(noOwner?.ok!==true,'recepción no puede activar el scheduler');
   const apagada=await llamar('admin_salidas_recordatorios_config',{p_clave:CLAVE_ADMIN,p_habilitado:true});
@@ -48,6 +92,9 @@ try{
   await b.sql("insert into private.sesiones(token_hash,rol,vence,usuario_id) values($1,'admin',now()+interval '1 day',null)",[ownerHash]);
   const taken=await llamar('recepcion_salida_ocupar',{p_clave:ownerKey,p_estadia_id:h1,p_reasignar:true});
   ok(taken.ok&&taken.reasignada&&taken.alias==='Dueño','el dueño puede reasignar y la base registra al responsable nuevo');
+  const claimAudit=await b.sql("select quien,detalle from private.checkin_auditoria where accion='salida_responsable' and checkin_id=$1 order by id desc limit 1",[h1]);
+  ok(claimAudit[0]?.quien==='admin'&&claimAudit[0]?.detalle?.alias==='Dueño'&&claimAudit[0]?.detalle?.rol==='admin',
+    'la auditoría de responsable separa rol canónico admin y alias visible');
   const listed=await llamar('recepcion_salidas_responsables',{p_clave:CLAVE_RECEPCION});
   ok(listed.ok&&listed.responsables.some(x=>x.estadia_id===h1&&x.alias==='Dueño'&&x.propia===false),'recepción ve quién se ocupa y que no es su propia asignación');
   const silenciado=await etapa(hoy,'10:30');
@@ -58,12 +105,20 @@ try{
   ok(released.ok,'dueño puede liberar con auditoría para que otro se haga cargo');
   const audit=await b.sql("select count(*)::int n from private.checkin_auditoria where accion in ('salida_responsable','salida_responsable_liberar') and checkin_id=$1",[h1]);
   ok(audit[0].n>=3,'asignación, reasignación y liberación conservan auditoría');
+  const retaken=await llamar('recepcion_salida_ocupar',{p_clave:CLAVE_RECEPCION,p_estadia_id:h1,p_reasignar:false});
+  const recReleased=await llamar('recepcion_salida_liberar',{p_clave:CLAVE_RECEPCION,p_estadia_id:h1});
+  const releaseAudit=await b.sql("select quien,detalle from private.checkin_auditoria where accion='salida_responsable_liberar' and checkin_id=$1 order by id desc limit 1",[h1]);
+  ok(retaken.ok&&recReleased.ok&&releaseAudit[0]?.quien==='recepcion'&&releaseAudit[0]?.detalle?.alias==='Recepción'&&releaseAudit[0]?.detalle?.rol==='recepcion',
+    'la liberación voluntaria de recepción queda atribuida al rol canónico y conserva su alias');
 
   const h2=await alta('R-REPROG',sumar(hoy,-1));
   await llamar('recepcion_salida_ocupar',{p_clave:CLAVE_RECEPCION,p_estadia_id:h2,p_reasignar:false});
   // Simula que la salida se mueve y luego vuelve al horario anterior. El reclamo no debe revivir.
   await b.sql('update private.estadias set noches=2 where id=$1',[h2]);
   const liberadoPorCambio=(await b.sql('select liberado_en is not null ok from private.salidas_responsables where estadia_id=$1',[h2]))[0].ok;
+  const systemAudit=await b.sql("select quien,detalle from private.checkin_auditoria where accion='salida_responsable_liberar' and checkin_id=$1 order by id desc limit 1",[h2]);
+  ok(systemAudit[0]?.quien==='sistema'&&systemAudit[0]?.detalle?.alias==='Sistema'&&systemAudit[0]?.detalle?.rol==='sistema',
+    'la liberación automática se audita como Sistema, sin etiquetarla como Recepción');
   await b.sql('update private.estadias set noches=1 where id=$1',[h2]);
   const listaTrasRegreso=await llamar('recepcion_salidas_responsables',{p_clave:CLAVE_RECEPCION});
   ok(liberadoPorCambio&&listaTrasRegreso.ok&&!listaTrasRegreso.responsables.some(x=>x.estadia_id===h2), 'un reclamo se invalida de forma permanente cuando cambia la salida, aunque luego vuelva a la hora anterior');
@@ -72,6 +127,12 @@ try{
   ok(oldWindow.ok&&(await b.sql("select count(*)::int n from private.salidas_recordatorios_enviados where fecha_local=$1 and etapa='30'",[hoy]))[0].n===1,'cambio de salida evita reutilizar la ventana vieja del recordatorio');
   await etapa(sumar(hoy,1),'09:30');
   ok((await b.sql("select count(*)::int n from private.salidas_recordatorios_enviados where fecha_local=$1 and etapa='30'",[sumar(hoy,1)]))[0].n===1,'la salida reprogramada produce aviso en su nuevo horario previsto');
+  ok(actorAuditoria({quien:'admin',detalle:{alias:'Dueño'},accion:'salida_responsable'})==='Dueño (dueño)'
+    &&actorAuditoria({quien:'recepcion',detalle:{alias:'Recepción'},accion:'salida_responsable_liberar'})==='Recepción (recepción)'
+    &&actorAuditoria({quien:'sistema',detalle:{alias:'Sistema'},accion:'salida_responsable_liberar'})==='Sistema (sistema)'
+    &&actorAuditoria({quien:'Sistema',accion:'salida_responsable_liberar'})==='Sistema'
+    &&actorAuditoria({quien:'Dueño',accion:'salida_responsable'})==='Dueño',
+    'la cronología separa rol/alias y sigue mostrando correctamente los roles canónicos e históricos');
 }catch(e){console.error('ERROR:',e.stack||e);fallas++;}
 finally{await b.cerrar();}
 console.log(`\nPruebas sintéticas de avisos y responsables: ${fallas?'FALLA':'OK'}`);

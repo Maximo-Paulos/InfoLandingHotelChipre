@@ -50,15 +50,15 @@ revoke all on function private.salidas_checkout_local(bigint) from public,anon,a
 -- se libera de forma definitiva: no vuelve a activarse si luego se restaura la hora vieja.
 create or replace function private.salidas_responsable_invalidar(p_estadia_id bigint,p_forzar boolean default false)
 returns void language plpgsql security definer set search_path = '' as $$
-declare v_actual timestamptz; v_alias text;
+declare v_actual timestamptz;
 begin
   v_actual:=private.salidas_checkout_local(p_estadia_id) at time zone 'America/Argentina/Buenos_Aires';
   update private.salidas_responsables set liberado_en=now(),liberado_por='Sistema (salida cambió)'
     where estadia_id=p_estadia_id and liberado_en is null
       and (p_forzar or salida_prevista is distinct from v_actual);
   if found then
-    perform private.auditar('Sistema','salida_responsable_liberar',p_estadia_id,
-      jsonb_build_object('motivo','salida_cambio_o_cierre','salida_actual',v_actual));
+    perform private.auditar('sistema','salida_responsable_liberar',p_estadia_id,
+      jsonb_build_object('alias','Sistema','rol','sistema','motivo','salida_cambio_o_cierre','salida_actual',v_actual));
   end if;
 end; $$;
 revoke all on function private.salidas_responsable_invalidar(bigint,boolean) from public,anon,authenticated;
@@ -127,7 +127,7 @@ begin
   insert into private.salidas_responsables(estadia_id,salida_prevista,usuario_id,alias,rol,tomado_en,liberado_en,liberado_por)
     values(e.id,v_ts,v_uid,v_alias,v_rol,now(),null,null)
     on conflict(estadia_id) do update set salida_prevista=excluded.salida_prevista,usuario_id=excluded.usuario_id,alias=excluded.alias,rol=excluded.rol,tomado_en=now(),liberado_en=null,liberado_por=null;
-  perform private.auditar(v_alias,'salida_responsable',e.id,jsonb_build_object('salida_prevista',v_ts,'anterior',case when prev.estadia_id is not null and prev.salida_prevista=v_ts and prev.liberado_en is null then prev.alias end,'nuevo',v_alias,'rol',v_rol));
+  perform private.auditar(v_rol,'salida_responsable',e.id,jsonb_build_object('alias',v_alias,'salida_prevista',v_ts,'anterior',case when prev.estadia_id is not null and prev.salida_prevista=v_ts and prev.liberado_en is null then prev.alias end,'nuevo',v_alias,'rol',v_rol));
   return json_build_object('ok',true,'alias',v_alias,'propia',true,'reasignada',prev.estadia_id is not null and prev.salida_prevista=v_ts and prev.liberado_en is null and prev.usuario_id<>v_uid);
 end; $$;
 revoke all on function public.recepcion_salida_ocupar(text,bigint,boolean) from public;
@@ -143,7 +143,7 @@ begin
   if not found then return json_build_object('ok',false,'error','salida_sin_responsable'); end if;
   if x.usuario_id<>v_uid and not v_owner then return json_build_object('ok',false,'error','sin_permiso'); end if;
   update private.salidas_responsables set liberado_en=now(),liberado_por=v_alias where estadia_id=p_estadia_id;
-  perform private.auditar(v_alias,'salida_responsable_liberar',p_estadia_id,jsonb_build_object('anterior',x.alias,'por',v_alias));
+  perform private.auditar(case when v_owner then 'admin' else 'recepcion' end,'salida_responsable_liberar',p_estadia_id,jsonb_build_object('alias',v_alias,'anterior',x.alias,'por',v_alias,'rol',case when v_owner then 'admin' else 'recepcion' end));
   return json_build_object('ok',true);
 end; $$;
 revoke all on function public.recepcion_salida_liberar(text,bigint) from public;

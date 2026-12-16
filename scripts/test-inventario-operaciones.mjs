@@ -55,11 +55,12 @@ try{
   const listWhileBlocked=await b.exec("update private.habitaciones_fisicas set estado_operativo='lista',estado_desde=now(),estado_por='fixture' where id="+room).then(()=>false).catch(e=>e.message.includes('inventario_mantenimiento_abierto'));
   ok(listWhileBlocked,'ni el cambio manual de estado permite ofertar con un bloqueo grave abierto');
   const rec=await b.llamar('admin_habitacion_mantenimiento_resolver',{p_clave:CLAVE_RECEPCION,p_id:mid,p_resolucion:'Reparado fixture'});
+  const deniedUnchanged=(await b.sql('select resuelto_en is null ok from private.habitaciones_mantenimiento where id=$1',[mid]))[0].ok;
   const owner=await b.llamar('admin_habitacion_mantenimiento_resolver',{p_clave:CLAVE_ADMIN,p_id:mid,p_resolucion:'Reparación verificada'});
   const stateAfterFirst=(await b.sql("select estado_operativo from private.habitaciones_fisicas where habitacion='T-MNT'"))[0].estado_operativo;
   const mid2=(await b.sql("select id from private.habitaciones_mantenimiento where solicitud_id='00000000-0000-4000-8000-000000000002'"))[0].id;
   const owner2=await b.llamar('admin_habitacion_mantenimiento_resolver',{p_clave:CLAVE_ADMIN,p_id:mid2,p_resolucion:'Segunda reparación verificada'});
-  ok(rec.error==='sin_permiso'&&owner.ok&&owner2.ok&&stateAfterFirst==='fuera_servicio','solo dueño resuelve y el primer cierre no libera si queda otro bloqueo grave');
+  ok(rec.error==='sin_permiso'&&deniedUnchanged&&owner.ok&&owner2.ok&&stateAfterFirst==='fuera_servicio','recepción denegada no altera el incidente; solo dueño resuelve y el primer cierre no libera si queda otro bloqueo grave');
   ok((await b.sql("select estado_operativo from private.habitaciones_fisicas where habitacion='T-MNT'"))[0].estado_operativo==='falta_limpiar','resolver no convierte habitación en lista');
   const resolvedAudit=(await b.sql("select actor,rol from private.habitaciones_eventos where tipo='mantenimiento' and nuevo->>'bloqueo'='resuelto' order by id desc limit 1"))[0];
   ok(resolvedAudit.actor==='Dueño'&&resolvedAudit.rol==='admin','la resolución conserva actor y rol dueño en Cronología');
@@ -81,8 +82,9 @@ try{
   await rb.exec(await (await import('node:fs/promises')).readFile(new URL('../supabase/migrations/20261214000400_limpieza_mantenimiento.rollback.sql',import.meta.url),'utf8'));
   const saved=(await rb.sql("select count(*)::int n from private.habitaciones_mantenimiento where solicitud_id='00000000-0000-4000-8000-000000000099'"))[0].n;
   const removed=(await rb.sql("select to_regprocedure('public.operaciones_habitaciones(text)') is null ok"))[0].ok;
+  const authHelperRemoved=(await rb.sql("select to_regprocedure('private.actor_operaciones(text)') is null ok"))[0].ok;
   const retained=(await rb.sql("select exists(select 1 from information_schema.columns where table_schema='private' and table_name='habitaciones_mantenimiento' and column_name='solicitud_hash') ok"))[0].ok;
-  ok(saved===1&&removed&&retained,'rollback desactiva RPCs sin borrar incidentes ni metadatos idempotentes');
+  ok(saved===1&&removed&&authHelperRemoved&&retained,'rollback desactiva RPCs y retira el helper sin borrar incidentes ni metadatos idempotentes');
 }catch(e){console.error('ERROR rollback:',e.message);errors++}
 finally{await rb.cerrar()}
 if(errors)process.exit(1);
