@@ -161,6 +161,7 @@ export const adminEquipoGuardar = (clave, { id = null, alias = null, rol = null,
 export const adminAuditoria = (clave, limite = 40) => rpc('admin_checkin_auditoria', { p_clave: clave, p_limite: limite });
 // Padrón físico preliminar: solo el dueño; no habilita ni altera la disponibilidad de Reservas.
 export const adminInventarioHabitaciones = (clave) => rpc('admin_inventario_habitaciones', { p_clave: clave });
+export const adminInventarioReconciliar = (clave) => rpc('admin_inventario_reconciliar', { p_clave: clave });
 export const adminInventarioHabitacionGuardar = (clave, habitacion, estado = 'por_verificar', motivo = null) =>
   rpc('admin_inventario_habitacion_guardar', { p_clave: clave, p_habitacion: habitacion, p_estado: estado, p_motivo: motivo });
 export const adminInventarioHabitacionEstado = (clave, id, estado, motivo) =>

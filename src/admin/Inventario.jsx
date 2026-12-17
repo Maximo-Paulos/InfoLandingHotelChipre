@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
-import { adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, textoCodigo } from '../checkin/checkinApi.js';
+import { adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, adminInventarioReconciliar, textoCodigo } from '../checkin/checkinApi.js';
 import { useNoIndexar } from '../personal.js';
 import { LoginAdmin, useSesionAdmin } from './sesionAdmin.jsx';
 
@@ -33,6 +33,7 @@ function Pantalla({ clave, salir }) {
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [reconciliacion, setReconciliacion] = useState(null);
 
   const cargar = useCallback(async () => {
     try {
@@ -67,6 +68,16 @@ function Pantalla({ clave, salir }) {
     finally { setGuardando(false); }
   };
 
+  const revisar = async () => {
+    setGuardando(true); setError(''); setAviso('');
+    try {
+      const r = await adminInventarioReconciliar(clave);
+      if (!r.ok) { setError(textoCodigo(r.error)); return; }
+      setReconciliacion(r);
+    } catch { setError('No se pudo revisar la información. Revisá tu conexión.'); }
+    finally { setGuardando(false); }
+  };
+
   const motivoEstadoInvalido = (h) => {
     const motivo = (motivos[h.id] ?? '').trim();
     const siguiente = estados[h.id] ?? h.estado;
@@ -95,6 +106,18 @@ function Pantalla({ clave, salir }) {
               <b>{lista.habitaciones.length} {lista.habitaciones.length === 1 ? 'habitación cargada' : 'habitaciones cargadas'}</b>
               <span>{lista.habitaciones.filter((h) => h.estado === 'por_verificar').length} por verificar</span>
               <span>{lista.habilitado ? 'Piloto activo' : 'Piloto apagado'}</span>
+            </section>
+            <section className="inv-lista" aria-labelledby="inv-reconciliar-titulo">
+              <h2 id="inv-reconciliar-titulo">Revisar estados desde reservas y salidas</h2>
+              <p className="ayuda">Vista previa del dueño, de solo lectura. Compara los números de habitación y los check-ins, salidas y limpiezas registrados. No guarda estados, no modifica reservas ni prende el piloto.</p>
+              <button className="btn claro" type="button" disabled={guardando} onClick={revisar}>{guardando ? 'Revisando…' : 'Generar vista previa'}</button>
+              {reconciliacion && <div className="inv-reconciliacion" aria-live="polite">
+                <p><b>Vista previa · solo lectura</b> · {reconciliacion.habilitado ? 'El piloto figura activo' : 'El piloto sigue apagado'}</p>
+                {reconciliacion.codigos_sin_habitacion?.length > 0 && <p role="alert"><b>Sin habitación del padrón:</b> {reconciliacion.codigos_sin_habitacion.map(x => `${x.tipo} #${x.id} (${x.habitacion_registrada})`).join(', ')}</p>}
+                {reconciliacion.reservas_sin_habitacion?.length > 0 && <p role="alert"><b>Reservas anotadas sin habitación del padrón:</b> {reconciliacion.reservas_sin_habitacion.map(x => `#${x.id} (${x.habitacion_registrada})`).join(', ')}</p>}
+                <ul>{reconciliacion.habitaciones.map(h => <li key={h.id}><b>Hab. {h.habitacion}</b> · {h.estado_derivado === 'ocupada' ? 'Ocupada: check-in sin salida registrada' : h.estado_derivado === 'conflicto' ? `Conflicto: ${h.estadias_activas} estadías activas` : h.estado_derivado === 'falta_limpiar' ? 'Falta limpieza: salida registrada, sin limpieza verificada' : h.estado_derivado === 'limpia_verificada' ? 'Limpieza verificada' : 'Sin evidencia suficiente; requiere revisión'}{h.estadias?.length > 0 && <small> · {h.estadias.map(e => `estadia #${e.id}: ${e.habitacion_registrada}${e.evidencia_checkin ? ', check-in registrado' : ', sin check-in confirmado'}${e.salio_en ? ', salida registrada' : ''}${e.limpieza_verificada ? ', limpieza confirmada' : ''}`).join('; ')}</small>}</li>)}</ul>
+                <p className="ayuda">Una limpieza verificada anterior no confirma que esté limpia después de una salida posterior. Los conflictos y registros sin evidencia deben resolverse manualmente antes de activar.</p>
+              </div>}
             </section>
             <form className="inv-form" onSubmit={agregar}>
               <h2>Agregar habitación</h2>
