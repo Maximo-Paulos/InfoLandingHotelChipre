@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
-import { adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, adminInventarioReconciliar, textoCodigo } from '../checkin/checkinApi.js';
+import { adminInventarioCategoriaGuardar, adminInventarioConfigGuardar, adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, adminInventarioReconciliar, textoCodigo } from '../checkin/checkinApi.js';
 import { useNoIndexar } from '../personal.js';
 import { LoginAdmin, useSesionAdmin } from './sesionAdmin.jsx';
 
@@ -34,6 +34,11 @@ function Pantalla({ clave, salir }) {
   const [aviso, setAviso] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [reconciliacion, setReconciliacion] = useState(null);
+  const [categorias, setCategorias] = useState({});
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
+  const [padronConfirmado, setPadronConfirmado] = useState(false);
+  const [reservasRevisadas, setReservasRevisadas] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -78,6 +83,32 @@ function Pantalla({ clave, salir }) {
     finally { setGuardando(false); }
   };
 
+  const configurar = async (habilitado) => {
+    if (habilitado && !window.confirm('¿Confirmás que revisaste el padrón, las reservas asignadas y el período completo? Esto activa las validaciones de habitaciones para recepción y dueño.')) return;
+    setGuardando(true); setError(''); setAviso('');
+    try {
+      const r = await adminInventarioConfigGuardar(clave, habilitado,
+        habilitado ? padronConfirmado : Boolean(lista?.padron_confirmado),
+        habilitado ? reservasRevisadas : Boolean(lista?.reservas_revisadas),
+        desde || lista?.cobertura_desde || '', hasta || lista?.cobertura_hasta_exclusiva || '');
+      if (!r.ok) { setError(textoCodigo(r.error)); return; }
+      setAviso(habilitado ? 'Inventario activado. Los cambios se validan para cada reserva.' : 'Inventario apagado. El padrón y los registros se conservaron.');
+      setReconciliacion(null); await cargar();
+    } catch { setError('No se pudo cambiar la configuración. Revisá tu conexión.'); }
+    finally { setGuardando(false); }
+  };
+
+  const guardarCategoria = async (h) => {
+    setGuardando(true); setError(''); setAviso('');
+    try {
+      const r = await adminInventarioCategoriaGuardar(clave, h.id, categorias[h.id] ?? h.categoria_referencia_id ?? '', 'Etiqueta física descriptiva; no limita reservas');
+      if (!r.ok) { setError(textoCodigo(r.error)); return; }
+      setAviso(`Categoría de referencia guardada para la habitación ${h.habitacion}. No cambia la categoría vendida ni el precio.`);
+      await cargar();
+    } catch { setError('No se pudo guardar la categoría. Revisá tu conexión.'); }
+    finally { setGuardando(false); }
+  };
+
   const motivoEstadoInvalido = (h) => {
     const motivo = (motivos[h.id] ?? '').trim();
     const siguiente = estados[h.id] ?? h.estado;
@@ -94,8 +125,8 @@ function Pantalla({ clave, salir }) {
           <p className="lead">Padrón físico preliminar de habitaciones. No cambia Reservas, check-in, Salidas ni Caja.</p>
         </header>
         <div className="inv-aviso" role="note">
-          <b>Disponibilidad automática apagada</b>
-          <p>Estos datos no habilitan ni bloquean habitaciones en la operación diaria. Primero hay que completar y reconciliar el padrón, las reservas y el período cubierto. Esta pantalla no activa esa función.</p>
+          <b>{lista?.habilitado ? 'Control de habitaciones activo' : 'Disponibilidad automática apagada'}</b>
+          <p>{lista?.habilitado ? 'Las reservas y extensiones se validan contra las habitaciones, las fechas y los bloqueos. La categoría de referencia física es solo una etiqueta: no cambia la categoría vendida ni el precio.' : 'El padrón no modifica el flujo actual hasta que el dueño active el piloto después de revisar habitaciones, reservas asignadas y cobertura.'}</p>
         </div>
         {error && <p className="ed-error" role="alert">{error}</p>}
         {aviso && <p className="ed-ok" role="status">{aviso}</p>}
@@ -106,6 +137,17 @@ function Pantalla({ clave, salir }) {
               <b>{lista.habitaciones.length} {lista.habitaciones.length === 1 ? 'habitación cargada' : 'habitaciones cargadas'}</b>
               <span>{lista.habitaciones.filter((h) => h.estado === 'por_verificar').length} por verificar</span>
               <span>{lista.habilitado ? 'Piloto activo' : 'Piloto apagado'}</span>
+            </section>
+            <section className="inv-lista" aria-labelledby="inv-control-titulo">
+              <h2 id="inv-control-titulo">Control de habitaciones</h2>
+              {lista.habilitado ? <button className="btn claro" type="button" disabled={guardando} onClick={() => configurar(false)}>Apagar control de habitaciones</button> : <>
+                <p className="ayuda">Para activarlo, primero asigná una categoría de referencia si querés (es opcional), confirmá todos los estados y ejecutá la vista previa. Las reservas y el check-in seguirán con el flujo actual mientras permanezca apagado.</p>
+                <label className="campo"><span className="etq">Cobertura revisada desde</span><input type="date" value={desde || lista.cobertura_desde || ''} onChange={e=>setDesde(e.target.value)}/></label>
+                <label className="campo"><span className="etq">Hasta (exclusivo)</span><input type="date" value={hasta || lista.cobertura_hasta_exclusiva || ''} onChange={e=>setHasta(e.target.value)}/></label>
+                <label className="campo"><span><input type="checkbox" checked={padronConfirmado} onChange={e=>setPadronConfirmado(e.target.checked)}/> Revisé el padrón físico completo y los estados.</span></label>
+                <label className="campo"><span><input type="checkbox" checked={reservasRevisadas} onChange={e=>setReservasRevisadas(e.target.checked)}/> Revisé las reservas y la cobertura del período.</span></label>
+                <button className="btn" type="button" disabled={guardando || !padronConfirmado || !reservasRevisadas || !(desde || lista.cobertura_desde) || !(hasta || lista.cobertura_hasta_exclusiva)} onClick={()=>configurar(true)}>{guardando ? 'Guardando…' : 'Activar control de habitaciones'}</button>
+              </>}
             </section>
             <section className="inv-lista" aria-labelledby="inv-reconciliar-titulo">
               <h2 id="inv-reconciliar-titulo">Revisar estados desde reservas y salidas</h2>
@@ -145,6 +187,8 @@ function Pantalla({ clave, salir }) {
                 {lista.habitaciones.map((h) => (
                   <li key={h.id} className="inv-row">
                     <div className="inv-row-titulo"><b>Hab. {h.habitacion}</b><span className={`inv-estado ${h.estado === 'por_verificar' ? 'pendiente' : ''}`}>{etiqueta[h.estado] ?? h.estado}</span></div>
+                    <label className="campo"><span className="etq">Categoría física de referencia (opcional)</span><select value={categorias[h.id] ?? h.categoria_referencia_id ?? ''} onChange={e=>setCategorias(x=>({...x,[h.id]:e.target.value}))}><option value="">Sin categoría</option>{(lista.categorias||[]).map(c=><option value={c.id} key={c.id}>{c.nombre}</option>)}</select></label>
+                    <button className="btn mini claro" type="button" disabled={guardando || String(categorias[h.id] ?? h.categoria_referencia_id ?? '')===String(h.categoria_referencia_id ?? '')} onClick={()=>guardarCategoria(h)}>Guardar categoría de referencia</button>
                     <small>{h.estado_por ? `Confirmado por ${h.estado_por} · ${fechaHora(h.estado_desde)}` : 'Sin confirmar'}</small>
                     <label className="campo">
                       <span className="etq">Estado observado</span>

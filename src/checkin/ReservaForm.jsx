@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { enfocarPrimerError } from './util.js';
-import { ahoraLocalAR, fechaHoraLocalARaISO } from './noches-operativas.js';
+import { ahoraLocalAR, fechaHoraLocalARaISO, nocheOperativa } from './noches-operativas.js';
 
 const MENSAJES = {
   habitacion: 'Escribí la habitación (hasta 12 letras o números).',
@@ -55,7 +55,7 @@ export const detalleTexto = (e) => [e.titular, e.categoria, nochesTexto(e.noches
 //     moneda, monto, sena, pago, fecha_sena, medio_pago } (ver cobro.js). Todo se puede corregir. No es una reserva que se corrige: no cambia los textos ni exige menos.
 //   monto = valor TOTAL de la habitación · pagoHotel = lo que pagó en el hotel (con seña es menos que el total; la seña es la diferencia)
 //   Un canal que no cobra (obra social) no pide monto: la reserva se guarda en 0 y se factura aparte.
-export default function ReservaForm({ inicial = null, prefill = null, medios, canales = [], categorias = [], onGuardar, onGuardarSoloHabitacion = null, texto = 'Guardar', alCancelar = null, llegadaRapida = false }) {
+export default function ReservaForm({ inicial = null, prefill = null, medios, canales = [], categorias = [], onGuardar, onGuardarSoloHabitacion = null, texto = 'Guardar', alCancelar = null, llegadaRapida = false, cargarHabitaciones = null }) {
   const id = useId();
   const opciones = inicial && inicial.medio_pago_id != null && !medios.some((m) => String(m.id) === String(inicial.medio_pago_id))
     ? [...medios, { id: inicial.medio_pago_id, nombre: inicial.medio_pago ? `${inicial.medio_pago} (ya no se ofrece)` : 'Medio de pago guardado (no disponible)' }]
@@ -80,6 +80,8 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
     canal: String(inicial?.canal_id ?? pf?.canal_id ?? (canales.find((c) => c.base) ?? canales[0])?.id ?? '')
   }));
   const [llegadaReal, setLlegadaReal] = useState(() => (llegadaRapida ? ahoraLocalAR() : ''));
+  const [habitacionesOpciones, setHabitacionesOpciones] = useState(null);
+  const [buscandoHabitaciones, setBuscandoHabitaciones] = useState(false);
   const canalElegido = opcionesCanal.find((c) => String(c.id) === v.canal);
   const cobra = canalElegido ? canalElegido.cobra !== false : true;
   // La categoría es obligatoria (mientras haya alguna en la lista), salvo al corregir una reserva vieja que nunca la tuvo.
@@ -106,6 +108,15 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
     </div>
   );
   const p = (k, extra = {}) => ({ id: `${id}-${k}`, value: v[k], onChange: cambia(k), disabled: enviando, 'aria-invalid': errores[k] ? 'true' : undefined, autoComplete: 'off', ...extra });
+  const isoLlegadaReal = llegadaRapida ? fechaHoraLocalARaISO(llegadaReal) : null;
+  const fechaParaHabitacion = llegadaRapida ? (isoLlegadaReal ? nocheOperativa(isoLlegadaReal) : '') : v.fecha;
+  useEffect(() => {
+    let vigente=true;
+    if(!cargarHabitaciones||!fechaParaHabitacion||!/^\d{1,3}$/.test(v.noches)||Number(v.noches)<1||Number(v.noches)>365){setHabitacionesOpciones(null);setBuscandoHabitaciones(false);return()=>{vigente=false}};
+    setBuscandoHabitaciones(true);
+    cargarHabitaciones(fechaParaHabitacion,Number(v.noches),null,llegadaRapida?false:true,inicial?.estadia_id??inicial?.id??null).then(r=>{if(vigente)setHabitacionesOpciones(r?.ok?r.habitaciones:[])}).catch(()=>{if(vigente)setHabitacionesOpciones([])}).finally(()=>{if(vigente)setBuscandoHabitaciones(false)});
+    return()=>{vigente=false};
+  },[cargarHabitaciones,fechaParaHabitacion,v.noches,inicial?.id,inicial?.estadia_id,llegadaRapida]);
   // Una fila de fichas para elegir una opción (categoría, canal, medio de pago).
   const fichas = (k, etq, lista, error, extra = null) => (
     <div className={`campo${error ? ' error' : ''}`}>
@@ -190,7 +201,12 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
 
   return (
     <form onSubmit={enviar} noValidate ref={form} className="reserva-form">
-      {campo('habitacion', 'Habitación', <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107', autoFocus: !inicial && !prefill, enterKeyHint: 'next' })} />)}
+      {campo('habitacion', 'Habitación', cargarHabitaciones ? <select {...p('habitacion')} required>
+        <option value="">{buscandoHabitaciones ? 'Buscando disponibilidad…' : 'Elegí una habitación'}</option>
+        {(habitacionesOpciones||[]).map(h=><option key={h.id} value={h.habitacion} disabled={!h.disponible}>
+          Hab. {h.habitacion}{h.categoria_referencia?` · ${h.categoria_referencia}`:''}{h.disponible?(h.estado==='falta_limpiar'?' · Falta limpiar antes del check-in':h.estado==='ocupada'?' · Ocupada hoy, libre para esas fechas':' · Disponible'):` · ${h.motivo==='reserva_conflicto'?'Se cruza con una reserva':h.motivo==='mantenimiento'?'Bloqueada por mantenimiento':'No disponible'}`}
+        </option>)}
+      </select> : <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107', autoFocus: !inicial && !prefill, enterKeyHint: 'next' })} />)}
       {opcionesCat.length > 0 && fichas('categoria', 'Categoría comercial vendida', opcionesCat, errores.categoria)}
       {campo('noches', 'Cantidad de noches', <input {...p('noches', { inputMode: 'numeric', maxLength: 3, placeholder: 'Ej. 4' })} />, 'Cuántas noches se queda. Con eso se calcula lo que sale cada noche.')}
       {campo('huespedes', 'Cantidad de huéspedes', <input {...p('huespedes', { inputMode: 'numeric', maxLength: 2, placeholder: 'Ej. 3' })} />, inicial ? 'Cuántas personas van a hacer el check-in en esta habitación.' : 'Cuántas personas van a hacer el check-in en esta habitación. La reserva queda abierta hasta que entren todos, así pueden llegar a distinta hora.')}

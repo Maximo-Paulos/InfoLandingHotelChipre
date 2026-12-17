@@ -162,6 +162,17 @@ export const adminAuditoria = (clave, limite = 40) => rpc('admin_checkin_auditor
 // Padrón físico preliminar: solo el dueño; no habilita ni altera la disponibilidad de Reservas.
 export const adminInventarioHabitaciones = (clave) => rpc('admin_inventario_habitaciones', { p_clave: clave });
 export const adminInventarioReconciliar = (clave) => rpc('admin_inventario_reconciliar', { p_clave: clave });
+export const adminInventarioConfigGuardar = (clave, habilitado, padron, reservas, desde, hasta) => rpc('admin_inventario_config_guardar', {
+  p_clave: clave, p_habilitado: habilitado, p_padron_confirmado: padron, p_reservas_revisadas: reservas,
+  p_cobertura_desde: desde || null, p_cobertura_hasta_exclusiva: hasta || null
+});
+export const adminInventarioCategoriaGuardar = (clave, id, categoria, motivo) => rpc('admin_inventario_categoria_guardar', {
+  p_clave: clave, p_id: id, p_categoria_id: categoria === '' ? null : Number(categoria), p_motivo: motivo || 'Etiqueta física descriptiva'
+});
+export const inventarioSelectorHabitaciones = (clave, desde, noches, excluirAnotada = null, excluirEstadia = null, reservaFutura = true) => rpc('inventario_selector_habitaciones', {
+  p_clave: clave, p_desde: desde, p_noches: Number(noches), p_excluir_estadia: excluirEstadia,
+  p_excluir_anotada: excluirAnotada, p_reserva_futura: Boolean(reservaFutura)
+});
 export const adminInventarioHabitacionGuardar = (clave, habitacion, estado = 'por_verificar', motivo = null) =>
   rpc('admin_inventario_habitacion_guardar', { p_clave: clave, p_habitacion: habitacion, p_estado: estado, p_motivo: motivo });
 export const adminInventarioHabitacionEstado = (clave, id, estado, motivo) =>
@@ -218,6 +229,10 @@ export const MENSAJES = {
   inventario_intervalo_invalido: 'No se pudo validar el intervalo solicitado.',
   inventario_apagado: 'El piloto de inventario está apagado. No se registró ningún cambio.',
   inventario_mantenimiento_abierto: 'Hay un mantenimiento grave abierto. Resolverlo no confirma la limpieza.',
+  inventario_requiere_reconciliacion: 'No se puede activar todavía: revisá el padrón, las reservas y la cobertura, y resolvé los cruces o números desconocidos.',
+  inventario_habitaciones_pendientes: 'Antes de activar, confirmá el estado de todas las habitaciones.',
+  inventario_intervalo_invalido: 'Elegí fechas y una estadía válida para revisar habitaciones.',
+  categoria_invalida: 'Elegí una categoría activa de Configuración o dejá la habitación sin categoría.',
   limpieza_salida_no_confirmada: 'La salida todavía no está registrada. No se puede confirmar la limpieza.',
   limpieza_habitacion_no_coincide: 'La habitación no coincide con la estadía.',
   limpieza_anterior_a_salida: 'La limpieza debe registrarse después de la salida.',

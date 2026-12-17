@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ACobrar, ventaDeHoy } from './Llegadas.jsx';
 import { leerMonto } from './ReservaForm.jsx';
 import { enfocarPrimerError } from './util.js';
@@ -25,7 +25,7 @@ const MENSAJES = {
 };
 const texto = (x) => (x == null ? '' : String(Number(x)).replace('.', ','));
 
-export default function AnotadaForm({ inicial = null, repetir = false, ingresoInicial = '', canales = [], categorias = [], cotizaciones = null, onGuardar, alCancelar }) {
+export default function AnotadaForm({ inicial = null, repetir = false, ingresoInicial = '', canales = [], categorias = [], cotizaciones = null, cargarHabitaciones = null, onGuardar, alCancelar }) {
   const id = useId();
   const opcionesCanal = inicial?.canal_id != null && !canales.some((c) => c.id === inicial.canal_id) ? [...canales, { id: inicial.canal_id, nombre: `${inicial.canal} (ya no se ofrece)`, cobra: inicial.canal_cobra !== false }] : canales;
   const opcionesCat = inicial?.categoria_id != null && !categorias.some((c) => c.id === inicial.categoria_id) ? [...categorias, { id: inicial.categoria_id, nombre: `${inicial.categoria} (ya no se ofrece)` }] : categorias;
@@ -39,6 +39,8 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
   const [errores, setErrores] = useState({});
   const [aviso, setAviso] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [habitacionesOpciones, setHabitacionesOpciones] = useState(null);
+  const [buscandoHabitaciones, setBuscandoHabitaciones] = useState(false);
   const form = useRef(null);
   const canalElegido = opcionesCanal.find((c) => String(c.id) === v.canal);
   const cobra = canalElegido ? canalElegido.cobra !== false : true;
@@ -46,6 +48,17 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
   const cambia = (k) => (e) => { setV((x) => ({ ...x, [k]: e.target.value })); setErrores((x) => ({ ...x, [k]: undefined })); };
   const elegir = (k, valor) => { setV((x) => ({ ...x, [k]: valor })); setErrores((x) => ({ ...x, [k]: undefined })); };
   const p = (k, extra = {}) => ({ id: `${id}-${k}`, value: v[k], onChange: cambia(k), disabled: enviando, 'aria-invalid': errores[k] ? 'true' : undefined, autoComplete: 'off', ...extra });
+  useEffect(() => {
+    let vigente = true;
+    if (!cargarHabitaciones || !v.ingreso || !/^[0-9]{1,3}$/.test(v.noches) || Number(v.noches) < 1 || Number(v.noches) > 365) {
+      setHabitacionesOpciones(null); setBuscandoHabitaciones(false); return () => { vigente = false; };
+    }
+    setBuscandoHabitaciones(true);
+    cargarHabitaciones(v.ingreso, Number(v.noches), inicial?.id ?? null).then(r => {
+      if (vigente) setHabitacionesOpciones(r?.ok ? r.habitaciones : []);
+    }).catch(() => { if (vigente) setHabitacionesOpciones([]); }).finally(() => { if (vigente) setBuscandoHabitaciones(false); });
+    return () => { vigente = false; };
+  }, [cargarHabitaciones, v.ingreso, v.noches, inicial?.id]);
   const campo = (k, etq, control, ayuda) => (
     <div className={`campo${errores[k] ? ' error' : ''}`}>
       <label htmlFor={`${id}-${k}`}>{etq}</label>
@@ -118,7 +131,12 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
       {campo('titular', 'A nombre de', <input {...p('titular', { maxLength: 60, placeholder: 'Ej. Juan Pérez', autoFocus: !inicial || repetir })} />, 'La persona que hizo la reserva: así la identifica recepción.')}
       {campo('ingreso', 'Fecha de ingreso', <input {...p('ingreso', { type: 'date' })} />)}
       <div className="fila-monto">
-        {campo('habitacion', 'Habitación', <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107' })} />)}
+        {campo('habitacion', 'Habitación', cargarHabitaciones ? <select {...p('habitacion')} required>
+          <option value="">{buscandoHabitaciones ? 'Buscando disponibilidad…' : 'Elegí una habitación'}</option>
+          {(habitacionesOpciones || []).map(h => <option key={h.id} value={h.habitacion} disabled={!h.disponible}>
+            Hab. {h.habitacion}{h.categoria_referencia ? ` · ${h.categoria_referencia}` : ''}{h.disponible ? (h.estado === 'falta_limpiar' ? ' · Falta limpiar antes del check-in' : h.estado === 'ocupada' ? ' · Ocupada hoy, libre para esas fechas' : ' · Disponible') : ` · ${h.motivo === 'reserva_conflicto' ? 'Se cruza con una reserva' : h.motivo === 'mantenimiento' ? 'Bloqueada por mantenimiento' : 'No disponible'}`}
+          </option>)}
+        </select> : <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107' })} />)}
         {campo('huespedes', 'Huéspedes', <input {...p('huespedes', { inputMode: 'numeric', maxLength: 2, placeholder: 'Ej. 3' })} />)}
       </div>
       {opcionesCat.length > 0 && fichas('categoria', 'Categoría comercial vendida', opcionesCat, errores.categoria)}

@@ -6,7 +6,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -99,11 +99,20 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const [resolucionExtension, setResolucionExtension] = useState(null);
   const [editandoMano, setEditandoMano] = useState(null); // un huésped cargado a mano al que el dueño le completa los datos
   const [fotos, setFotos] = useState(null);
+  const [inventarioActivo, setInventarioActivo] = useState(false);
   const [version, setVersion] = useState(0); // sube cuando algo cambia (se anotó, se hizo un check-in): la lista de próximas reservas se vuelve a pedir
   const ahora = useAhora(250);
   const reloj = useRef(null);
   const ultimoVencido = useRef(0);
   const duplicadaAvisada = useRef(''); // la habitación por la que ya se avisó «ya hay una reserva anotada»: a la segunda vez se crea igual
+
+  useEffect(() => {
+    let viva=true;
+    operacionesHabitaciones(clave).then(r=>{if(viva&&r?.ok)setInventarioActivo(Boolean(r.habilitado));}).catch(()=>{});
+    return()=>{viva=false};
+  },[clave]);
+  const cargarOpcionesHabitacion=useCallback((fecha,noches,excluirAnotada=null,reservaFutura=true,excluirEstadia=null)=>inventarioActivo
+    ?inventarioSelectorHabitaciones(clave,fecha,noches,excluirAnotada,excluirEstadia,reservaFutura):Promise.resolve(null),[clave,inventarioActivo]);
 
   useEffect(() => {
     if (!abrirRapida || estado?.activo == null) return;
@@ -747,13 +756,13 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       {rapida && (
         <Modal titulo="Reserva rápida (sin nombre)" onCerrar={() => setRapida(false)}>
           <p className="aclara">Cargá la habitación, las noches, los huéspedes y lo que se cobró. Recién ahí aparece el código. Los huéspedes entran de a uno y la reserva queda abierta hasta que estén todos.</p>
-          <ReservaForm medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} onGuardar={abrirReserva} texto="Generar códigos" llegadaRapida alCancelar={() => setRapida(false)} />
+          <ReservaForm medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={abrirReserva} texto="Generar códigos" llegadaRapida alCancelar={() => setRapida(false)} />
         </Modal>
       )}
 
       {anotando && (
         <Modal titulo={anotando === 'nueva' ? 'Anotar una reserva' : anotando.repetir ? 'Repetir la reserva' : `Reserva de ${anotando.titular}`} onCerrar={() => setAnotando(null)}>
-          <AnotadaForm inicial={anotando === 'nueva' ? null : anotando} repetir={!!anotando?.repetir} ingresoInicial={hoyAR()} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cotizaciones={cotizaciones} onGuardar={guardarAnotada} alCancelar={() => setAnotando(null)} />
+          <AnotadaForm inicial={anotando === 'nueva' ? null : anotando} repetir={!!anotando?.repetir} ingresoInicial={hoyAR()} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cotizaciones={cotizaciones} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={guardarAnotada} alCancelar={() => setAnotando(null)} />
         </Modal>
       )}
 
@@ -793,7 +802,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
 
       {editandoReserva && (
         <Modal titulo={`Corregir la reserva de la ${editandoReserva.habitacion}`} onCerrar={() => setEditandoReserva(null)}>
-          <ReservaForm inicial={editandoReserva} medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} onGuardar={guardarReserva} onGuardarSoloHabitacion={guardarSoloHabitacion} texto="Guardar cambios" alCancelar={() => setEditandoReserva(null)} />
+          <ReservaForm inicial={editandoReserva} medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={guardarReserva} onGuardarSoloHabitacion={guardarSoloHabitacion} texto="Guardar cambios" alCancelar={() => setEditandoReserva(null)} />
         </Modal>
       )}
 

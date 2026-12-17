@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
-import { adminAnotadaCancelar, adminAnotadaGuardar, adminAnotadas, adminCatalogos, textoCodigo } from '../checkin/checkinApi.js';
+import { adminAnotadaCancelar, adminAnotadaGuardar, adminAnotadas, adminCatalogos, adminInventarioHabitaciones, inventarioSelectorHabitaciones, textoCodigo } from '../checkin/checkinApi.js';
 import AnotadaForm from '../checkin/AnotadaForm.jsx';
 import { TarjetaLlegada, fechaCorta, ventaDeHoy } from '../checkin/Llegadas.jsx';
 import Modal from '../checkin/Modal.jsx';
@@ -29,6 +29,7 @@ function Contenido({ clave, salir }) {
   const [aviso, setAviso] = useState('');
   const [error, setError] = useState('');
   const [trabajando, setTrabajando] = useState(null);
+  const [inventarioActivo, setInventarioActivo] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -49,11 +50,15 @@ function Contenido({ clave, salir }) {
     let vivo = true;
     cargar();
     adminCatalogos(clave).then((r) => { if (vivo && r?.ok) setCatalogos({ categorias: r.categorias.filter((x) => x.activo), canales: r.canales.filter((x) => x.activo) }); }).catch(() => {});
+    adminInventarioHabitaciones(clave).then((r) => { if (vivo && r?.ok) setInventarioActivo(Boolean(r.habilitado)); }).catch(() => {});
     cargarCotizaciones().then((c) => { if (vivo) setCotizaciones(c); }).catch(() => { if (vivo) setCotizaciones(null); });
     return () => { vivo = false; };
   }, [clave, cargar]);
 
   const venta = ventaDeHoy(cotizaciones);
+  const cargarOpcionesHabitacion = useCallback((fecha, noches, excluir) => inventarioActivo
+    ? inventarioSelectorHabitaciones(clave, fecha, noches, excluir)
+    : Promise.resolve(null), [clave, inventarioActivo]);
 
   const guardar = async (r) => {
     const res = await adminAnotadaGuardar(clave, editando === 'nueva' ? null : editando.id, r);
@@ -160,7 +165,7 @@ function Contenido({ clave, salir }) {
 
       {editando && (
         <Modal titulo={editando === 'nueva' ? 'Anotar una reserva' : `Reserva de ${editando.titular}`} onCerrar={() => setEditando(null)}>
-          <AnotadaForm inicial={editando === 'nueva' ? null : editando} canales={catalogos.canales} categorias={catalogos.categorias} cotizaciones={cotizaciones} onGuardar={guardar} alCancelar={() => setEditando(null)} />
+          <AnotadaForm inicial={editando === 'nueva' ? null : editando} canales={catalogos.canales} categorias={catalogos.categorias} cotizaciones={cotizaciones} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={guardar} alCancelar={() => setEditando(null)} />
         </Modal>
       )}
     </div>
