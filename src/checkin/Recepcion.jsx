@@ -6,7 +6,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminEstadiaHabitacionMover, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCheckoutYAnotar, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminEstadiaHabitacionMover, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -24,6 +24,7 @@ import { paraUnir } from './hub.js';
 import Unificar from './Unificar.jsx';
 import Reservas from './Reservas.jsx';
 import Salidas from './Salidas.jsx';
+import RecambioExpress from './RecambioExpress.jsx';
 import { agruparCodigo, minSeg, useAhora } from './util.js';
 
 const CADA_MS = 3000;
@@ -95,6 +96,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const [cronologia, setCronologia] = useState(null); // { tipo: 'e' | 'a', id }: la reserva de la que se está viendo la cronología
   const [cobrando, setCobrando] = useState(null); // la extensión a la que se le registra un cobro: { salida, extension }
   const [completando, setCompletando] = useState(null); // la reserva vieja a la que el dueño le completa la salida
+  const [recambio, setRecambio] = useState(null); // dueño: confirmar salida real y crear nueva anotada en operación atómica
   const [extendiendo, setExtendiendo] = useState(null); // la reserva a la que se le están sumando noches (ventana «Extender estadía»)
   const [resolucionExtension, setResolucionExtension] = useState(null);
   const [editandoMano, setEditandoMano] = useState(null); // un huésped cargado a mano al que el dueño le completa los datos
@@ -260,6 +262,26 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       if (r.ok) await refrescar(); else setError(textoCodigo(r.error));
     } catch {
       setError('No se pudo conectar. Revisá tu conexión.');
+    }
+  };
+  const prepararRecambio = (s) => {
+    if (rol !== 'admin' || !inventarioActivo || s?.salida !== hoyAR() || s?.salio_en) return;
+    if (!window.confirm(`¿Confirmás que el huésped de la Hab. ${s.habitacion} ya se retiró físicamente? Todavía no se guardará nada: la salida real y la nueva reserva se registrarán juntas cuando completes y confirmes el formulario.`)) return;
+    setRecambio(s);
+  };
+  const guardarRecambio = async ({ motivo, reserva }) => {
+    if (!recambio || rol !== 'admin') return { ok: false, mensaje: 'Esta operación está reservada al dueño.' };
+    if (String(motivo ?? '').trim().length < 5) return { ok: false, mensaje: 'Contá brevemente el motivo (al menos 5 caracteres).' };
+    try {
+      const r = await adminEstadiaCheckoutYAnotar(clave, recambio.id, motivo.trim(), reserva);
+      if (!r?.ok) return { ok: false, mensaje: textoCodigo(r?.error) };
+      const room = r.habitacion ?? recambio.habitacion;
+      setRecambio(null); setError(''); setVersion(v => v + 1);
+      setAviso(`Salida registrada y reserva anotada para la Hab. ${room}. Queda pendiente de limpieza; no se hizo el check-in ni se entregó código.`);
+      await refrescar();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, mensaje: e?.name === 'RpcHttpError' ? `El servidor respondió HTTP ${e.status}. No se pudo confirmar; actualizá Salidas antes de volver a intentar.` : 'No se pudo confirmar el guardado. No des por registrada la salida; actualizá Salidas y revisá el estado antes de reintentar.' };
     }
   };
   // Reabre la misma reserva para continuar el check-in de quien llegó más tarde.
@@ -726,7 +748,8 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
         {vista === 'salidas' && (
           <Salidas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} trabajando={trabajando}
             onExtender={(s) => { setAviso(''); setExtendiendo(s); }} onMarcar={marcarSalida} onDeshacer={deshacerExtension} onCobrar={(s, extension) => { setAviso(''); setCobrando({ salida: s, extension }); }}
-            onAnularCobro={anularCobro} onCompletar={(s) => { setAviso(''); setCompletando(s); }} onCronologia={setCronologia} />
+            onAnularCobro={anularCobro} onCompletar={(s) => { setAviso(''); setCompletando(s); }} onCronologia={setCronologia}
+            onRecambio={inventarioActivo ? prepararRecambio : null} />
         )}
 
         {estado && vista === 'huespedes' && (
@@ -773,6 +796,12 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       {anotando && (
         <Modal titulo={anotando === 'nueva' ? 'Anotar una reserva' : anotando.repetir ? 'Repetir la reserva' : `Reserva de ${anotando.titular}`} onCerrar={() => setAnotando(null)}>
           <AnotadaForm inicial={anotando === 'nueva' ? null : anotando} repetir={!!anotando?.repetir} ingresoInicial={hoyAR()} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cotizaciones={cotizaciones} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={guardarAnotada} alCancelar={() => setAnotando(null)} />
+        </Modal>
+      )}
+
+      {recambio && rol === 'admin' && (
+        <Modal titulo={`Recambio de hoy · Hab. ${recambio.habitacion}`} onCerrar={() => setRecambio(null)}>
+          <RecambioExpress salida={recambio} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} onGuardar={guardarRecambio} onCerrar={() => setRecambio(null)} />
         </Modal>
       )}
 

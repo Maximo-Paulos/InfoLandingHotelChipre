@@ -25,12 +25,12 @@ const MENSAJES = {
 };
 const texto = (x) => (x == null ? '' : String(Number(x)).replace('.', ','));
 
-export default function AnotadaForm({ inicial = null, repetir = false, ingresoInicial = '', canales = [], categorias = [], cotizaciones = null, cargarHabitaciones = null, habitacionFija = false, ingresoFijo = false, onGuardar, alCancelar }) {
+export default function AnotadaForm({ inicial = null, repetir = false, ingresoInicial = '', habitacionInicial = '', canales = [], categorias = [], cotizaciones = null, cargarHabitaciones = null, habitacionFija = false, ingresoFijo = false, puedeGuardar = true, textoGuardar = null, onGuardar, alCancelar }) {
   const id = useId();
   const opcionesCanal = inicial?.canal_id != null && !canales.some((c) => c.id === inicial.canal_id) ? [...canales, { id: inicial.canal_id, nombre: `${inicial.canal} (ya no se ofrece)`, cobra: inicial.canal_cobra !== false }] : canales;
   const opcionesCat = inicial?.categoria_id != null && !categorias.some((c) => c.id === inicial.categoria_id) ? [...categorias, { id: inicial.categoria_id, nombre: `${inicial.categoria} (ya no se ofrece)` }] : categorias;
   const [v, setV] = useState(() => ({
-    titular: inicial?.titular ?? '', ingreso: inicial?.fecha_ingreso ?? ingresoInicial, noches: inicial ? String(inicial.noches) : '', habitacion: inicial?.habitacion ?? '',
+    titular: inicial?.titular ?? '', ingreso: inicial?.fecha_ingreso ?? ingresoInicial, noches: inicial ? String(inicial.noches) : '', habitacion: inicial?.habitacion ?? habitacionInicial,
     huespedes: inicial ? String(inicial.esperados) : '', categoria: inicial?.categoria_id != null ? String(inicial.categoria_id) : '',
     canal: String(inicial?.canal_id ?? (canales.find((c) => c.base) ?? canales[0])?.id ?? ''),
     efectivo: inicial && inicial.canal_cobra !== false ? texto(inicial.precio_efectivo) : '', transferencia: texto(inicial?.precio_transferencia), usd: texto(inicial?.precio_usd),
@@ -160,7 +160,7 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
       {campo('nota', 'Nota para recepción', <textarea {...p('nota', { rows: 3, maxLength: 500, placeholder: 'Ej. Llega a las 18 h, pide cama extra' })} />, 'Opcional: horario de llegada, pedidos, lo que tenga que saber recepción.')}
       {aviso && <p className="ed-error" role="alert">{aviso}</p>}
       <div className="btns modal-pie">
-        <button type="submit" className="btn" disabled={enviando}>{enviando ? 'Guardando…' : inicial && !repetir ? 'Guardar cambios' : 'Anotar reserva'}</button>
+        <button type="submit" className="btn" disabled={enviando || !puedeGuardar}>{enviando ? 'Guardando…' : textoGuardar ?? (inicial && !repetir ? 'Guardar cambios' : 'Anotar reserva')}</button>
         <button type="button" className="btn claro" onClick={alCancelar} disabled={enviando}>Cancelar</button>
       </div>
     </form>

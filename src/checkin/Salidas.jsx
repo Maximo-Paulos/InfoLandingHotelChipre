@@ -23,7 +23,7 @@ const reservas = (n) => `${n} ${n === 1 ? 'reserva' : 'reservas'}`;
 //   clave: la sesión · version: sube cuando algo cambió y la lista se vuelve a pedir · salir(): si la sesión ya no vale · dueno: puede deshacer/anular/completar
 //   onExtender(salida) · onMarcar(salida, salio) · onDeshacer(extension, salida, anular) · onCobrar(salida, extension) · onAnularCobro(cobro, salida, anular) · onCompletar(salida) · onCronologia({ tipo: 'e', id })
 //   trabajando: el id de la reserva a la que se le está haciendo algo
-export default function Salidas({ clave, version = 0, salir, dueno = false, trabajando = null, onExtender, onMarcar, onDeshacer, onCobrar, onAnularCobro, onCompletar, onCronologia }) {
+export default function Salidas({ clave, version = 0, salir, dueno = false, trabajando = null, onExtender, onMarcar, onDeshacer, onCobrar, onAnularCobro, onCompletar, onCronologia, onRecambio }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
@@ -186,6 +186,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           </div>}
           <small className="sal-correccion-ayuda">Recepción puede corregir durante los primeros 10 minutos. Después, solo el dueño y con motivo; cada cambio queda en Cronología.</small>
           {!salio && !sinFecha && <button type="button" className="btn mini" onClick={() => onExtender(s)} disabled={ocupado}>Extender estadía</button>}
+          {!salio && !sinFecha && dueno && s.salida === datos?.hoy && onRecambio && <button type="button" className="btn mini claro" onClick={() => onRecambio(s)} disabled={ocupado}>Anotar recambio de hoy</button>}
           {!salio && sinFecha && dueno && <button type="button" className="btn mini" onClick={() => onCompletar(s)} disabled={ocupado}>Completar salida</button>}
           {!salio && sinFecha && !dueno && <small className="sal-solo-dueno">El dueño puede completar la salida.</small>}
           {!salio && <button type="button" className="btn mini claro" onClick={() => onMarcar(s, true)} disabled={ocupado}>{ocupado ? 'Un momento…' : 'Ya salió'}</button>}
