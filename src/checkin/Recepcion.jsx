@@ -6,7 +6,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminEstadiaHabitacionMover, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -607,7 +607,12 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       if (cambioOtrosCampos(r)) {
         return { ok: false, mensaje: 'Cambiaste la habitación y otros datos. Para evitar un guardado parcial, primero elegí «Guardar solo habitación». Los demás cambios siguen en el formulario.' };
       }
-      const res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, r.habitacion);
+      let res;
+      if (inventarioActivo && rol === 'admin') {
+        const motivo = window.prompt('Para mover esta estadía activa, escribí el motivo (mínimo 5 caracteres). No se cambia el check-out, los pagos ni la identidad de la reserva.');
+        if (motivo == null) return { ok: false, mensaje: 'Movimiento cancelado.' };
+        res = await adminEstadiaHabitacionMover(clave, editandoReserva.id, r.habitacion, motivo.trim());
+      } else res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, r.habitacion);
       if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
       setEditandoReserva(null);
       setVersion((v) => v + 1);
@@ -621,7 +626,12 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     return { ok: true };
   };
   const guardarSoloHabitacion = async ({ habitacion }) => {
-    const res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, habitacion);
+    let res;
+    if (inventarioActivo && rol === 'admin') {
+      const motivo = window.prompt('Para mover esta estadía activa, escribí el motivo (mínimo 5 caracteres). No se cambia el check-out, los pagos ni la identidad de la reserva.');
+      if (motivo == null) return { ok: false, mensaje: 'Movimiento cancelado.' };
+      res = await adminEstadiaHabitacionMover(clave, editandoReserva.id, habitacion, motivo.trim());
+    } else res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, habitacion);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
     setEditandoReserva((anterior) => anterior ? { ...anterior, habitacion: res.habitacion ?? habitacion } : anterior);
     setVersion((v) => v + 1);

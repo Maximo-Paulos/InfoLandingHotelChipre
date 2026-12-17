@@ -173,6 +173,9 @@ export const inventarioSelectorHabitaciones = (clave, desde, noches, excluirAnot
   p_clave: clave, p_desde: desde, p_noches: Number(noches), p_excluir_estadia: excluirEstadia,
   p_excluir_anotada: excluirAnotada, p_reserva_futura: Boolean(reservaFutura)
 });
+export const adminEstadiaHabitacionMover = (clave, estadia, habitacion, motivo) => rpc('admin_estadia_habitacion_mover', {
+  p_clave: clave, p_estadia_id: estadia, p_habitacion_destino: habitacion, p_motivo: motivo
+});
 export const adminInventarioHabitacionGuardar = (clave, habitacion, estado = 'por_verificar', motivo = null) =>
   rpc('admin_inventario_habitacion_guardar', { p_clave: clave, p_habitacion: habitacion, p_estado: estado, p_motivo: motivo });
 export const adminInventarioHabitacionEstado = (clave, id, estado, motivo) =>

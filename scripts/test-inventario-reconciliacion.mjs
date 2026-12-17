@@ -14,7 +14,7 @@ try {
       ('R-LIMPIA',0,'ARS',1,current_date,'fixture',0,1,1,1,'${day}'::date-1,now()-interval '1 day'),
       ('R-CONFLICTO',0,'ARS',1,current_date,'fixture',0,1,1,1,'${day}',now()),
       ('R-CONFLICTO',0,'ARS',1,current_date,'fixture',0,1,1,1,'${day}',now());
-    update private.estadias set salio_en=now()-interval '2 hours' where habitacion in ('R-SUCIA','R-LIMPIA');
+    update private.estadias set salio_en=clock_timestamp() where habitacion in ('R-SUCIA','R-LIMPIA');
     insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
       select id,'{}'::jsonb,'{"aceptado":true}'::jsonb,habitacion,id from private.estadias where habitacion in ('R-OCUPADA','R-CONFLICTO');
     insert into private.habitaciones_limpiezas(habitacion_id,estadia_id,salida_verificada_en,limpiada_en,limpiada_por)
