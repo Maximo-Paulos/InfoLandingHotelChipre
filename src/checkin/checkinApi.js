@@ -46,6 +46,8 @@ export const adminAnotadas = (clave) => rpc('admin_anotadas', { p_clave: clave }
 export const adminAnotadaGuardar = (clave, id, r) => rpc('admin_anotada_guardar', { p_clave: clave, p_id: id, ...deAnotada(r) });
 // Recepción también anota y corrige (por ejemplo, al que llega de la calle sin reserva: a su nombre, con el monto, y sigue con el check-in). Cancelar es solo del dueño.
 export const recepcionAnotadaGuardar = (clave, id, r) => rpc('recepcion_anotada_guardar', { p_clave: clave, p_id: id, ...deAnotada(r) });
+// Recambio owner-only y atómico: registra la salida real y crea una anotada sin huéspedes/check-in.
+export const adminEstadiaCheckoutYAnotar = (clave, estadia, motivo, r) => rpc('admin_estadia_checkout_y_anotar', { p_clave: clave, p_estadia_id: estadia, p_motivo: motivo, ...deAnotada(r) });
 // «Próximas reservas» de recepción: todas las anotadas que esperan al huésped (cerca o lejos), cada una con si ya se puede hacer su check-in.
 export const recepcionProximas = (clave) => rpc('recepcion_proximas', { p_clave: clave });
 // Cierra a mano una reserva a la que ya ingresó al menos un huésped y el resto no va a venir. Reabrirla es solo del dueño.

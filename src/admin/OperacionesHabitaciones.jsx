@@ -25,6 +25,16 @@ export default function OperacionesHabitaciones(){
     {error&&<p className="ed-error" role="alert">{error}</p>}{ok&&<p className="ed-ok" role="status">{ok}</p>}
     {datos&&!datos.habilitado&&<div className="inv-aviso"><b>Piloto apagado</b><p>Esta sección no registra cambios ni modifica el flujo habitual. El dueño debe reconciliar el padrón, las reservas y la cobertura antes de habilitarlo.</p></div>}
     {datos&&datos.habilitado&&<>
+      <section aria-labelledby="ops-room-grid-title">
+        <h2 id="ops-room-grid-title">Estado de habitaciones</h2>
+        <p className="ayuda">Vista rápida del estado físico actual. «Lista» significa que limpieza la habilitó; las reservas futuras se revisan aparte antes de asignar.</p>
+        {(()=>{const states=[['ocupada','Ocupadas'],['lista','Listas'],['falta_limpiar','Falta limpiar'],['fuera_servicio','Bloqueadas'],['por_verificar','Por revisar']];const rooms=[...datos.habitaciones].sort((a,b)=>a.habitacion.localeCompare(b.habitacion,undefined,{numeric:true}));return <>
+          <div className="ops-room-resumen">{states.map(([id,label])=><span key={id}><b>{rooms.filter(h=>h.estado===id).length}</b> {label.toLowerCase()}</span>)}</div>
+          <div className="ops-room-grid" role="list" aria-label="Habitaciones por estado">
+            {rooms.map(h=><article role="listitem" className={`ops-room-tile estado-${h.estado}`} key={h.id} aria-label={`Habitación ${h.habitacion}: ${states.find(x=>x[0]===h.estado)?.[1]||h.estado}`}><b>{h.habitacion}</b><span>{states.find(x=>x[0]===h.estado)?.[1]||h.estado}</span></article>)}
+          </div>
+        </>})()}
+      </section>
       {datos.prioridades.length>0&&<section><h2>Prioridad de limpieza</h2><p className="ayuda">Entrada prevista el mismo día; la reserva solo guarda la fecha, no una hora.</p>{datos.prioridades.map((x,i)=><article className="ops-item" key={i}><b>Hab. {x.habitacion}</b><p>{x.salida_registrada?'Salida registrada · falta limpiar':'Sigue ocupada · no limpiar todavía'}</p><small>Hora de entrada no informada</small></article>)}</section>}
       <section><h2>Falta limpiar</h2>{!datos.limpiezas_pendientes.length&&<p className="ayuda">No hay salidas registradas pendientes.</p>}{datos.limpiezas_pendientes.map(x=><article className="ops-item" key={x.estadia_id}><b>Hab. {x.habitacion}</b><p>Salida confirmada · {fecha(x.salida)}</p><label className="campo"><span className="etq">Nota opcional</span><input maxLength={300} value={nota[x.estadia_id]||''} onChange={e=>setNota({...nota,[x.estadia_id]:e.target.value})}/></label><button className="btn" disabled={busy} onClick={()=>limpiar(x.estadia_id)}>Confirmar habitación limpia</button></article>)}</section>
       <section><h2>Incidentes y mantenimiento</h2><p className="ayuda">Los incidentes no mueven ni cancelan reservas. El vencimiento no confirma reparación; resolver un bloqueo tampoco confirma limpieza.</p>

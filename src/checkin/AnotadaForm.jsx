@@ -25,7 +25,7 @@ const MENSAJES = {
 };
 const texto = (x) => (x == null ? '' : String(Number(x)).replace('.', ','));
 
-export default function AnotadaForm({ inicial = null, repetir = false, ingresoInicial = '', canales = [], categorias = [], cotizaciones = null, cargarHabitaciones = null, onGuardar, alCancelar }) {
+export default function AnotadaForm({ inicial = null, repetir = false, ingresoInicial = '', canales = [], categorias = [], cotizaciones = null, cargarHabitaciones = null, habitacionFija = false, ingresoFijo = false, onGuardar, alCancelar }) {
   const id = useId();
   const opcionesCanal = inicial?.canal_id != null && !canales.some((c) => c.id === inicial.canal_id) ? [...canales, { id: inicial.canal_id, nombre: `${inicial.canal} (ya no se ofrece)`, cobra: inicial.canal_cobra !== false }] : canales;
   const opcionesCat = inicial?.categoria_id != null && !categorias.some((c) => c.id === inicial.categoria_id) ? [...categorias, { id: inicial.categoria_id, nombre: `${inicial.categoria} (ya no se ofrece)` }] : categorias;
@@ -129,14 +129,14 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
   return (
     <form onSubmit={enviar} noValidate ref={form} className="reserva-form">
       {campo('titular', 'A nombre de', <input {...p('titular', { maxLength: 60, placeholder: 'Ej. Juan Pérez', autoFocus: !inicial || repetir })} />, 'La persona que hizo la reserva: así la identifica recepción.')}
-      {campo('ingreso', 'Fecha de ingreso', <input {...p('ingreso', { type: 'date' })} />)}
+      {campo('ingreso', 'Fecha de ingreso', <input {...p('ingreso', { type: 'date', readOnly: ingresoFijo })} />)}
       <div className="fila-monto">
         {campo('habitacion', 'Habitación', cargarHabitaciones ? <select {...p('habitacion')} required>
           <option value="">{buscandoHabitaciones ? 'Buscando disponibilidad…' : 'Elegí una habitación'}</option>
           {(habitacionesOpciones || []).map(h => <option key={h.id} value={h.habitacion} disabled={!h.disponible}>
             Hab. {h.habitacion}{h.categoria_referencia ? ` · ${h.categoria_referencia}` : ''}{h.disponible ? (h.estado === 'falta_limpiar' ? ' · Falta limpiar antes del check-in' : h.estado === 'ocupada' ? ' · Ocupada hoy, libre para esas fechas' : ' · Disponible') : ` · ${h.motivo === 'reserva_conflicto' ? 'Se cruza con una reserva' : h.motivo === 'mantenimiento' ? 'Bloqueada por mantenimiento' : 'No disponible'}`}
           </option>)}
-        </select> : <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107' })} />)}
+        </select> : <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107', readOnly: habitacionFija })} />)}
         {campo('huespedes', 'Huéspedes', <input {...p('huespedes', { inputMode: 'numeric', maxLength: 2, placeholder: 'Ej. 3' })} />)}
       </div>
       {opcionesCat.length > 0 && fichas('categoria', 'Categoría comercial vendida', opcionesCat, errores.categoria)}
