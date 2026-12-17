@@ -164,9 +164,10 @@ export const adminAuditoria = (clave, limite = 40) => rpc('admin_checkin_auditor
 // Padrón físico preliminar: solo el dueño; no habilita ni altera la disponibilidad de Reservas.
 export const adminInventarioHabitaciones = (clave) => rpc('admin_inventario_habitaciones', { p_clave: clave });
 export const adminInventarioReconciliar = (clave) => rpc('admin_inventario_reconciliar', { p_clave: clave });
-export const adminInventarioConfigGuardar = (clave, habilitado, padron, reservas, desde, hasta) => rpc('admin_inventario_config_guardar', {
+export const adminInventarioConfigGuardar = (clave, habilitado, padron, reservas, desde, hasta, porVerificarRevisado = false) => rpc('admin_inventario_config_guardar', {
   p_clave: clave, p_habilitado: habilitado, p_padron_confirmado: padron, p_reservas_revisadas: reservas,
-  p_cobertura_desde: desde || null, p_cobertura_hasta_exclusiva: hasta || null
+  p_cobertura_desde: desde || null, p_cobertura_hasta_exclusiva: hasta || null,
+  p_por_verificar_revisado: porVerificarRevisado
 });
 export const adminInventarioCategoriaGuardar = (clave, id, categoria, motivo) => rpc('admin_inventario_categoria_guardar', {
   p_clave: clave, p_id: id, p_categoria_id: categoria === '' ? null : Number(categoria), p_motivo: motivo || 'Etiqueta física descriptiva'
@@ -223,6 +224,7 @@ export const MENSAJES = {
   inventario_activo_requiere_estado: 'Con el inventario activo, una habitación nueva no puede quedar Por verificar.',
   inventario_reserva_conflicto: 'La extensión se cruza con una reserva vigente. No se guardó ningún cambio.',
   inventario_limpieza_pendiente: 'La habitación todavía requiere una salida confirmada y limpieza posterior.',
+  inventario_pendientes_sin_confirmar: 'Antes de activar, revisá y reconocé las habitaciones que seguirán “Por verificar”; no se podrán asignar ni entregar.',
   inventario_mantenimiento: 'La habitación tiene un bloqueo de mantenimiento para esas fechas.',
   inventario_cobertura_desconocida: 'No se puede verificar la disponibilidad fuera del período conciliado.',
   inventario_estado_desconocido: 'El estado de la habitación todavía no está confirmado.',

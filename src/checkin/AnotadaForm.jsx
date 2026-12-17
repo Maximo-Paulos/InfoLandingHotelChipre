@@ -59,6 +59,7 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
     }).catch(() => { if (vigente) setHabitacionesOpciones([]); }).finally(() => { if (vigente) setBuscandoHabitaciones(false); });
     return () => { vigente = false; };
   }, [cargarHabitaciones, v.ingreso, v.noches, inicial?.id]);
+  const habitacionSeleccionada = habitacionesOpciones?.find((h) => String(h.habitacion).replace(/\s+/g, ' ').trim().toLocaleUpperCase('es-AR') === v.habitacion.replace(/\s+/g, ' ').trim().toLocaleUpperCase('es-AR'));
   const campo = (k, etq, control, ayuda) => (
     <div className={`campo${errores[k] ? ' error' : ''}`}>
       <label htmlFor={`${id}-${k}`}>{etq}</label>
@@ -108,6 +109,7 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
     }
     if (v.nota.length > 500) err.nota = MENSAJES.nota;
     if (Object.keys(err).length) { setErrores(err); setAviso('Revisá los campos marcados en rojo.'); enfocarPrimerError(form.current); return; }
+    if (habitacionSeleccionada?.estado === 'falta_limpiar' && !window.confirm(`La Hab. ${hab} todavía falta limpiar. Podés anotar la reserva, pero no se podrá hacer el check-in ni entregar la habitación hasta que limpieza la marque como lista. ¿Querés continuar?`)) return;
     setEnviando(true);
     setAviso('');
     try {

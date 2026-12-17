@@ -110,6 +110,7 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
   const p = (k, extra = {}) => ({ id: `${id}-${k}`, value: v[k], onChange: cambia(k), disabled: enviando, 'aria-invalid': errores[k] ? 'true' : undefined, autoComplete: 'off', ...extra });
   const isoLlegadaReal = llegadaRapida ? fechaHoraLocalARaISO(llegadaReal) : null;
   const fechaParaHabitacion = llegadaRapida ? (isoLlegadaReal ? nocheOperativa(isoLlegadaReal) : '') : v.fecha;
+  const habitacionSeleccionada = habitacionesOpciones?.find((h) => normalizarHabitacionFormulario(h.habitacion) === normalizarHabitacionFormulario(v.habitacion));
   useEffect(() => {
     let vigente=true;
     if(!cargarHabitaciones||!fechaParaHabitacion||!/^\d{1,3}$/.test(v.noches)||Number(v.noches)<1||Number(v.noches)>365){setHabitacionesOpciones(null);setBuscandoHabitaciones(false);return()=>{vigente=false}};
@@ -151,6 +152,7 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
     if (!v.fecha) err.fecha_cobro = MENSAJES.fecha_cobro;
     if (cobra && !opciones.some((m) => String(m.id) === v.medio_pago)) err.medio_pago = MENSAJES.medio_pago;
     if (Object.keys(err).length) { setErrores(err); setAviso('Revisá los campos marcados en rojo.'); enfocarPrimerError(form.current); return; }
+    if (habitacionSeleccionada?.estado === 'falta_limpiar' && !window.confirm(`La Hab. ${hab} todavía falta limpiar. Podés guardar la reserva, pero no se podrá hacer el check-in ni entregar la habitación hasta que limpieza la marque como lista. ¿Querés continuar?`)) return;
     setEnviando(true);
     setAviso('');
     try {

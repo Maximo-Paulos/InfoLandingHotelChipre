@@ -39,6 +39,7 @@ function Pantalla({ clave, salir }) {
   const [hasta, setHasta] = useState('');
   const [padronConfirmado, setPadronConfirmado] = useState(false);
   const [reservasRevisadas, setReservasRevisadas] = useState(false);
+  const [pendientesRevisados, setPendientesRevisados] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -90,7 +91,8 @@ function Pantalla({ clave, salir }) {
       const r = await adminInventarioConfigGuardar(clave, habilitado,
         habilitado ? padronConfirmado : Boolean(lista?.padron_confirmado),
         habilitado ? reservasRevisadas : Boolean(lista?.reservas_revisadas),
-        desde || lista?.cobertura_desde || '', hasta || lista?.cobertura_hasta_exclusiva || '');
+        desde || lista?.cobertura_desde || '', hasta || lista?.cobertura_hasta_exclusiva || '',
+        habilitado ? pendientesRevisados : false);
       if (!r.ok) { setError(textoCodigo(r.error)); return; }
       setAviso(habilitado ? 'Inventario activado. Los cambios se validan para cada reserva.' : 'Inventario apagado. El padrón y los registros se conservaron.');
       setReconciliacion(null); await cargar();
@@ -146,7 +148,8 @@ function Pantalla({ clave, salir }) {
                 <label className="campo"><span className="etq">Hasta (exclusivo)</span><input type="date" value={hasta || lista.cobertura_hasta_exclusiva || ''} onChange={e=>setHasta(e.target.value)}/></label>
                 <label className="campo"><span><input type="checkbox" checked={padronConfirmado} onChange={e=>setPadronConfirmado(e.target.checked)}/> Revisé el padrón físico completo y los estados.</span></label>
                 <label className="campo"><span><input type="checkbox" checked={reservasRevisadas} onChange={e=>setReservasRevisadas(e.target.checked)}/> Revisé las reservas y la cobertura del período.</span></label>
-                <button className="btn" type="button" disabled={guardando || !padronConfirmado || !reservasRevisadas || !(desde || lista.cobertura_desde) || !(hasta || lista.cobertura_hasta_exclusiva)} onClick={()=>configurar(true)}>{guardando ? 'Guardando…' : 'Activar control de habitaciones'}</button>
+                {lista.habitaciones.some(h => h.estado === 'por_verificar') && <label className="campo"><span><input type="checkbox" checked={pendientesRevisados} onChange={e=>setPendientesRevisados(e.target.checked)}/> Revisé las habitaciones “Por verificar”. Seguirán bloqueadas para asignar y no se podrán entregar hasta confirmar su estado.</span></label>}
+                <button className="btn" type="button" disabled={guardando || !padronConfirmado || !reservasRevisadas || (lista.habitaciones.some(h => h.estado === 'por_verificar') && !pendientesRevisados) || !(desde || lista.cobertura_desde) || !(hasta || lista.cobertura_hasta_exclusiva)} onClick={()=>configurar(true)}>{guardando ? 'Guardando…' : 'Activar control de habitaciones'}</button>
               </>}
             </section>
             <section className="inv-lista" aria-labelledby="inv-reconciliar-titulo">
