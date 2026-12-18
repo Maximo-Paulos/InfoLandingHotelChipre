@@ -164,6 +164,7 @@ export const adminAuditoria = (clave, limite = 40) => rpc('admin_checkin_auditor
 // Padrón físico preliminar: solo el dueño; no habilita ni altera la disponibilidad de Reservas.
 export const adminInventarioHabitaciones = (clave) => rpc('admin_inventario_habitaciones', { p_clave: clave });
 export const adminInventarioReconciliar = (clave) => rpc('admin_inventario_reconciliar', { p_clave: clave });
+export const adminInventarioOcupadasInicialAplicar = (clave, motivo) => rpc('admin_inventario_ocupadas_inicial_aplicar', { p_clave: clave, p_motivo: motivo });
 export const adminInventarioConfigGuardar = (clave, habilitado, padron, reservas, desde, hasta, porVerificarRevisado = false) => rpc('admin_inventario_config_guardar', {
   p_clave: clave, p_habilitado: habilitado, p_padron_confirmado: padron, p_reservas_revisadas: reservas,
   p_cobertura_desde: desde || null, p_cobertura_hasta_exclusiva: hasta || null,
@@ -221,6 +222,8 @@ export const MENSAJES = {
   habitacion_duplicada: 'Ese número ya está en el padrón.',
   estado_invalido: 'Elegí un estado válido.',
   motivo_obligatorio: 'Contá brevemente por qué confirmás este estado (al menos 5 caracteres).',
+  estado_derivado_requiere_evidencia: 'La ocupación y la falta de limpieza se derivan de movimientos registrados; no se cambian al dar de alta la habitación ni con un estado manual.',
+  inventario_checkin_real_requiere_salida: 'Hay un check-in real sin salida registrada. La habitación no se puede marcar libre ni volver a Por verificar.',
   inventario_activo_requiere_estado: 'Con el inventario activo, una habitación nueva no puede quedar Por verificar.',
   inventario_reserva_conflicto: 'La extensión se cruza con una reserva vigente. No se guardó ningún cambio.',
   inventario_limpieza_pendiente: 'La habitación todavía requiere una salida confirmada y limpieza posterior.',

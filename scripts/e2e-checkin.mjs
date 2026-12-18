@@ -2379,6 +2379,158 @@ await seccion('26. Recambio del dueño: confirmar, cancelar y esperar limpieza (
   await owner.ctx.close();
 });
 
+await seccion('27. Movimiento visual de habitación: dueño confirma, recepción no puede y RPC revalida (fixtures)', async () => {
+  await reiniciar();
+  await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const offset = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const ayer = offset(hoy, -1);
+  const pasado = offset(hoy, 2);
+  const canal = (await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo'")).id;
+  const categoria = (await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble'")).id;
+  await back.exec("insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values " +
+    "('731','ocupada',now(),'Fixture'),('732','lista',now(),'Fixture')," +
+    "('733','lista',now(),'Fixture'),('734','lista',now(),'Fixture'),('735','lista',now(),'Fixture');" +
+    " insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)" +
+    " values('731',50000,'ARS',2,current_date,'Fixture QA',50000,1,3," + canal + "," + categoria + ",'" + ayer + "','" + hoy + " 02:00:00-03');" +
+    " insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)" +
+    " select 62701,'{\"nombre\":\"QA\",\"apellido\":\"Mover\"}'::jsonb,'{\"aceptado\":true}'::jsonb,'731',id from private.estadias where habitacion='731';" +
+    " insert into private.reservas_anotadas(cargado_por,titular,fecha_ingreso,noches,habitacion,categoria_id,canal_id,huespedes_esperados,precio_efectivo,sena)" +
+    " values('Fixture QA','QA conflicto primera noche','" + ayer + "',1,'735'," + categoria + "," + canal + ",1,50000,0);" +
+    " update private.inventario_config set habilitado=true,padron_confirmado=true,reservas_revisadas=true,cobertura_desde='" + offset(hoy, -3) + "',cobertura_hasta_exclusiva='" + pasado + "'::date+20 where id=1;");
+  const stay = (await sql1("select id from private.estadias where habitacion='731'")).id;
+  const before = await sql1("select id,habitacion,monto::numeric monto,pago_hotel::numeric pagado,noches from private.estadias where id=$1", [stay]);
+
+  const reception = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await recepcionLogin(reception.page);
+  await reception.page.goto(BASE + '#/recepcion/salidas');
+  await reception.page.getByRole('tab', { name: /Próximas/ }).tap();
+  const recCard = reception.page.locator('.sal-card', { hasText: '731' });
+  await recCard.waitFor();
+  ok(await recCard.getByRole('button', { name: 'Mover habitación' }).count() === 0, 'recepción no ve el traslado owner-only');
+  await reception.ctx.close();
+
+  const owner = await contexto({ viewport: { width: 1440, height: 900 } });
+  await entrarAdmin(owner.page, '#/recepcion/salidas');
+  await owner.page.getByRole('tab', { name: /Próximas/ }).click();
+  let card = owner.page.locator('.sal-card', { hasText: '731' });
+  await card.waitFor();
+  const moveButton = card.getByRole('button', { name: 'Mover habitación' });
+  ok(await moveButton.isVisible(), 'el dueño ve Mover habitación solo con inventario activo y check-in existente');
+  await moveButton.click();
+  let panel = owner.page.locator('.sal-mover-panel');
+  await panel.waitFor();
+  await panel.getByRole('button', { name: /Elegir Hab\. 733/ }).waitFor();
+  ok(await panel.getByRole('button', { name: /Elegir Hab\. 735/ }).count() === 0,
+    'el selector excluye un conflicto en la noche operativa anterior a la fecha real de llegada');
+  const dragSource = panel.locator('.sal-mover-ficha');
+  const dragTarget = panel.getByRole('button', { name: /Elegir Hab. 733/ });
+  await dragSource.dragTo(dragTarget);
+  ok(await panel.getByLabel('Habitación destino').inputValue() === '733', 'en escritorio, arrastrar solo selecciona el destino; no guarda');
+  await panel.getByLabel('Motivo del cambio').fill('Fixture: seleccionar destino');
+  owner.page.once('dialog', (d) => d.dismiss());
+  await panel.getByRole('button', { name: 'Confirmar movimiento' }).click();
+  ok((await sql1("select habitacion from private.estadias where id=$1", [stay])).habitacion === '731', 'cancelar la confirmación no mueve la reserva');
+
+  await panel.getByLabel('Habitación destino').selectOption('732');
+  await panel.getByLabel('Motivo del cambio').fill('Fixture: cambio autorizado');
+  owner.page.once('dialog', (d) => d.accept());
+  await panel.getByRole('button', { name: 'Confirmar movimiento' }).click();
+  await panel.waitFor({ state: 'detached' });
+  let moved = await sql1("select id,habitacion,monto::numeric monto,pago_hotel::numeric pagado,noches from private.estadias where id=$1", [stay]);
+  ok(moved.id === before.id && moved.habitacion === '732' && Number(moved.monto) === Number(before.monto)
+    && Number(moved.pagado) === Number(before.pagado) && moved.noches === before.noches,
+    'el movimiento usa la misma estadía y preserva tarifa, pago y noches');
+  const movedGuests = await sql1("select count(*)::int n from private.checkins where estadia_id=$1 and habitacion='732'", [stay]);
+  ok(movedGuests.n === 1, 'los check-ins permanecen vinculados a la misma reserva y habitación nueva');
+  const moveEvents = await sql1("select count(*)::int n from private.habitaciones_eventos where tipo='reserva' and nuevo->>'estadia_id'=$1", [String(stay)]);
+  ok(moveEvents.n === 2, 'el movimiento deja auditoría en origen y destino');
+
+  const mobile = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await entrarAdmin(mobile.page, '#/recepcion/salidas');
+  await mobile.page.getByRole('tab', { name: /Próximas/ }).tap();
+  card = mobile.page.locator('.sal-card', { hasText: '732' });
+  await card.waitFor();
+  await card.getByRole('button', { name: 'Mover habitación' }).tap();
+  panel = mobile.page.locator('.sal-mover-panel');
+  await panel.waitFor();
+  await panel.getByLabel('Habitación destino').selectOption('733');
+  await panel.getByLabel('Motivo del cambio').fill('Fixture: selección móvil');
+  await mobile.page.setViewportSize({ width: 320, height: 700 });
+  await sinDesborde(mobile.page, 'reasignación móvil a 320px');
+  mobile.page.once('dialog', (d) => d.accept());
+  await panel.getByRole('button', { name: 'Confirmar movimiento' }).tap();
+  await panel.waitFor({ state: 'detached' });
+  moved = await sql1("select habitacion from private.estadias where id=$1", [stay]);
+  ok(moved.habitacion === '733', 'en móvil el selector accesible confirma el mismo traslado protegido');
+
+  await mobile.page.setViewportSize({ width: 390, height: 844 });
+  await mobile.page.getByRole('tab', { name: /Próximas/ }).tap();
+  card = mobile.page.locator('.sal-card', { hasText: '733' });
+  await card.getByRole('button', { name: 'Mover habitación' }).tap();
+  panel = mobile.page.locator('.sal-mover-panel');
+  await panel.waitFor();
+  ok(await panel.getByRole('button', { name: /Elegir Hab. 734/ }).isVisible(), 'el destino C aparece disponible antes de una reserva concurrente');
+  const anotada = await back.llamar('recepcion_anotada_guardar', {
+    p_clave: CLAVE_RECEPCION, p_id: null, p_titular: 'QA-conflicto sintético', p_ingreso: hoy,
+    p_habitacion: '734', p_noches: 1, p_categoria: categoria, p_canal: canal,
+    p_huespedes: 1, p_efectivo: 50000, p_transferencia: null, p_usd: null,
+    p_sena: 0, p_fecha_sena: null, p_nota: 'fixture'
+  });
+  if (!anotada.ok) throw new Error('fixture de conflicto no creado: ' + anotada.error);
+  await panel.getByLabel('Habitación destino').selectOption('734');
+  await panel.getByLabel('Motivo del cambio').fill('Fixture: conflicto concurrente');
+  mobile.page.once('dialog', (d) => d.accept());
+  await panel.getByRole('button', { name: 'Confirmar movimiento' }).tap();
+  await panel.getByRole('alert').filter({ hasText: 'La habitación destino se superpone con otra reserva' }).waitFor();
+  moved = await sql1("select habitacion from private.estadias where id=$1", [stay]);
+  ok(moved.habitacion === '733', 'la RPC revalida el conflicto concurrente y no cambia parcialmente la estadía');
+  await sinDesborde(mobile.page, 'error de conflicto móvil');
+  ok(owner.errores.length === 0 && mobile.errores.length === 0 && reception.errores.length === 0, 'las tres vistas sintéticas no registran errores de interfaz');
+  await owner.ctx.close();
+  await mobile.ctx.close();
+});
+
+
+await seccion('28. Inicialización de ocupaciones desde evidencia, sin activar el piloto (fixtures)', async () => {
+  await reiniciar();
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const canal = (await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo'")).id;
+  await back.exec(
+    "insert into private.habitaciones_fisicas(habitacion) values ('751'),('752'),('753');" +
+    " insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)" +
+    " values('751',42000,'ARS',2,current_date,'Fixture',42000,1,1," + canal + ",'" + hoy + "',now())," +
+    " ('752',0,'ARS',1,current_date,'Fixture',0,1,1," + canal + ",'" + hoy + "',now())," +
+    " ('752',0,'ARS',1,current_date,'Fixture',0,1,1," + canal + ",'" + hoy + "',now());" +
+    " insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)" +
+    " select id,'{}'::jsonb,jsonb_build_object('aceptado',true),habitacion,id from private.estadias where habitacion in ('751','752');"
+  );
+  const antes = await sql1("select count(*)::int n,coalesce(sum(pago_hotel),0)::numeric pago from private.estadias");
+  const owner = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await entrarAdmin(owner.page, '#/admin/inventario');
+  await owner.page.getByRole('button', { name: 'Generar vista previa' }).click();
+  await owner.page.getByText(/1 habitación Por verificar tiene un check-in real único/).waitFor();
+  await owner.page.getByLabel('Motivo para confirmar ocupaciones iniciales').fill('Revisión sintética del dueño');
+  const confirmar = owner.page.getByRole('button', { name: 'Confirmar 1 habitación ocupada verificada' });
+  await confirmar.waitFor();
+  owner.page.once('dialog', (d) => d.accept());
+  await confirmar.click();
+  await owner.page.getByRole('status').filter({ hasText: 'Ocupaciones iniciales aplicadas: 1 habitación ocupada' }).waitFor();
+  const estados = Object.fromEntries((await back.sql("select habitacion,estado_operativo from private.habitaciones_fisicas order by habitacion"))
+    .map(x => [x.habitacion,x.estado_operativo]));
+  const despues = await sql1("select count(*)::int n,coalesce(sum(pago_hotel),0)::numeric pago from private.estadias");
+  ok(estados['751'] === 'ocupada' && estados['752'] === 'por_verificar' && estados['753'] === 'por_verificar',
+    'la UI aplica solo el check-in único; conflicto y ausencia de evidencia siguen Por verificar');
+  ok((await sql1('select habilitado from private.inventario_config where id=1')).habilitado === false,
+    'confirmar ocupaciones no activa el inventario');
+  ok(antes.n === despues.n && Number(antes.pago) === Number(despues.pago),
+    'la inicialización no crea ni altera reservas o pagos');
+  await sinDesborde(owner.page, 'inicialización de ocupación a 390px');
+  ok(owner.errores.length === 0, 'la pantalla de inicialización no registra errores de interfaz');
+  await owner.ctx.close();
+});
+
 await navegador.close();
 web.close();
 await back.cerrar();

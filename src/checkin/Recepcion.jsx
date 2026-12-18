@@ -746,7 +746,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
         )}
 
         {vista === 'salidas' && (
-          <Salidas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} trabajando={trabajando}
+          <Salidas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} inventarioActivo={inventarioActivo} trabajando={trabajando}
             onExtender={(s) => { setAviso(''); setExtendiendo(s); }} onMarcar={marcarSalida} onDeshacer={deshacerExtension} onCobrar={(s, extension) => { setAviso(''); setCobrando({ salida: s, extension }); }}
             onAnularCobro={anularCobro} onCompletar={(s) => { setAviso(''); setCompletando(s); }} onCronologia={setCronologia}
             onRecambio={inventarioActivo ? prepararRecambio : null} />
