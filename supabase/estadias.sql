@@ -177,8 +177,18 @@ create table if not exists private.reservas_anotadas (
   editado_por text,
   cancelada_en timestamptz,
   cancelada_por text,
-  estadia_id bigint references private.estadias (id)
+  estadia_id bigint references private.estadias (id),
+  -- Solo se completa en el recambio atómico dueño-only; preserva el vínculo del checkout
+  -- que habilitó la reserva nueva después de limpieza, sin alterar filas anteriores.
+  recambio_checkout_estadia_id bigint
 );
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname='reservas_anotadas_recambio_checkout_fk'
+    and conrelid='private.reservas_anotadas'::regclass) then
+    alter table private.reservas_anotadas add constraint reservas_anotadas_recambio_checkout_fk
+      foreign key (recambio_checkout_estadia_id) references private.estadias(id) on delete set null;
+  end if;
+end $$;
 alter table private.reservas_anotadas enable row level security;
 create index if not exists anotadas_ingreso_idx on private.reservas_anotadas (fecha_ingreso);
 create index if not exists anotadas_estadia_idx on private.reservas_anotadas (estadia_id);
@@ -1024,13 +1034,17 @@ returns json language plpgsql security definer set search_path = '' as $$
 declare
   v json;
   llegada_local timestamp without time zone;
+  previo text;
 begin
   if p_llegada_real is null or p_llegada_real > now() + interval '1 minute' then
     return json_build_object('ok', false, 'error', 'datos_invalidos', 'campos', json_build_array('llegada_real'));
   end if;
+  llegada_local := p_llegada_real at time zone 'America/Argentina/Buenos_Aires';
+  previo := current_setting('app.inventario_llegada_real', true);
+  perform set_config('app.inventario_llegada_real', p_llegada_real::text, true);
   v := private.estadia_crear(p_actor, p_habitacion, p_monto, p_moneda, p_medio_pago, p_fecha, p_pago_hotel, p_fecha_sena, p_noches, p_canal, p_categoria, p_huespedes);
+  perform set_config('app.inventario_llegada_real', coalesce(previo, ''), true);
   if coalesce((v ->> 'ok')::boolean, false) then
-    llegada_local := p_llegada_real at time zone 'America/Argentina/Buenos_Aires';
     update private.estadias
        set llegada_real = p_llegada_real,
            noche_operativa = llegada_local::date - case when llegada_local::time < time '05:00' then 1 else 0 end
@@ -1047,6 +1061,8 @@ returns json language plpgsql security definer set search_path = '' as $$
 declare
   r text;
   cfg private.checkin_config;
+  previo text;
+  v json;
 begin
   r := private.comprobar_recepcion(p_clave);
   if r <> 'ok' then
@@ -1056,7 +1072,11 @@ begin
   if not cfg.activo then
     return json_build_object('ok', false, 'error', 'no_disponible');
   end if;
-  return private.estadia_crear(private.actor(p_clave), p_habitacion, p_monto, p_moneda, p_medio_pago, p_fecha, p_pago_hotel, p_fecha_sena, p_noches, p_canal, p_categoria, p_huespedes);
+  previo := current_setting('app.inventario_noche_operativa', true);
+  perform set_config('app.inventario_noche_operativa', (now() at time zone 'America/Argentina/Buenos_Aires')::date::text, true);
+  v := private.estadia_crear(private.actor(p_clave), p_habitacion, p_monto, p_moneda, p_medio_pago, p_fecha, p_pago_hotel, p_fecha_sena, p_noches, p_canal, p_categoria, p_huespedes);
+  perform set_config('app.inventario_noche_operativa', coalesce(previo, ''), true);
+  return v;
 end;
 $$;
 
@@ -1096,6 +1116,7 @@ declare
   v_actor jsonb;
   v_hoy date := (now() at time zone 'America/Argentina/Buenos_Aires')::date;
   res json;
+  previo text;
 begin
   r := private.comprobar_recepcion(p_clave);
   if r <> 'ok' then
@@ -1119,7 +1140,10 @@ begin
   if not coalesce((v_actor ->> 'dueno')::boolean, false) and a.fecha_ingreso not between v_hoy - cfg.dias_recepcion and v_hoy + cfg.dias_recepcion then
     return json_build_object('ok', false, 'error', 'llegada_fuera_de_fecha');
   end if;
+  previo := current_setting('app.inventario_anotada_id', true);
+  perform set_config('app.inventario_anotada_id', a.id::text, true);
   res := private.estadia_crear(v_actor, p_habitacion, p_monto, p_moneda, p_medio_pago, p_fecha, p_pago_hotel, p_fecha_sena, p_noches, p_canal, p_categoria, p_huespedes, a.titular, a.nota, a.numero);
+  perform set_config('app.inventario_anotada_id', coalesce(previo, ''), true);
   if not (res ->> 'ok')::boolean then
     return res;
   end if;

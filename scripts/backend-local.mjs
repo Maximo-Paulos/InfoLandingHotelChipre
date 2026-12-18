@@ -49,7 +49,9 @@ async function crearBase(conEstadias) {
       'supabase/migrations/20261217040000_alertas_limpieza_y_checkout_1150.sql',
       'supabase/migrations/20261217050000_recambio_owner_checkout_stage.sql',
       'supabase/migrations/20261217060000_inventario_activar_derivando_estados.sql',
-      'supabase/migrations/20261217070000_inventario_mantenimiento_fechas_y_checkin_real.sql'
+      'supabase/migrations/20261217070000_inventario_mantenimiento_fechas_y_checkin_real.sql',
+      'supabase/migrations/20261217080000_inventory_delivery_guard_fixes.sql',
+      'supabase/migrations/20261217090000_same_day_turnover_checkin.sql'
     ]) await db.exec(fs.readFileSync(raiz(archivo), 'utf8'));
   }
   await db.query(`insert into private.admin (id, hash) values (1, extensions.crypt($1, extensions.gen_salt('bf')))`, [CLAVE_ADMIN]);

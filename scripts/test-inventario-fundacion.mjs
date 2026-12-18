@@ -23,6 +23,13 @@ try {
   await b.exec(read('../supabase/migrations/20261217030000_inventario_owner_move_and_baseline.sql'));
   await b.exec(read('../supabase/migrations/20261217070000_inventario_mantenimiento_fechas_y_checkin_real.sql'));
   await b.exec(read('../supabase/migrations/20261217080000_inventory_delivery_guard_fixes.sql'));
+  const recambioMigration = read('../supabase/migrations/20261217090000_same_day_turnover_checkin.sql');
+  await b.exec(recambioMigration);
+  await b.exec(recambioMigration);
+  ok((await b.sql(`select habilitado from private.inventario_config where id=1`))[0].habilitado === false,
+    'la migración de check-in de recambio se reejecuta y conserva el piloto apagado');
+  ok((await b.sql(`select count(*)::int n from private.reservas_anotadas where recambio_checkout_estadia_id is not null`))[0].n === 0,
+    'la migración no completa ni inventa vínculos para reservas legadas');
   ok((await b.sql(`select habilitado from private.inventario_config where id=1`))[0].habilitado === false,
     'la migración es repetible y el interruptor queda apagado');
   ok((await b.sql(`select count(*)::int n from private.habitaciones_fisicas`))[0].n === 0,
@@ -143,10 +150,12 @@ try {
   ok(await fails(() => insertStay('101', '2027-01-01', 1), 'inventario_cobertura_desconocida'),
     'fecha fuera de cobertura falla de forma cerrada');
   await b.exec(`insert into private.habitaciones_fisicas (habitacion,estado_operativo,estado_desde,estado_por) values ('105','lista',now(),'fixture');
+    update private.inventario_config set habilitado=false where id=1;
     insert into private.reservas_anotadas (cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,huespedes_esperados,precio_efectivo,sena)
       values ('fixture','Fecha real sintética',date '2026-12-20',1,'105',1,1,0,0);
     insert into private.estadias (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,llegada_real)
       values ('105',0,'ARS',1,date '2026-12-14','fixture',0,1,1,1,'2026-12-14 15:00:00-03');
+    update private.inventario_config set habilitado=true where id=1;
     update private.habitaciones_fisicas set estado_operativo='lista',estado_desde=now(),estado_por='fixture' where habitacion='105';`);
   const fechaRealId = (await b.sql(`select id from private.estadias where habitacion='105'`))[0].id;
   ok(await fails(() => b.exec(`update private.estadias set llegada_real='2026-12-20 15:00:00-03' where id=${fechaRealId}`), 'inventario_reserva_conflicto'),
