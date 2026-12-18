@@ -2471,7 +2471,9 @@ await seccion('27. Movimiento visual de habitación: dueño confirma, recepción
   await card.getByRole('button', { name: 'Mover habitación' }).tap();
   panel = mobile.page.locator('.sal-mover-panel');
   await panel.waitFor();
-  ok(await panel.getByRole('button', { name: /Elegir Hab. 734/ }).isVisible(), 'el destino C aparece disponible antes de una reserva concurrente');
+  const destinoConcurrente = panel.getByRole('button', { name: /Elegir Hab. 734/ });
+  await destinoConcurrente.waitFor({ state: 'visible' });
+  ok(await destinoConcurrente.isVisible(), 'el destino C aparece disponible antes de una reserva concurrente');
   const anotada = await back.llamar('recepcion_anotada_guardar', {
     p_clave: CLAVE_RECEPCION, p_id: null, p_titular: 'QA-conflicto sintético', p_ingreso: hoy,
     p_habitacion: '734', p_noches: 1, p_categoria: categoria, p_canal: canal,
