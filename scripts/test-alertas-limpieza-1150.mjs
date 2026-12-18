@@ -54,11 +54,12 @@ try {
       values(1,'{}'::jsonb,'{"aceptado":true}'::jsonb,'FX-1150',${prev});
     insert into private.salidas_responsables(estadia_id,salida_prevista,usuario_id,alias,rol)
       values(${prev},(private.salidas_checkout_local(${prev}) at time zone 'America/Argentina/Buenos_Aires'),1,'Fixture','recepcion');`);
-  const at1150=(await b.sql("select private.push_salidas_recordatorios(($1::date+time '11:50') at time zone 'America/Argentina/Buenos_Aires') r",[hoy]))[0].r;
-  const retry=(await b.sql("select private.push_salidas_recordatorios(($1::date+time '11:50') at time zone 'America/Argentina/Buenos_Aires') r",[hoy]))[0].r;
-  ok(at1150.ok&&retry.ok&&at1150.motivo==='procesado'&&retry.motivo==='procesado'
+  // First call is late on purpose: no 11:50 tick happened. The next minute must catch up once.
+  const at1151=(await b.sql("select private.push_salidas_recordatorios(($1::date+time '11:51') at time zone 'America/Argentina/Buenos_Aires') r",[hoy]))[0].r;
+  const retry=(await b.sql("select private.push_salidas_recordatorios(($1::date+time '11:52') at time zone 'America/Argentina/Buenos_Aires') r",[hoy]))[0].r;
+  ok(at1151.ok&&retry.ok&&at1151.motivo==='procesado'&&retry.motivo==='procesado'
     &&(await scalar("select count(*)::int n from private.alertas_operativas_enviadas where tipo='salida_1150' and fecha_local=$1",[hoy])).n===1,
-    'scheduler cada minuto alerta a toda recepción a las 11:50 incluso con responsable y reintento no duplica');
+    'si se pierde el minuto 11:50, el siguiente tick alerta a toda recepción incluso con responsable; el reintento no duplica');
   ok((await scalar("select count(*)::int n from private.alertas_operativas_enviadas where tipo='salida_1150' and referencia_id=$1",[prev])).n===1,
     'el dedupe se conserva por salida y fecha local');
   ok((await scalar("select salio_en is null ok from private.estadias where id=$1",[prev])).ok,
@@ -71,6 +72,25 @@ try {
     'los avisos se encolan solo para recepción, sin PII ni transporte externo');
   ok((await scalar("select pg_get_functiondef('private.push_enviar(text,text,text,text,text[],bigint,bigint)'::regprocedure) like '%#/recepcion/habitaciones%' ok")).ok,
     'el push de limpieza lleva a la sección operativa de habitaciones, no a Salidas');
+
+  // A failing 11:50 branch must not roll back a different stay's 30-minute reminder.
+  const halfRoom=(await scalar(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por)
+    values('FX-HALF','ocupada',now(),'fixture') returning id`)).id;
+  await b.exec(`insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+    values('FX-HALF',0,'ARS',1,current_date,'fixture',0,1,1,1,date '${hoy}'::date-1,now()-interval '1 day');
+    insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+      select 2,'{}'::jsonb,'{"aceptado":true}'::jsonb,'FX-HALF',id from private.estadias where habitacion='FX-HALF';
+    insert into private.estadia_extensiones(estadia_id,noches,monto,moneda,cobertura,cargado_por,salida_anterior,tipo,salida_hora)
+      select id,0,0,'ARS','cubierta','fixture',date '${hoy}','media_jornada',time '12:20' from private.estadias where habitacion='FX-HALF';
+    create function private.test_falla_aviso_1150() returns trigger language plpgsql as $$ begin
+      if new.tipo='salida_1150' then raise exception 'falla sintética de 11:50'; end if; return new; end $$;
+    create trigger test_falla_aviso_1150 before insert on private.alertas_operativas_enviadas
+      for each row execute function private.test_falla_aviso_1150();`);
+  const isolated=(await b.sql("select private.push_salidas_recordatorios(($1::date+time '11:50') at time zone 'America/Argentina/Buenos_Aires') r",[hoy]))[0].r;
+  await b.exec('drop trigger test_falla_aviso_1150 on private.alertas_operativas_enviadas; drop function private.test_falla_aviso_1150();');
+  ok(isolated.ok&&isolated.fallo_1150_aislado===true
+    &&(await scalar("select count(*)::int n from private.salidas_recordatorios_enviados where etapa='30' and minuto_local=time '11:50'")).n===1,
+    'una falla sintética del subsistema 11:50 no revierte el recordatorio 30 minutos ya procesado');
 } catch(e) { console.error(e.stack||e); failures++; }
 finally { await b.cerrar(); }
 console.log(`\nAlertas de limpieza/11:50: ${failures?'FALLA':'OK'}`);

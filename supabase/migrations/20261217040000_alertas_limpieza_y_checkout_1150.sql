@@ -85,7 +85,9 @@ begin
     return json_build_object('ok',true,'motivo','apagado');
   end if;
   v_local:=date_trunc('minute',p_ahora at time zone 'America/Argentina/Buenos_Aires');
-  if v_local::time <> time '11:50' then return json_build_object('ok',true,'motivo','fuera_de_horario'); end if;
+  -- Catch up if the minutely scheduler missed the exact minute. Daily row-level
+  -- dedupe below still guarantees one reminder per pending stay.
+  if v_local::time < time '11:50' then return json_build_object('ok',true,'motivo','fuera_de_horario'); end if;
   v_fecha:=v_local::date;
   -- Intencionalmente NO consulta salidas_responsables: el recordatorio de 11:50
   -- es para toda recepción, aun cuando alguien haya tocado «Yo me ocupo».
@@ -114,7 +116,7 @@ revoke all on function private.push_salidas_sin_registrar_1150(timestamptz) from
 -- No programa cron ni cambia flags. 11:50 se evalúa aparte del ritmo 30/15/0.
 create or replace function private.push_salidas_recordatorios(p_ahora timestamptz default now())
 returns json language plpgsql security definer set search_path = '' as $$
-declare v_local timestamp without time zone; v_fecha date; v_minuto time; x record; v_insertado int; v_etapa text; v_cuerpo text; v_tag text;
+declare v_local timestamp without time zone; v_fecha date; v_minuto time; x record; v_insertado int; v_etapa text; v_cuerpo text; v_tag text; v_fallo_1150 boolean:=false;
 begin
   if not coalesce((select habilitado from private.salidas_recordatorios_config where id=1),false) then return json_build_object('ok',true,'motivo','apagado'); end if;
   v_local:=date_trunc('minute',p_ahora at time zone 'America/Argentina/Buenos_Aires'); v_fecha:=v_local::date; v_minuto:=v_local::time;
@@ -144,8 +146,14 @@ begin
     v_tag:='salidas-recordatorio-'||to_char(v_fecha,'YYYYMMDD')||'-'||to_char(v_minuto,'HH24MI')||'-'||v_etapa;
     perform private.push_enviar('salidas_diarias','Recordatorio de salidas',v_cuerpo,v_tag,array['admin','recepcion']);
   end loop;
-  perform private.push_salidas_sin_registrar_1150(p_ahora);
-  return json_build_object('ok',true,'fecha',v_fecha,'minuto',v_minuto,'motivo','procesado');
+  -- Keep an exception in the separate 11:50 reminder from rolling back the
+  -- already-enqueued 30/15/0 notifications in this scheduler transaction.
+  begin
+    perform private.push_salidas_sin_registrar_1150(p_ahora);
+  exception when others then
+    v_fallo_1150:=true;
+  end;
+  return json_build_object('ok',true,'fecha',v_fecha,'minuto',v_minuto,'motivo','procesado','fallo_1150_aislado',v_fallo_1150);
 end; $$;
 revoke all on function private.push_salidas_recordatorios(timestamptz) from public,anon,authenticated;
 
