@@ -2271,25 +2271,25 @@ await seccion('26. Recambio del dueño: confirmar, cancelar y esperar limpieza (
   const manana=(d)=>{const x=new Date(`${d}T12:00:00Z`);x.setUTCDate(x.getUTCDate()+1);return x.toISOString().slice(0,10)};
   const canal=(await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo'")).id;
   const categoria=(await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble'")).id;
-  await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values('QA-RECAMBIO-26','ocupada',now(),'fixture');
+  await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values('726','ocupada',now(),'fixture');
     insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)
-    values('QA-RECAMBIO-26',90000,'ARS',2,current_date,'Fixture QA',90000,1,1,${canal},${categoria},'${ayer(hoy)}',now()-interval '1 day');
+    values('726',90000,'ARS',2,current_date,'Fixture QA',90000,1,1,${canal},${categoria},'${ayer(hoy)}',now()-interval '1 day');
     insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
-    select 62026,'{"nombre":"Fixture QA"}'::jsonb,'{"aceptado":true}'::jsonb,'QA-RECAMBIO-26',id from private.estadias where habitacion='QA-RECAMBIO-26';
+    select 62026,'{"nombre":"Fixture QA"}'::jsonb,'{"aceptado":true}'::jsonb,'726',id from private.estadias where habitacion='726';
     update private.inventario_config set habilitado=true,padron_confirmado=true,reservas_revisadas=true,cobertura_desde='${ayer(hoy)}',cobertura_hasta_exclusiva='${manana(hoy)}'::date+30 where id=1;`);
-  const stay=(await sql1("select id from private.estadias where habitacion='QA-RECAMBIO-26'")).id;
+  const stay=(await sql1("select id from private.estadias where habitacion='726'")).id;
 
   const rec=await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await recepcionLogin(rec.page);
   await rec.page.goto(BASE+'#/recepcion/salidas');
-  const recCard=rec.page.locator('.sal-card',{hasText:'QA-RECAMBIO-26'});
+  const recCard=rec.page.locator('.sal-card',{hasText:'726'});
   await recCard.waitFor();
   ok(await recCard.getByRole('button',{name:'Anotar recambio de hoy'}).count()===0,'recepción no ve la confirmación owner-only de recambio');
   await rec.ctx.close();
 
   const owner=await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await entrarAdmin(owner.page,'#/recepcion/salidas');
-  const card=owner.page.locator('.sal-card',{hasText:'QA-RECAMBIO-26'});
+  const card=owner.page.locator('.sal-card',{hasText:'726'});
   await card.waitFor();
   const cta=card.getByRole('button',{name:'Anotar recambio de hoy'});
   ok(await cta.isVisible(),'dueño ve el acceso al recambio en la salida de hoy');
@@ -2329,12 +2329,12 @@ await seccion('26. Recambio del dueño: confirmar, cancelar y esperar limpieza (
   const pending=(await sql1("select id from private.reservas_anotadas where titular='Reserva recambio QA 26' and estadia_id is null")).id;
   const catId=(await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble'")).id;
   let blocked;
-  try { blocked=await back.llamar('recepcion_llegada_iniciar',{p_clave:CLAVE_RECEPCION,p_id:pending,p_habitacion:'QA-RECAMBIO-26',p_monto:50000,p_moneda:'ARS',p_medio_pago:2,p_fecha:hoy,p_pago_hotel:50000,p_noches:1,p_canal:canal,p_categoria:catId,p_huespedes:1}); }
+  try { blocked=await back.llamar('recepcion_llegada_iniciar',{p_clave:CLAVE_RECEPCION,p_id:pending,p_habitacion:'726',p_monto:50000,p_moneda:'ARS',p_medio_pago:2,p_fecha:hoy,p_pago_hotel:50000,p_noches:1,p_canal:canal,p_categoria:catId,p_huespedes:1}); }
   catch(e) { blocked={ok:false,error:e.message}; }
   const stillPending=await sql1('select estadia_id from private.reservas_anotadas where id=$1',[pending]);
   ok(blocked?.ok===false&&stillPending.estadia_id==null,'el check-in de la reserva entrante sigue bloqueado hasta confirmar la limpieza');
   const futureSelector=await back.llamar('inventario_selector_habitaciones',{p_clave:CLAVE_ADMIN,p_desde:manana(hoy),p_noches:1,p_excluir_anotada:pending});
-  const dirtyOption=futureSelector.habitaciones.find(x=>x.habitacion==='QA-RECAMBIO-26');
+  const dirtyOption=futureSelector.habitaciones.find(x=>x.habitacion==='726');
   ok(dirtyOption?.disponible===true&&dirtyOption.estado==='falta_limpiar','selector deja ver la habitación sucia como reserva futura, marcada para limpiar antes del check-in');
   await sinDesborde(owner.page,'recambio de hoy a 390px');
   await owner.ctx.close();
