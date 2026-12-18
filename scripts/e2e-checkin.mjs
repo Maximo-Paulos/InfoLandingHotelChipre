@@ -2426,6 +2426,8 @@ await seccion('27. Movimiento visual de habitación: dueño confirma, recepción
     'el selector excluye un conflicto en la noche operativa anterior a la fecha real de llegada');
   const dragSource = panel.locator('.sal-mover-ficha');
   const dragTarget = panel.getByRole('button', { name: /Elegir Hab. 733/ });
+  await panel.scrollIntoViewIfNeeded();
+  await captura(owner.page, '27-mover-desktop');
   await dragSource.dragTo(dragTarget);
   ok(await panel.getByLabel('Habitación destino').inputValue() === '733', 'en escritorio, arrastrar solo selecciona el destino; no guarda');
   await panel.getByLabel('Motivo del cambio').fill('Fixture: seleccionar destino');
@@ -2459,6 +2461,8 @@ await seccion('27. Movimiento visual de habitación: dueño confirma, recepción
   await panel.getByLabel('Motivo del cambio').fill('Fixture: selección móvil');
   await mobile.page.setViewportSize({ width: 320, height: 700 });
   await sinDesborde(mobile.page, 'reasignación móvil a 320px');
+  await panel.scrollIntoViewIfNeeded();
+  await captura(mobile.page, '27-mover-mobile-320');
   mobile.page.once('dialog', (d) => d.accept());
   await panel.getByRole('button', { name: 'Confirmar movimiento' }).tap();
   await panel.waitFor({ state: 'detached' });
@@ -2516,6 +2520,8 @@ await seccion('28. Inicialización de ocupaciones desde evidencia, sin activar e
   await owner.page.getByLabel('Motivo para confirmar ocupaciones iniciales').fill('Revisión sintética del dueño');
   const confirmar = owner.page.getByRole('button', { name: 'Confirmar 1 habitación ocupada verificada' });
   await confirmar.waitFor();
+  await confirmar.scrollIntoViewIfNeeded();
+  await captura(owner.page, '28-inventario-previo-confirmacion');
   owner.page.once('dialog', (d) => d.accept());
   await confirmar.click();
   await owner.page.getByRole('status').filter({ hasText: 'Ocupaciones iniciales aplicadas: 1 habitación ocupada' }).waitFor();

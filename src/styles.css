@@ -932,6 +932,12 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .sal-card.hoy{border-left-color:var(--terracota)}
 .sal-card.atrasada{border-left-color:var(--linea);background:var(--hueso)}
 .sal-card.salio{border-left-color:var(--linea);background:var(--hueso)}
+.sal-card.sal-card-moviendo{flex-wrap:wrap}
+.sal-card.sal-card-moviendo>.sal-mover-panel{flex:0 0 100%;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.sal-card.sal-card-moviendo>.sal-mover-panel .campo{width:100%;min-width:0;max-width:100%}
+.sal-card.sal-card-moviendo>.sal-mover-panel .campo select,.sal-card.sal-card-moviendo>.sal-mover-panel .campo textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.sal-card.sal-card-moviendo>.sal-mover-panel .sal-mover-opciones{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(7rem,100%),1fr));gap:8px;width:100%;min-width:0;max-width:100%}
+.sal-card.sal-card-moviendo>.sal-mover-panel .sal-mover-opciones>*{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .sal-datos{display:grid;gap:3px;flex:1;min-width:0}
 .sal-cuando{font-size:14px;font-weight:700}
 .sal-cuando.hoy{color:var(--terracota-texto)}

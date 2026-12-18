@@ -222,7 +222,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, inve
     const noSale = s.canal_cobra === false;
     const responsable = datos?.responsables?.[s.id];
     return (
-      <li key={s.id} className={`sal-card ${clase}`}>
+      <li key={s.id} className={`sal-card ${clase}${moviendo?.id === s.id ? ' sal-card-moviendo' : ''}`}>
         <div className="sal-datos">
           <span className="pp-cab">
             <b className="pp-hab">Hab. {s.habitacion}</b>
@@ -309,7 +309,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, inve
               {destinosMover.map((x) => <option key={x.id} value={x.habitacion}>Hab. {x.habitacion}{x.categoria_referencia ? ' · ' + x.categoria_referencia + ' (referencia)' : ''}</option>)}
             </select>
           </label>
-          {!cargandoDestinos && <div className="sal-mover-opciones" role="group" aria-label="Elegir habitación disponible" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(7rem, 1fr))', gap: '0.5rem' }}>
+          {!cargandoDestinos && <div className="sal-mover-opciones" role="group" aria-label="Elegir habitación disponible">
             <button type="button" className="btn mini claro sal-mover-ficha" draggable="true" aria-label={'Arrastrar reserva de Hab. ' + s.habitacion}
               onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(s.id)); }}>
               Hab. {s.habitacion} · arrastrá desde acá
