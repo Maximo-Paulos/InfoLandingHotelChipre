@@ -48,21 +48,27 @@ try {
   ok((await scalar("select count(*)::int n from private.alertas_operativas_enviadas where tipo='reserva_limpieza'")).n===2,
     'también avisa hoy si el cuarto sigue sucio desde un checkout de ayer');
 
-  // Check-in de salida prevista a las 10:00 hoy; reclama responsable activo.
-  await b.exec(`update private.estadias set salio_en=null where id=${prev};
+  // Una estadía distinta sigue alojada y tiene checkout previsto hoy; no se
+  // revierte el checkout ya confirmado de FX-1150 para fabricar el recordatorio.
+  await b.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por)
+      values('FX-PEND','lista',now(),'fixture');
+    insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+      values('FX-PEND',0,'ARS',1,current_date,'fixture',0,1,1,1,current_date-1,now()-interval '1 day');
     insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
-      values(1,'{}'::jsonb,'{"aceptado":true}'::jsonb,'FX-1150',${prev});
+      select 1,'{}'::jsonb,'{"aceptado":true}'::jsonb,'FX-PEND',id from private.estadias where habitacion='FX-PEND';
     insert into private.salidas_responsables(estadia_id,salida_prevista,usuario_id,alias,rol)
-      values(${prev},(private.salidas_checkout_local(${prev}) at time zone 'America/Argentina/Buenos_Aires'),1,'Fixture','recepcion');`);
+      select id,(private.salidas_checkout_local(id) at time zone 'America/Argentina/Buenos_Aires'),1,'Fixture','recepcion'
+        from private.estadias where habitacion='FX-PEND';`);
+  const pending=(await scalar("select id from private.estadias where habitacion='FX-PEND'")).id;
   // First call is late on purpose: no 11:50 tick happened. The next minute must catch up once.
   const at1151=(await b.sql("select private.push_salidas_recordatorios(($1::date+time '11:51') at time zone 'America/Argentina/Buenos_Aires') r",[hoy]))[0].r;
   const retry=(await b.sql("select private.push_salidas_recordatorios(($1::date+time '11:52') at time zone 'America/Argentina/Buenos_Aires') r",[hoy]))[0].r;
   ok(at1151.ok&&retry.ok&&at1151.motivo==='procesado'&&retry.motivo==='procesado'
     &&(await scalar("select count(*)::int n from private.alertas_operativas_enviadas where tipo='salida_1150' and fecha_local=$1",[hoy])).n===1,
     'si se pierde el minuto 11:50, el siguiente tick alerta a toda recepción incluso con responsable; el reintento no duplica');
-  ok((await scalar("select count(*)::int n from private.alertas_operativas_enviadas where tipo='salida_1150' and referencia_id=$1",[prev])).n===1,
+  ok((await scalar("select count(*)::int n from private.alertas_operativas_enviadas where tipo='salida_1150' and referencia_id=$1",[pending])).n===1,
     'el dedupe se conserva por salida y fecha local');
-  ok((await scalar("select salio_en is null ok from private.estadias where id=$1",[prev])).ok,
+  ok((await scalar("select salio_en is null ok from private.estadias where id=$1",[pending])).ok,
     'la notificación nunca ejecuta checkout');
   ok((await scalar("select habilitado from private.inventario_config where id=1")).habilitado===true,
     'el flag de inventario se habilita solo en la base sintética de la prueba');
@@ -75,7 +81,7 @@ try {
 
   // A failing 11:50 branch must not roll back a different stay's 30-minute reminder.
   const halfRoom=(await scalar(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por)
-    values('FX-HALF','ocupada',now(),'fixture') returning id`)).id;
+    values('FX-HALF','lista',now(),'fixture') returning id`)).id;
   await b.exec(`insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
     values('FX-HALF',0,'ARS',1,current_date,'fixture',0,1,1,1,date '${hoy}'::date-1,now()-interval '1 day');
     insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
