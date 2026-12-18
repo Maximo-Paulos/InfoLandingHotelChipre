@@ -182,6 +182,9 @@ create table if not exists private.reservas_anotadas (
   -- que habilitó la reserva nueva después de limpieza, sin alterar filas anteriores.
   recambio_checkout_estadia_id bigint
 );
+-- CREATE TABLE IF NOT EXISTS may have kept an older table definition; ensure the column
+-- exists before adding its named FK in both fresh and upgraded schemas.
+alter table private.reservas_anotadas add column if not exists recambio_checkout_estadia_id bigint;
 do $$ begin
   if not exists (select 1 from pg_constraint where conname='reservas_anotadas_recambio_checkout_fk'
     and conrelid='private.reservas_anotadas'::regclass) then
