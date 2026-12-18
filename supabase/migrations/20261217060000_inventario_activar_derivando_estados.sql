@@ -53,6 +53,31 @@ begin
        and upper(private.habitacion_normal(e.habitacion))=r.habitacion_key)>1) then
       return json_build_object('ok',false,'error','inventario_requiere_reconciliacion'); end if;
 
+    -- Revalidar intervalos que intersectan la cobertura; no activar con reservas ya solapadas.
+    if exists(
+      with reservas as (
+        select 'e:'||e.id::text ref,upper(private.habitacion_normal(e.habitacion)) room_key,
+          case when coalesce(e.noche_operativa,private.estadia_llegada(e.id)) is null then null else
+            ((coalesce(e.noche_operativa,private.estadia_llegada(e.id))+time '14:00') at time zone 'America/Argentina/Buenos_Aires') end desde,
+          case when e.salio_en is not null then e.salio_en else
+            case when private.estadia_salida(e.id) is null then null else
+              ((private.estadia_salida(e.id)+private.estadia_noches_extra(e.id)+time '10:00') at time zone 'America/Argentina/Buenos_Aires') end end hasta
+        from private.estadias e where e.anulada_en is null
+        union all
+        select 'a:'||a.id::text,upper(private.habitacion_normal(a.habitacion)),
+          ((a.fecha_ingreso+time '14:00') at time zone 'America/Argentina/Buenos_Aires'),
+          ((a.fecha_ingreso+a.noches+time '10:00') at time zone 'America/Argentina/Buenos_Aires')
+        from private.reservas_anotadas a where a.cancelada_en is null and a.estadia_id is null
+      )
+      select 1 from reservas a join reservas b on a.room_key=b.room_key and a.ref<b.ref
+      where a.desde is not null and b.desde is not null and a.hasta is not null and b.hasta is not null
+        and a.desde < (cfg.cobertura_hasta_exclusiva::timestamp at time zone 'America/Argentina/Buenos_Aires')
+        and b.desde < (cfg.cobertura_hasta_exclusiva::timestamp at time zone 'America/Argentina/Buenos_Aires')
+        and a.hasta > (cfg.cobertura_desde::timestamp at time zone 'America/Argentina/Buenos_Aires')
+        and b.hasta > (cfg.cobertura_desde::timestamp at time zone 'America/Argentina/Buenos_Aires')
+        and a.desde < b.hasta and b.desde < a.hasta
+    ) then return json_build_object('ok',false,'error','inventario_requiere_reconciliacion'); end if;
+
     -- Lock rooms in stable order; derive only evidence-backed states, preserving owner blocks and all unknown states.
     for h in select * from private.habitaciones_fisicas order by habitacion_key for update loop
       perform private.habitacion_bloquear(h.habitacion_key);
@@ -73,7 +98,9 @@ begin
           if found then
             if exists(select 1 from private.habitaciones_limpiezas l where l.estadia_id=v_salida.id and l.habitacion_id=h.id
                and l.salida_verificada_en=v_salida.salio_en and l.limpiada_en>=v_salida.salio_en) then v_estado:='lista';
-            else v_estado:='falta_limpiar'; end if;
+            elsif v_salida.salio_en>=cfg.inspeccion_inicial_desde then v_estado:='falta_limpiar';
+            -- Una salida histórica anterior al corte no demuestra que hoy siga sucia; preserva estado/Por verificar.
+            end if;
           -- If there is no booking/check-out evidence, preserve the prepared/manual state (especially Por verificar).
           end if;
         end if;
