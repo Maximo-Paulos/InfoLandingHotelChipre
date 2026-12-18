@@ -1,0 +1,33 @@
+name: Inventory PostgreSQL
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  concurrency:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic_fixture_password
+          POSTGRES_DB: chipre_inventory_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: synthetic_fixture_password
+      PGDATABASE: chipre_inventory_qa
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/test-inventario-concurrencia-postgres.sh

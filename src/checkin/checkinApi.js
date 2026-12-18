@@ -239,6 +239,7 @@ export const MENSAJES = {
   inventario_intervalo_invalido: 'No se pudo validar el intervalo solicitado.',
   inventario_apagado: 'El piloto de inventario está apagado. No se registró ningún cambio.',
   inventario_mantenimiento_abierto: 'Hay un mantenimiento grave abierto. Resolverlo no confirma la limpieza.',
+  inventario_reintentar_actividad: 'Hay otro movimiento de habitaciones en curso. No se hicieron cambios; volvé a intentar en unos segundos.',
   inventario_requiere_reconciliacion: 'No se puede activar todavía: revisá el padrón, las reservas y la cobertura, y resolvé los cruces o números desconocidos.',
   inventario_habitaciones_pendientes: 'Antes de activar, confirmá el estado de todas las habitaciones.',
   inventario_intervalo_invalido: 'Elegí fechas y una estadía válida para revisar habitaciones.',
