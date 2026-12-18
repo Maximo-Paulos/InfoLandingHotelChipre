@@ -19,6 +19,7 @@ try {
   const migration = read('../supabase/migrations/20261213235000_inventario_base_apagado.sql');
   await b.exec(migration);
   await b.exec(migration);
+  await b.exec(read('../supabase/migrations/20261217070000_inventario_mantenimiento_fechas_y_checkin_real.sql'));
   ok((await b.sql(`select habilitado from private.inventario_config where id=1`))[0].habilitado === false,
     'la migración es repetible y el interruptor queda apagado');
   ok((await b.sql(`select count(*)::int n from private.habitaciones_fisicas`))[0].n === 0,
@@ -104,8 +105,12 @@ try {
   await insertStay('101', '2026-12-14', 1);
   const roomId = (await b.sql(`select id from private.habitaciones_fisicas where habitacion='101'`))[0].id;
   const stayId = (await b.sql(`select id from private.estadias where habitacion='101' order by id limit 1`))[0].id;
+  ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where id=${roomId}`))[0].estado_operativo === 'lista',
+    'crear una estadía/cascarón consume fechas pero no marca ocupación física');
+  await b.exec(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+    values (99001,'{}'::jsonb,'{"aceptado":true}'::jsonb,'101',${stayId});`);
   ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where id=${roomId}`))[0].estado_operativo === 'ocupada',
-    'crear una estadía activa cambia el estado físico a ocupada');
+    'el primer check-in real marca la habitación como ocupada');
   ok(await fails(() => b.exec(`update private.estadias set habitacion='105' where id=${stayId}`), 'inventario_reubicacion_atomica_no_disponible'),
     'reubicar una estadía queda bloqueado hasta contar con la operación atómica');
   ok((await b.sql(`select origen_id is null legado_sin_origen from private.estadias order by id limit 1`))[0].legado_sin_origen,
@@ -139,16 +144,27 @@ try {
     values (${roomId},${stayId},'2026-12-14 10:00:00-03','2026-12-14 11:00:00-03','fixture');`);
   ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where id=${roomId}`))[0].estado_operativo === 'lista',
     'limpieza posterior al checkout registra el estado y el evento');
-  const inicioMantenimiento = moverDias(hoyAR, 3);
-  const finMantenimiento = moverDias(hoyAR, 4);
+  const inicioMantenimiento = moverDias(hoyAR, -1);
+  const finMantenimiento = moverDias(hoyAR, 5);
   await b.exec(`insert into private.habitaciones_mantenimiento (habitacion_id,inicia,termina,gravedad,bloquea_oferta,detalle,creado_por)
     values (${roomId},'${inicioMantenimiento} 00:00-03','${finMantenimiento} 00:00-03','grave',true,'Fixture fuera de servicio','fixture');`);
-  ok(await fails(() => insertStay('101', inicioMantenimiento, 1), 'inventario_mantenimiento'),
-    'mantenimiento grave bloquea desde el comienzo del intervalo previsto');
-  ok(await fails(() => insertStay('101', moverDias(hoyAR, 5), 1), 'inventario_mantenimiento'),
-    'vencimiento de una reserva de mantenimiento no confirma que se reparó');
-  ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where id=${roomId}`))[0].estado_operativo === 'lista',
-    'crear bloqueo futuro no finge que la habitación ya está fuera de servicio hoy');
+  ok(await fails(() => b.exec(`insert into private.reservas_anotadas(cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,huespedes_esperados,precio_efectivo,sena)
+    values('fixture','Reserva en mantenimiento',date '${moverDias(hoyAR,3)}',1,'101',1,1,0,0)`), 'inventario_mantenimiento'),
+    'mantenimiento grave vigente bloquea una reserva que se cruza con su intervalo');
+  ok((await b.sql(`select private.inventario_validar_intervalo('101','${moverDias(hoyAR,7)}','${moverDias(hoyAR,8)}',null,null,false,true) r`))[0].r === 'ok',
+    'reserva para D+7 puede planificarse fuera del mantenimiento finito de cinco días');
+  ok(await fails(() => b.exec(`insert into private.reservas_anotadas(cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,huespedes_esperados,precio_efectivo,sena)
+    values('fixture','Extensión en período',date '${moverDias(hoyAR,4)}',2,'101',1,1,0,0)`), 'inventario_mantenimiento'),
+    'una extensión que se cruza con mantenimiento se bloquea');
+  ok(await fails(() => insertStay('101', moverDias(hoyAR, 7), 1), 'inventario_fuera_servicio'),
+    'habitación con defecto grave vencido pero no resuelto sigue fuera de servicio para entrega/check-in');
+  await b.exec(`update private.habitaciones_mantenimiento set termina=now()-interval '1 second' where detalle='Fixture fuera de servicio';
+    insert into private.habitaciones_mantenimiento(habitacion_id,inicia,termina,gravedad,bloquea_oferta,detalle,creado_por)
+    values(${roomId},now()-interval '1 day',null,'grave',true,'Fixture bloqueo indefinido','fixture');`);
+  ok((await b.sql(`select private.inventario_validar_intervalo('101','${moverDias(hoyAR,7)}','${moverDias(hoyAR,8)}',null,null,false,true) r`))[0].r === 'fuera_servicio',
+    'bloqueo indefinido no permite reservar futuro');
+  ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where id=${roomId}`))[0].estado_operativo === 'fuera_servicio',
+    'mantenimiento activo deja fuera de servicio la habitación física');
 
   const rollback = read('../supabase/migrations/20261213235000_inventario_base_apagado.rollback.sql');
   ok(await fails(() => b.exec(rollback), 'Rollback detenido'),
