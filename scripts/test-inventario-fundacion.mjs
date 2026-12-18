@@ -1,6 +1,6 @@
 // Pruebas sintéticas de la migración de inventario. PGlite en memoria; sin servicios externos.
 import fs from 'node:fs';
-import { iniciarBackend } from './backend-local.mjs';
+import { iniciarBackend, CLAVE_ADMIN } from './backend-local.mjs';
 
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 const b = await iniciarBackend({ puerto: 0, estadias: true });
@@ -19,7 +19,10 @@ try {
   const migration = read('../supabase/migrations/20261213235000_inventario_base_apagado.sql');
   await b.exec(migration);
   await b.exec(migration);
+  await b.exec(read('../supabase/migrations/20261214000200_inventario_dueno_rpc.sql'));
+  await b.exec(read('../supabase/migrations/20261217030000_inventario_owner_move_and_baseline.sql'));
   await b.exec(read('../supabase/migrations/20261217070000_inventario_mantenimiento_fechas_y_checkin_real.sql'));
+  await b.exec(read('../supabase/migrations/20261217080000_inventory_delivery_guard_fixes.sql'));
   ok((await b.sql(`select habilitado from private.inventario_config where id=1`))[0].habilitado === false,
     'la migración es repetible y el interruptor queda apagado');
   ok((await b.sql(`select count(*)::int n from private.habitaciones_fisicas`))[0].n === 0,
@@ -88,6 +91,18 @@ try {
       values ('fixture','Reserva futura ocupada',date '2026-12-20',1,'103',1,1,0,0);`);
   ok((await b.sql(`select count(*)::int n from private.reservas_anotadas where habitacion='103'`))[0].n === 1,
     'un cuarto ocupado puede aceptar una reserva futura si el rango no se solapa');
+  await b.exec(`insert into private.habitaciones_fisicas (habitacion,estado_operativo,estado_desde,estado_por) values ('106','lista',now(),'fixture');
+    insert into private.estadias (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+      values ('106',0,'ARS',1,date '2026-12-20','fixture',0,1,1,1,date '2026-12-20','2026-12-20 15:00:00-03');`);
+  const [stay106] = await b.sql(`select id from private.estadias where habitacion='106'`);
+  ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where habitacion='106'`))[0].estado_operativo === 'ocupada',
+    'la estadía sintética queda ocupada antes de su salida prevista');
+  ok((await b.sql(`select private.inventario_validar_intervalo('106',date '2026-12-21',date '2026-12-22',null,null,false,false) r`))[0].r === 'habitacion_ocupada',
+    'una llegada inmediata no se habilita por la salida prevista si no existe checkout ni limpieza');
+  ok((await b.sql(`select private.inventario_validar_intervalo('106',date '2026-12-21',date '2026-12-22',${stay106.id},null,true,false) r`))[0].r === 'ok',
+    'la corrección de la misma estadía puede validar su habitación ocupada excluyendo su propia reserva');
+  ok((await b.sql(`select private.inventario_validar_intervalo('106',date '2026-12-21',date '2026-12-22',null,null,false,true) r`))[0].r === 'ok',
+    'la reserva futura puede planificarse para después de la salida prevista sin declarar hecha la salida');
   await b.exec(`insert into private.habitaciones_fisicas (habitacion,estado_operativo,estado_desde,estado_por) values ('104','lista',now(),'fixture');`);
   await b.exec(`update private.inventario_config set habilitado=false where id=1;
     insert into private.estadias (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,salio_en,salio_por)
@@ -165,6 +180,44 @@ try {
     'bloqueo indefinido no permite reservar futuro');
   ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where id=${roomId}`))[0].estado_operativo === 'fuera_servicio',
     'mantenimiento activo deja fuera de servicio la habitación física');
+
+  await b.exec(`insert into private.habitaciones_fisicas (habitacion,estado_operativo,estado_desde,estado_por) values ('107','lista',now(),'fixture'),('110','lista',now(),'fixture');
+    insert into private.estadias (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+      values ('107',0,'ARS',1,date '2026-12-20','fixture',0,1,1,1,date '2026-12-20','2026-12-20 15:00:00-03');
+    insert into private.estadias (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa)
+      values ('110',0,'ARS',1,date '2026-12-21','fixture',0,1,1,1,date '2026-12-21');
+    insert into private.habitaciones_mantenimiento (habitacion_id,inicia,termina,gravedad,bloquea_oferta,detalle,creado_por)
+      select id,now()-interval '4 days',now()-interval '1 day','grave',true,'Fixture vencido sin resolver','fixture'
+      from private.habitaciones_fisicas where habitacion in ('107','110');`);
+  ok((await b.sql(`select private.inventario_validar_intervalo('107',date '2026-12-21',date '2026-12-22',null,null,false,false) r`))[0].r === 'fuera_servicio',
+    'un bloqueo grave vencido y sin resolver sigue bloqueando la entrega inmediata');
+  const [stay107] = await b.sql(`select id from private.estadias where habitacion='107'`);
+  await b.exec(`update private.estadias set salio_en='2026-12-21 10:00:00-03',salio_por='fixture' where id=${stay107.id};`);
+  ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where habitacion='107'`))[0].estado_operativo === 'fuera_servicio',
+    'registrar checkout no reemplaza un bloqueo grave vencido sin resolver con Falta limpiar');
+  const [stay110] = await b.sql(`select id from private.estadias where habitacion='110'`);
+  ok(await fails(() => b.exec(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+      values (99010,'{}'::jsonb,'{"aceptado":true}'::jsonb,'110',${stay110.id});`), 'inventario_mantenimiento_abierto'),
+    'el check-in real no puede reemplazar un mantenimiento grave abierto aunque el fin del plazo ya pasó');
+  ok((await b.sql(`select estado_operativo from private.habitaciones_fisicas where habitacion='110'`))[0].estado_operativo === 'fuera_servicio',
+    'un check-in rechazado no cambia el estado físico');
+
+  await b.exec(`update private.inventario_config set habilitado=false,inspeccion_inicial_desde='2026-12-14 00:00:00-03' where id=1;
+    insert into private.habitaciones_fisicas (habitacion) values ('108'),('109');
+    insert into private.estadias (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,salio_en,salio_por)
+      values ('108',0,'ARS',1,date '2026-12-13','fixture',0,1,1,1,date '2026-12-12','2026-12-13 10:00:00-03','fixture'),
+             ('109',0,'ARS',1,date '2026-12-15','fixture',0,1,1,1,date '2026-12-14','2026-12-15 10:00:00-03','fixture');`);
+  const [room108] = await b.sql(`select id from private.habitaciones_fisicas where habitacion='108'`);
+  const initialReview = await b.llamar('admin_inventario_habitacion_estado',{p_clave:CLAVE_ADMIN,p_id:room108.id,p_estado:'lista',p_motivo:'Inspección inicial confirmada'});
+  ok(initialReview.ok && initialReview.inspeccion_inicial===true,'el RPC de dueño registra la confirmación de inspección inicial con motivo');
+  const [room109] = await b.sql(`select id from private.habitaciones_fisicas where habitacion='109'`);
+  const postCutReview = await b.llamar('admin_inventario_habitacion_estado',{p_clave:CLAVE_ADMIN,p_id:room109.id,p_estado:'lista',p_motivo:'Inspección histórica sintética'});
+  ok(postCutReview.ok && postCutReview.inspeccion_inicial===false,'el RPC no etiqueta como inicial una salida posterior al corte');
+  await b.exec(`update private.inventario_config set habilitado=true where id=1;`);
+  ok((await b.sql(`select private.inventario_validar_intervalo('108',date '2026-12-16',date '2026-12-17',null,null,false,false) r`))[0].r === 'ok',
+    'la inspección inicial documentada por dueño permite usar un cuarto con checkout legado anterior al corte');
+  ok((await b.sql(`select private.inventario_validar_intervalo('109',date '2026-12-16',date '2026-12-17',null,null,false,false) r`))[0].r === 'limpieza_pendiente',
+    'la inspección inicial nunca sustituye limpieza para un checkout posterior al corte');
 
   const rollback = read('../supabase/migrations/20261213235000_inventario_base_apagado.rollback.sql');
   ok(await fails(() => b.exec(rollback), 'Rollback detenido'),
