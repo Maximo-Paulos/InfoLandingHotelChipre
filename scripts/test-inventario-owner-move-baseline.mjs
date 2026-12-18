@@ -41,5 +41,21 @@ try{
  await b.exec(`update private.estadias set salio_en=(select inspeccion_inicial_desde from private.inventario_config where id=1)-interval '1 second',salio_por='Fixture' where id=${stay};`);
  const historic=await b.llamar('admin_inventario_reconciliar',{p_clave:CLAVE_ADMIN});
  ok(historic.habitaciones.find(h=>h.habitacion==='MV-DEST')?.estado_derivado==='revision_inicial','una salida previa al primer corte pide inspección inicial, no afirma que la habitación siga sucia');
+ // Salida vigente incluye noches extendidas; movimiento no debe sumarlas dos veces.
+ await b.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values ('MV-EXT-OLD','lista',now(),'fixture'),('MV-EXT-DEST','lista',now(),'fixture');
+ insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+ values('MV-EXT-OLD',50000,'ARS',1,current_date,'Fixture',50000,1,1,1,'${day}',now());
+ insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+ select 62003,'{}'::jsonb,'{"aceptado":true}'::jsonb,'MV-EXT-OLD',id from private.estadias where habitacion='MV-EXT-OLD';`);
+ const extStay=(await b.sql("select id from private.estadias where habitacion='MV-EXT-OLD'"))[0].id;
+ const baseOut=(await b.sql("select private.estadia_salida($1)::text d",[extStay]))[0].d;
+ await b.exec(`insert into private.estadia_extensiones(estadia_id,noches,monto,moneda,cobertura,cargado_por,nota,salida_anterior)
+ values(${extStay},1,0,'ARS','cubierta','Fixture','Extensión sintética','${baseOut}');
+ insert into private.reservas_anotadas(cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,huespedes_esperados,precio_efectivo,sena)
+ values('Fixture','Reserva después de extensión','${baseOut}'::date+1,1,'MV-EXT-DEST',1,1,0,0);`);
+ const extOut=(await b.sql("select private.estadia_salida($1)::text d",[extStay]))[0].d;
+ ok(extOut===`${baseOut.slice(0,8)}${String(Number(baseOut.slice(8))+1).padStart(2,'0')}`,'la salida prevista ya incluye exactamente una noche extendida');
+ const extMove=await b.llamar('admin_estadia_habitacion_mover',{p_clave:CLAVE_ADMIN,p_estadia_id:extStay,p_habitacion_destino:'MV-EXT-DEST',p_motivo:'Mover fixture extendido'});
+ ok(extMove.ok&&extMove.habitacion==='MV-EXT-DEST','movimiento permite checkout a las 10 antes de la reserva que entra a las 14, sin sumar dos veces la extensión');
 }catch(e){console.error('ERROR movimiento/primer corte:',e.message);errors++}finally{await b.cerrar()}
 if(errors)process.exit(1);console.log('Pruebas sintéticas movimiento/corte: OK');

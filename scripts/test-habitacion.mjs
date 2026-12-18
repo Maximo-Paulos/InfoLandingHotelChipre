@@ -134,6 +134,7 @@ const apiUi = fs.readFileSync(new URL('../src/checkin/checkinApi.js', import.met
 ok(reservasUi.includes('Corregir reserva') && !reservasUi.includes('Corregir habitación') && panelUi.includes('onGuardarSoloHabitacion'), 'Reservas tiene una sola acción; el editor evita guardar habitación y otros campos parcialmente');
 ok(planillaUi.includes('onEditarReserva') && !planillaUi.includes('onCorregirHabitacionReserva') && movilUi.includes('Corregir reserva') && !movilUi.includes('Corregir habitación'), 'Huéspedes expone una sola acción de corrección en desktop y móvil');
 ok(editorUi.includes('Guardar solo habitación') && apiUi.includes("p_habitacion: habitacion"), 'el editor conserva los demás cambios visibles y usa la RPC dedicada para habitación');
+ok(editorUi.includes('inicial?.noche_operativa || inicial?.fecha_ingreso || v.fecha'), 'el selector de habitación al editar parte de la noche operativa, no de una fecha de cobro distinta');
 ok(editorUi.includes('Medio de pago guardado (no disponible)') && editorUi.includes('RpcHttpError') && editorUi.includes('No se pudo confirmar el guardado'), 'el editor no muestra un medio undefined y distingue fallos HTTP de resultado no confirmado');
 ok(apiUi.includes('deReservaEdicion') && apiUi.includes('p_llegada_real') && apiUi.includes('recepcion_estadia_editar'), 'los RPC de edición excluyen la hora de llegada que solo acepta el RPC de alta');
 

@@ -84,9 +84,9 @@ begin
   select * into e from private.estadias where id=p_estadia_id for update;
   if e.salio_en is not null or e.anulada_en is not null or upper(private.habitacion_normal(e.habitacion))<>upper(origen) then return json_build_object('ok',false,'error','estadia_cerrada'); end if;
   inicio:=coalesce(e.noche_operativa,private.estadia_llegada(e.id));
+  -- estadia_salida already includes the active extension ledger.
   fin:=private.estadia_salida(e.id);
   if inicio is null or fin is null then return json_build_object('ok',false,'error','inventario_fecha_desconocida'); end if;
-  fin:=fin+private.estadia_noches_extra(e.id);
   valido:=private.inventario_validar_intervalo(destino,inicio,fin,e.id,null,false,false);
   if valido<>'ok' then return json_build_object('ok',false,'error','inventario_'||valido); end if;
   alias:=coalesce(nullif(actor->>'alias',''),'Dueño');

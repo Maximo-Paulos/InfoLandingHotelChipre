@@ -109,7 +109,10 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
   );
   const p = (k, extra = {}) => ({ id: `${id}-${k}`, value: v[k], onChange: cambia(k), disabled: enviando, 'aria-invalid': errores[k] ? 'true' : undefined, autoComplete: 'off', ...extra });
   const isoLlegadaReal = llegadaRapida ? fechaHoraLocalARaISO(llegadaReal) : null;
-  const fechaParaHabitacion = llegadaRapida ? (isoLlegadaReal ? nocheOperativa(isoLlegadaReal) : '') : v.fecha;
+  // An existing stay's payment date is not necessarily its operational night.
+  // Use the server-recorded night for availability; legacy rows fall back to the
+  // linked annotated arrival, then the form date only when neither is known.
+  const fechaParaHabitacion = llegadaRapida ? (isoLlegadaReal ? nocheOperativa(isoLlegadaReal) : '') : (inicial?.noche_operativa || inicial?.fecha_ingreso || v.fecha);
   const habitacionSeleccionada = habitacionesOpciones?.find((h) => normalizarHabitacionFormulario(h.habitacion) === normalizarHabitacionFormulario(v.habitacion));
   useEffect(() => {
     let vigente=true;

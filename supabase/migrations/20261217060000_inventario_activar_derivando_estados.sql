@@ -61,7 +61,7 @@ begin
             ((coalesce(e.noche_operativa,private.estadia_llegada(e.id))+time '14:00') at time zone 'America/Argentina/Buenos_Aires') end desde,
           case when e.salio_en is not null then e.salio_en else
             case when private.estadia_salida(e.id) is null then null else
-              ((private.estadia_salida(e.id)+private.estadia_noches_extra(e.id)+time '10:00') at time zone 'America/Argentina/Buenos_Aires') end end hasta
+              ((private.estadia_salida(e.id)+time '10:00') at time zone 'America/Argentina/Buenos_Aires') end end hasta
         from private.estadias e where e.anulada_en is null
         union all
         select 'a:'||a.id::text,upper(private.habitacion_normal(a.habitacion)),
