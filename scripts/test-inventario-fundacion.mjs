@@ -99,6 +99,8 @@ try {
     'la estadía sintética queda ocupada antes de su salida prevista');
   ok((await b.sql(`select private.inventario_validar_intervalo('106',date '2026-12-21',date '2026-12-22',null,null,false,false) r`))[0].r === 'habitacion_ocupada',
     'una llegada inmediata no se habilita por la salida prevista si no existe checkout ni limpieza');
+  ok(await fails(() => insertStay('106','2026-12-21',1),'inventario_habitacion_ocupada'),
+    'el alta de una estadía de llegada hoy tampoco puede convertir la salida prevista en un checkout real');
   ok((await b.sql(`select private.inventario_validar_intervalo('106',date '2026-12-21',date '2026-12-22',${stay106.id},null,true,false) r`))[0].r === 'ok',
     'la corrección de la misma estadía puede validar su habitación ocupada excluyendo su propia reserva');
   ok((await b.sql(`select private.inventario_validar_intervalo('106',date '2026-12-21',date '2026-12-22',null,null,false,true) r`))[0].r === 'ok',
@@ -209,13 +211,16 @@ try {
              ('109',0,'ARS',1,date '2026-12-15','fixture',0,1,1,1,date '2026-12-14','2026-12-15 10:00:00-03','fixture');`);
   const [room108] = await b.sql(`select id from private.habitaciones_fisicas where habitacion='108'`);
   const initialReview = await b.llamar('admin_inventario_habitacion_estado',{p_clave:CLAVE_ADMIN,p_id:room108.id,p_estado:'lista',p_motivo:'Inspección inicial confirmada'});
-  ok(initialReview.ok && initialReview.inspeccion_inicial===true,'el RPC de dueño registra la confirmación de inspección inicial con motivo');
+  ok(initialReview.ok && initialReview.inspeccion_inicial===true
+    && (await b.sql(`select estado_origen='inspeccion_inicial' ok from private.habitaciones_fisicas where id=${room108.id}`))[0].ok,
+    'el RPC de dueño registra la confirmación de inspección inicial con motivo');
+  await b.exec(`update private.habitaciones_fisicas set estado_origen=null where id=${room108.id};`);
   const [room109] = await b.sql(`select id from private.habitaciones_fisicas where habitacion='109'`);
   const postCutReview = await b.llamar('admin_inventario_habitacion_estado',{p_clave:CLAVE_ADMIN,p_id:room109.id,p_estado:'lista',p_motivo:'Inspección histórica sintética'});
   ok(postCutReview.ok && postCutReview.inspeccion_inicial===false,'el RPC no etiqueta como inicial una salida posterior al corte');
   await b.exec(`update private.inventario_config set habilitado=true where id=1;`);
   ok((await b.sql(`select private.inventario_validar_intervalo('108',date '2026-12-16',date '2026-12-17',null,null,false,false) r`))[0].r === 'ok',
-    'la inspección inicial documentada por dueño permite usar un cuarto con checkout legado anterior al corte');
+    'un evento de estado Lista ya documentado por el dueño también sirve como inspección inicial, aunque sea legado sin el nuevo marcador');
   ok((await b.sql(`select private.inventario_validar_intervalo('109',date '2026-12-16',date '2026-12-17',null,null,false,false) r`))[0].r === 'limpieza_pendiente',
     'la inspección inicial nunca sustituye limpieza para un checkout posterior al corte');
 

@@ -53,7 +53,10 @@ begin
     and upper(private.habitacion_normal(e.habitacion))=v_key order by e.salio_en desc,e.id desc limit 1;
   if not p_reserva_futura and found and not exists(select 1 from private.habitaciones_limpiezas l where l.estadia_id=ultimo.id and l.salida_verificada_en=ultimo.salio_en and l.limpiada_en>=ultimo.salio_en)
     and not (cfg.inspeccion_inicial_desde is not null and ultimo.salio_en<cfg.inspeccion_inicial_desde
-      and h.estado_operativo='lista' and h.estado_origen='inspeccion_inicial' and h.estado_desde>ultimo.salio_en)
+      and h.estado_operativo='lista' and h.estado_desde>ultimo.salio_en
+      and (h.estado_origen='inspeccion_inicial' or exists(select 1 from private.habitaciones_eventos he where he.habitacion_id=h.id
+        and he.tipo='estado' and he.rol='admin' and he.nuevo->>'estado'='lista'
+        and he.ocurrido_en>=cfg.inspeccion_inicial_desde and he.ocurrido_en>ultimo.salio_en)))
     then return 'limpieza_pendiente'; end if;
   for o in select e.id,e.salio_en,coalesce(e.noche_operativa,a.fecha_ingreso,(e.llegada_real at time zone 'America/Argentina/Buenos_Aires')::date) llegada,private.estadia_salida(e.id) salida
     from private.estadias e left join private.reservas_anotadas a on a.estadia_id=e.id
