@@ -55,7 +55,16 @@ begin
   if not p_reserva_futura and found and not exists(select 1 from private.habitaciones_limpiezas l where l.estadia_id=ultimo.id and l.salida_verificada_en=ultimo.salio_en and l.limpiada_en>=ultimo.salio_en) then return 'limpieza_pendiente'; end if;
   for o in select e.id,e.salio_en,coalesce(e.noche_operativa,a.fecha_ingreso,(e.llegada_real at time zone 'America/Argentina/Buenos_Aires')::date) llegada,private.estadia_salida(e.id) salida
     from private.estadias e left join private.reservas_anotadas a on a.estadia_id=e.id
-    where e.id is distinct from p_excluir_estadia and e.anulada_en is null and upper(private.habitacion_normal(e.habitacion))=v_key loop
+    where e.id is distinct from p_excluir_estadia and e.anulada_en is null
+      -- The owner-only checkout+reservation RPC sets this transaction-local marker only
+      -- after a real checkout, while holding the room lock. Let that one same-day staged
+      -- booking proceed; check-in remains blocked until cleaning is recorded.
+      and not (p_reserva_futura
+        and nullif(current_setting('app.inventario_checkout_stage',true),'') ~ '^[0-9]+$'
+        and e.id=nullif(current_setting('app.inventario_checkout_stage',true),'')::bigint
+        and e.salio_en is not null
+        and (e.salio_en at time zone 'America/Argentina/Buenos_Aires')::date=p_desde)
+      and upper(private.habitacion_normal(e.habitacion))=v_key loop
     if o.llegada is null or (o.salida is null and o.salio_en is null) then return 'fecha_desconocida'; end if;
     v_otro_desde:=(o.llegada+time '14:00') at time zone 'America/Argentina/Buenos_Aires';
     v_otro_hasta:=case when o.salio_en is not null then o.salio_en else (o.salida+time '10:00') at time zone 'America/Argentina/Buenos_Aires' end;
@@ -130,10 +139,11 @@ create trigger checkins_inventario_estado after insert or update of estadia_id,q
 -- Mark new maintenance-derived states and timeline events with an explicit origin. Never backfill legacy origin.
 create or replace function private.inventario_mantenimiento_estado()
 returns trigger language plpgsql security definer set search_path = '' as $$
-declare v_room_id bigint; v_actor text;
+declare v_room_id bigint; v_actor text; v_rol text;
 begin
   v_room_id:=new.habitacion_id;
   v_actor:=coalesce(nullif(current_setting('app.inventario_actor',true),''),case when tg_op='INSERT' then new.creado_por else new.resuelto_por end,'sistema');
+  v_rol:=case when current_setting('app.inventario_rol',true) in ('admin','recepcion') then current_setting('app.inventario_rol',true) else 'sistema' end;
   if tg_op='INSERT' and new.origen is null then
     update private.habitaciones_mantenimiento set origen='captura_operativa' where id=new.id;
     new.origen:='captura_operativa';
@@ -144,7 +154,7 @@ begin
   end if;
   if tg_op='INSERT' then
     insert into private.habitaciones_eventos(habitacion_id,tipo,actor,rol,ocurrido_en,motivo,anterior,nuevo)
-    values(v_room_id,'mantenimiento',v_actor,'mantenimiento',new.creado,new.detalle,jsonb_build_object('estado','sin_cambio'),
+    values(v_room_id,'mantenimiento',v_actor,v_rol,new.creado,new.detalle,jsonb_build_object('estado','sin_cambio'),
       jsonb_build_object('bloquea',new.bloquea_oferta,'inicia',new.inicia,'termina',new.termina,'gravedad',new.gravedad,'id',new.id,'origen',coalesce(new.origen,'captura_operativa')));
   elsif tg_op='UPDATE' and old.resuelto_en is null and new.resuelto_en is not null and old.bloquea_oferta then
     if old.inicia<=now() then
@@ -157,7 +167,7 @@ begin
       end if;
     end if;
     insert into private.habitaciones_eventos(habitacion_id,tipo,actor,rol,ocurrido_en,motivo,anterior,nuevo)
-    values(v_room_id,'mantenimiento',v_actor,'mantenimiento',new.resuelto_en,coalesce(new.resolucion,new.detalle),jsonb_build_object('bloqueo','abierto'),jsonb_build_object('bloqueo','resuelto','id',new.id,'origen',coalesce(new.origen,'captura_operativa')));
+    values(v_room_id,'mantenimiento',v_actor,v_rol,new.resuelto_en,coalesce(new.resolucion,new.detalle),jsonb_build_object('bloqueo','abierto'),jsonb_build_object('bloqueo','resuelto','id',new.id,'origen',coalesce(new.origen,'captura_operativa')));
   end if;
   return new;
 end;

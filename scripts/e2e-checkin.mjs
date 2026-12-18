@@ -560,7 +560,7 @@ await seccion('9. Seguridad de la base', async () => {
   ok(/permission denied/.test(await intento('select private.codigo_vigente()') ?? ''), 'ni llamar a las funciones internas');
   ok(/permission denied/.test(await intento(`update private.checkins set habitacion = 'x'`) ?? ''), 'ni modificar nada');
   const publicas = await back.sql(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute') order by 1`);
-  const esperadas = ["admin_anotada_cancelar","admin_anotada_guardar","admin_anotadas","admin_catalogo_guardar","admin_catalogos","admin_checkin_auditoria","admin_checkin_clave_recepcion","admin_checkin_config","admin_checkin_config_guardar","admin_checkin_manual","admin_checkin_manual_anotada","admin_checkin_manual_editar","admin_cobro_anular","admin_equipo","admin_equipo_guardar","admin_estadia_completar","admin_estadia_editar","admin_estadia_extender_reubicar","admin_estadia_reabrir","admin_estadisticas","admin_extension_anular","admin_foto_permiso","admin_foto_quitar","admin_fotos","admin_habitacion_mantenimiento_resolver","admin_huesped_editar","admin_huesped_estadia","admin_huesped_quitar","admin_huesped_quitar_con_motivo","admin_huespedes","admin_huespedes_quitados","admin_inventario_extension_contexto","admin_inventario_habitacion_estado","admin_inventario_habitacion_guardar","admin_inventario_habitaciones","admin_mantenimiento_previsualizar","admin_media_jornada_config","admin_medios_pago","admin_medios_pago_guardar","admin_push_config","admin_repetida_descartar","admin_reserva_anular","admin_reserva_min","admin_reservas_historial","admin_reservas_unificar","admin_salidas_recordatorios_config","admin_sesion_cerrar","admin_sesiones","cambiar_clave","checkin_canjear","checkin_enviar","checkin_estado","checkin_foto_registrar","checkin_sesion","guardar_contenido","operacion_habitacion_limpieza_confirmar","operacion_habitacion_mantenimiento_guardar","operaciones_habitaciones","push_desuscribir","push_estado","push_limpiar","push_prueba","push_salidas_diarias","push_suscribir","recepcion_anotada_guardar","recepcion_anotada_unir","recepcion_codigo_nuevo","recepcion_cronologia","recepcion_editar","recepcion_entrar","recepcion_estadia_cerrar","recepcion_estadia_editar","recepcion_estadia_extender","recepcion_estadia_extender_moneda","recepcion_estadia_habitacion_corregir","recepcion_estado","recepcion_extension_cobrar","recepcion_foto_permiso","recepcion_fotos","recepcion_llegada_iniciar","recepcion_media_jornada","recepcion_media_jornada_estado","recepcion_media_jornada_noche","recepcion_proximas","recepcion_reserva_abrir","recepcion_reserva_anular","recepcion_reserva_cerrar","recepcion_reserva_nueva","recepcion_reserva_nueva","recepcion_salida_corregir","recepcion_salida_liberar","recepcion_salida_marcar","recepcion_salida_ocupar","recepcion_salidas","recepcion_salidas_responsables","sesion_cerrar","sesion_entrar","sesion_estado","verificar_clave"];
+  const esperadas = ["admin_anotada_cancelar","admin_anotada_guardar","admin_anotadas","admin_catalogo_guardar","admin_catalogos","admin_checkin_auditoria","admin_checkin_clave_recepcion","admin_checkin_config","admin_checkin_config_guardar","admin_checkin_manual","admin_checkin_manual_anotada","admin_checkin_manual_editar","admin_cobro_anular","admin_equipo","admin_equipo_guardar","admin_estadia_checkout_y_anotar","admin_estadia_completar","admin_estadia_editar","admin_estadia_extender_reubicar","admin_estadia_habitacion_mover","admin_estadia_reabrir","admin_estadisticas","admin_extension_anular","admin_foto_permiso","admin_foto_quitar","admin_fotos","admin_habitacion_mantenimiento_resolver","admin_huesped_editar","admin_huesped_estadia","admin_huesped_quitar","admin_huesped_quitar_con_motivo","admin_huespedes","admin_huespedes_quitados","admin_inventario_categoria_guardar","admin_inventario_config_guardar","admin_inventario_extension_contexto","admin_inventario_habitacion_estado","admin_inventario_habitacion_guardar","admin_inventario_habitaciones","admin_inventario_reconciliar","admin_mantenimiento_previsualizar","admin_media_jornada_config","admin_medios_pago","admin_medios_pago_guardar","admin_push_config","admin_repetida_descartar","admin_reserva_anular","admin_reserva_min","admin_reservas_historial","admin_reservas_unificar","admin_salidas_recordatorios_config","admin_sesion_cerrar","admin_sesiones","cambiar_clave","checkin_canjear","checkin_enviar","checkin_estado","checkin_foto_registrar","checkin_sesion","guardar_contenido","inventario_selector_habitaciones","operacion_habitacion_limpieza_confirmar","operacion_habitacion_mantenimiento_guardar","operaciones_habitaciones","push_desuscribir","push_estado","push_limpiar","push_prueba","push_salidas_diarias","push_suscribir","recepcion_anotada_guardar","recepcion_anotada_unir","recepcion_codigo_nuevo","recepcion_cronologia","recepcion_editar","recepcion_entrar","recepcion_estadia_cerrar","recepcion_estadia_editar","recepcion_estadia_extender","recepcion_estadia_extender_moneda","recepcion_estadia_habitacion_corregir","recepcion_estado","recepcion_extension_cobrar","recepcion_foto_permiso","recepcion_fotos","recepcion_llegada_iniciar","recepcion_media_jornada","recepcion_media_jornada_estado","recepcion_media_jornada_noche","recepcion_proximas","recepcion_reserva_abrir","recepcion_reserva_anular","recepcion_reserva_cerrar","recepcion_reserva_nueva","recepcion_reserva_nueva","recepcion_salida_corregir","recepcion_salida_liberar","recepcion_salida_marcar","recepcion_salida_ocupar","recepcion_salidas","recepcion_salidas_responsables","sesion_cerrar","sesion_entrar","sesion_estado","verificar_clave"];
   ok(JSON.stringify(publicas.map((p) => p.proname)) === JSON.stringify(esperadas), 'las únicas funciones que puede llamar un anónimo son las previstas (' + publicas.length + ')');
   // todas las funciones expuestas rechazan claves malas
   for (const [fn, args] of [['admin_huespedes', { p_clave: 'x' }], ['admin_checkin_config', { p_clave: 'x' }], ['recepcion_estado', { p_clave: 'x' }], ['admin_checkin_auditoria', { p_clave: 'x' }]]) {
@@ -2260,6 +2260,84 @@ await seccion('25. Prueba de ruta vigente: código desde una reserva concreta', 
   const dlg=pageCtx.page.getByRole('dialog',{name:'Continuar check-in de esta reserva'}); await dlg.waitFor();
   ok(await dlg.locator('.codigo-grande').isVisible(),'la acción abre el código contextual de esta reserva');
   await pageCtx.ctx.close();
+});
+
+await seccion('26. Recambio del dueño: confirmar, cancelar y esperar limpieza (fixture)', async () => {
+  await reiniciar();
+  await configurar({activo:true,usos_max:20,edicion_activa:true,edicion_min:10,dias_recepcion:5});
+  await back.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
+  const hoy=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date());
+  const ayer=(d)=>{const x=new Date(`${d}T12:00:00Z`);x.setUTCDate(x.getUTCDate()-1);return x.toISOString().slice(0,10)};
+  const manana=(d)=>{const x=new Date(`${d}T12:00:00Z`);x.setUTCDate(x.getUTCDate()+1);return x.toISOString().slice(0,10)};
+  const canal=(await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo'")).id;
+  const categoria=(await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble'")).id;
+  await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values('QA-RECAMBIO-26','ocupada',now(),'fixture');
+    insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)
+    values('QA-RECAMBIO-26',90000,'ARS',2,current_date,'Fixture QA',90000,1,1,${canal},${categoria},'${ayer(hoy)}',now()-interval '1 day');
+    insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+    select 62026,'{"nombre":"Fixture QA"}'::jsonb,'{"aceptado":true}'::jsonb,'QA-RECAMBIO-26',id from private.estadias where habitacion='QA-RECAMBIO-26';
+    update private.inventario_config set habilitado=true,padron_confirmado=true,reservas_revisadas=true,cobertura_desde='${ayer(hoy)}',cobertura_hasta_exclusiva='${manana(hoy)}'::date+30 where id=1;`);
+  const stay=(await sql1("select id from private.estadias where habitacion='QA-RECAMBIO-26'")).id;
+
+  const rec=await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await recepcionLogin(rec.page);
+  await rec.page.goto(BASE+'#/recepcion/salidas');
+  const recCard=rec.page.locator('.sal-card',{hasText:'QA-RECAMBIO-26'});
+  await recCard.waitFor();
+  ok(await recCard.getByRole('button',{name:'Anotar recambio de hoy'}).count()===0,'recepción no ve la confirmación owner-only de recambio');
+  await rec.ctx.close();
+
+  const owner=await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await entrarAdmin(owner.page,'#/recepcion/salidas');
+  const card=owner.page.locator('.sal-card',{hasText:'QA-RECAMBIO-26'});
+  await card.waitFor();
+  const cta=card.getByRole('button',{name:'Anotar recambio de hoy'});
+  ok(await cta.isVisible(),'dueño ve el acceso al recambio en la salida de hoy');
+  owner.page.once('dialog',d=>d.dismiss());
+  await cta.click();
+  ok((await sql1('select salio_en from private.estadias where id=$1',[stay])).salio_en==null,'cancelar la confirmación inicial no cambia la salida');
+  owner.page.once('dialog',d=>d.accept());
+  await card.getByRole('button',{name:'Anotar recambio de hoy'}).click();
+  const modal=owner.page.getByRole('dialog',{name:/Recambio de hoy/});
+  await modal.waitFor();
+  ok(await modal.getByText(/pendiente de limpieza/i).isVisible(),'el modal advierte que la reserva nueva no recibe check-in antes de limpiar');
+  await modal.getByRole('button',{name:'Cancelar'}).click();
+  await modal.waitFor({state:'detached'});
+  ok((await sql1('select salio_en from private.estadias where id=$1',[stay])).salio_en==null&&
+    (await sql1("select count(*)::int n from private.reservas_anotadas where titular='Reserva recambio QA 26'")).n===0,
+    'cancelar el formulario tampoco guarda salida ni nueva reserva');
+
+  await owner.page.once('dialog',d=>d.accept());
+  await card.getByRole('button',{name:'Anotar recambio de hoy'}).click();
+  const form=owner.page.getByRole('dialog',{name:/Recambio de hoy/});
+  await form.getByLabel('Confirmo que el huésped anterior ya se retiró físicamente.').check();
+  await form.getByLabel('Motivo de la confirmación').fill('Fixture: retiro físico confirmado');
+  await form.getByLabel('A nombre de').fill('Reserva recambio QA 26');
+  await form.getByLabel('Huéspedes').fill('1');
+  await form.getByLabel('Cantidad de noches').fill('1');
+  await form.getByRole('radio',{name:/Doble/}).click();
+  await form.getByRole('radio',{name:/Directo/}).click();
+  await form.getByLabel('Precio en efectivo (pesos)').fill('50000');
+  await form.getByRole('button',{name:'Registrar salida y anotar reserva'}).click();
+  await form.waitFor({state:'detached'});
+  const result=await sql1(`select e.salio_en,e.salio_por,h.estado_operativo,
+    (select count(*)::int from private.checkins c where c.estadia_id=e.id and c.quitado_en is null) old_guests,
+    (select count(*)::int from private.reservas_anotadas a where a.titular='Reserva recambio QA 26' and a.estadia_id is null) pending_booking
+    from private.estadias e join private.habitaciones_fisicas h on h.habitacion_key=upper(private.habitacion_normal(e.habitacion)) where e.id=$1`,[stay]);
+  ok(result.salio_en&&result.salio_por&&result.old_guests===1&&result.pending_booking===1&&result.estado_operativo==='falta_limpiar',
+    'operación atómica registra la salida real, conserva huésped previo y deja reserva anotada pendiente de limpieza');
+  const pending=(await sql1("select id from private.reservas_anotadas where titular='Reserva recambio QA 26' and estadia_id is null")).id;
+  const catId=(await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble'")).id;
+  let blocked;
+  try { blocked=await back.llamar('recepcion_llegada_iniciar',{p_clave:CLAVE_RECEPCION,p_id:pending,p_habitacion:'QA-RECAMBIO-26',p_monto:50000,p_moneda:'ARS',p_medio_pago:2,p_fecha:hoy,p_pago_hotel:50000,p_noches:1,p_canal:canal,p_categoria:catId,p_huespedes:1}); }
+  catch(e) { blocked={ok:false,error:e.message}; }
+  const stillPending=await sql1('select estadia_id from private.reservas_anotadas where id=$1',[pending]);
+  ok(blocked?.ok===false&&stillPending.estadia_id==null,'el check-in de la reserva entrante sigue bloqueado hasta confirmar la limpieza');
+  const futureSelector=await back.llamar('inventario_selector_habitaciones',{p_clave:CLAVE_ADMIN,p_desde:manana(hoy),p_noches:1,p_excluir_anotada:pending});
+  const dirtyOption=futureSelector.habitaciones.find(x=>x.habitacion==='QA-RECAMBIO-26');
+  ok(dirtyOption?.disponible===true&&dirtyOption.estado==='falta_limpiar','selector deja ver la habitación sucia como reserva futura, marcada para limpiar antes del check-in');
+  await sinDesborde(owner.page,'recambio de hoy a 390px');
+  await owner.ctx.close();
 });
 
 await navegador.close();
