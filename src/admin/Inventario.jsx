@@ -106,6 +106,17 @@ function Tablero({ clave, salir }) {
         detalle: `Check-in vinculado · reserva #${s.estadia_id} · ingreso ${fechaDia(s.llegada)} · salida prevista ${fechaDia(s.salida_prevista)} (incluye extensiones).`
       };
     }
+    const estadoManualVigente = ['falta_limpiar', 'fuera_servicio'].includes(room.estado)
+      && (!ultimaSalidaReal?.limpiada_en || !room.estado_desde
+        || new Date(room.estado_desde).getTime() >= new Date(ultimaSalidaReal.limpiada_en).getTime());
+    if (estadoManualVigente) return {
+      links, activos, ultimaSalidaReal, conflicto, estado: room.estado,
+      detalle: room.estado === 'fuera_servicio'
+        ? 'Bloqueada por el dueño.'
+        : ultimaSalidaReal
+          ? `Salida real registrada ${fechaHora(ultimaSalidaReal.salio_en)} · falta confirmar limpieza.`
+          : ''
+    };
     if (ultimaSalidaReal && !ultimaSalidaReal.limpiada_en) return {
       links, activos, ultimaSalidaReal, conflicto, estado: 'falta_limpiar',
       detalle: `Salida real registrada ${fechaHora(ultimaSalidaReal.salio_en)} · falta confirmar limpieza.`
