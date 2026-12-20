@@ -58,7 +58,11 @@ async function crearBase(conEstadias) {
       'supabase/migrations/20261220010000_inventario_vinculacion_checkin_inicial.sql',
       'supabase/migrations/20261220020000_extension_reservas_pendientes_reubicacion.sql',
       'supabase/migrations/20261221010000_media_jornada_reubicaciones_pendientes.sql',
-      'supabase/migrations/20261221020000_vinculacion_inicial_cierre_y_destinos.sql'
+      'supabase/migrations/20261221020000_vinculacion_inicial_cierre_y_destinos.sql',
+      'supabase/migrations/20261222010000_inventario_vinculacion_por_habitacion.sql',
+      'supabase/migrations/20261222020000_corregir_habitacion_reserva_anotada.sql',
+      'supabase/migrations/20261222030000_corregir_habitacion_validar_destino_en_padron.sql',
+      'supabase/migrations/20261223010000_inventario_tablero_estados_dueno.sql'
     ]) await db.exec(fs.readFileSync(raiz(archivo), 'utf8'));
   }
   await db.query(`insert into private.admin (id, hash) values (1, extensions.crypt($1, extensions.gen_salt('bf')))`, [CLAVE_ADMIN]);

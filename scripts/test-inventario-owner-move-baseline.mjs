@@ -4,6 +4,7 @@ process.env.INVENTARIO_PREVIEW='1';const b=await iniciarBackend({puerto:0,estadi
 const ok=(v,m)=>{console.log(`${v?'OK    ':'FALLA '}${m}`);if(!v)errors++};
 try{
  await b.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
+ const duenoToken=(await b.llamar('sesion_entrar',{p_clave:CLAVE_ADMIN})).token;
  const day=(await b.sql("select to_char((now() at time zone 'America/Argentina/Buenos_Aires')::date,'YYYY-MM-DD') d"))[0].d;
  const next=(await b.sql(`select to_char('${day}'::date+60,'YYYY-MM-DD') d`))[0].d;
  await b.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values
@@ -17,6 +18,8 @@ try{
  const stay=(await b.sql("select id from private.estadias where habitacion='MV-OLD'"))[0].id;
  const evBefore=(await b.sql(`select estado_operativo from private.habitaciones_fisicas where habitacion='MV-OLD'`))[0].estado_operativo;
  ok(evBefore==='ocupada','el estado inicial se sincroniza desde estadía con check-in real');
+ const directCorrection=await b.llamar('recepcion_estadia_habitacion_corregir',{p_clave:duenoToken,p_id:stay,p_habitacion:'MV-DEST'});
+ ok(directCorrection.error==='inventario_movimiento_requiere_operacion_owner'&&(await b.sql('select habitacion from private.estadias where id=$1',[stay]))[0].habitacion==='MV-OLD','con inventario activo, la RPC de corrección no evita el movimiento owner-only ni deja cambios parciales');
  const denied=await b.llamar('admin_estadia_habitacion_mover',{p_clave:CLAVE_RECEPCION,p_estadia_id:stay,p_habitacion_destino:'MV-DEST',p_motivo:'Cambio por necesidad'});
  ok(!denied.ok&&(await b.sql('select habitacion from private.estadias where id=$1',[stay]))[0].habitacion==='MV-OLD','recepción no mueve estadías existentes ni deja cambios parciales');
  const moved=await b.llamar('admin_estadia_habitacion_mover',{p_clave:CLAVE_ADMIN,p_estadia_id:stay,p_habitacion_destino:'MV-DEST',p_motivo:'Ajuste operativo fixture'});

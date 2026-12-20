@@ -5,6 +5,7 @@ import fs from 'node:fs';
 let fallas = 0;
 const ok = (c, m) => { console.log(`${c ? 'OK    ' : 'FALLA '}${m}`); if (!c) fallas += 1; };
 const back = await iniciarBackend({ puerto: 54471, estadias: true });
+await back.exec(fs.readFileSync(new URL('../supabase/migrations/20261222020000_corregir_habitacion_reserva_anotada.sql', import.meta.url), 'utf8'));
 await back.sql(`update private.checkin_config set activo = true, dias_recepcion = 10, edicion_activa = true, edicion_min = 10 where id = 1`);
 await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
 const llamar = (n, a) => back.llamar(n, a);
@@ -27,6 +28,9 @@ const corregir = (id, habitacion, quien = rec) => llamar('recepcion_estadia_habi
 const crono = (id, quien = dueno) => llamar('recepcion_cronologia', { p_clave: quien, p_tipo: 'e', p_id: id });
 const e105 = await nueva('105');
 await nueva('106'); // destino ocupado sintético: la corrección no debe bloquearse por el solape
+const anotadaE105 = (await back.sql(`insert into private.reservas_anotadas
+  (cargado_por,titular,fecha_ingreso,noches,habitacion,categoria_id,canal_id,huespedes_esperados,precio_efectivo,sena,estadia_id)
+  values ('Fixture','Reserva anotada vinculada sintética','${hoy}',3,'105',$1,$2,2,120000,90000,$3) returning id`, [categoria, canal, e105]))[0].id;
 
 // Crea un huésped sintético y una extensión/cobro para comprobar que no se tocan.
 await back.sql(`insert into private.checkins (grupo, idioma, datos, consentimiento, habitacion, estadia_id)
@@ -48,6 +52,13 @@ let despues = (await back.sql(`select e.id, e.habitacion, e.monto, e.pago_hotel,
   (select string_agg(x.id || ':' || x.noches || ':' || x.monto || ':' || x.cobertura, ',' order by x.id) from private.estadia_extensiones x where x.estadia_id=e.id) extensiones,
   (select string_agg(c.id || ':' || c.extension_id || ':' || c.monto || ':' || c.medio_pago_id, ',' order by c.id) from private.estadia_cobros c where c.estadia_id=e.id) cobros from private.estadias e where e.id=$1`, [e105]))[0];
 ok(despues.id === antes.id && despues.habitacion === '106' && ['monto','pago_hotel','medio_pago_id','fecha_cobro','fecha_sena','noches','checkins','extensiones','cobros'].every((k) => String(despues[k]) === String(antes[k])), 'solo cambia habitación: identidad, fechas, pago original, check-in, extensión y cobro siguen iguales');
+const anotadaTrasCorregir = (await back.sql(`select habitacion,fecha_ingreso,noches,precio_efectivo,sena,estadia_id,editado_por
+  from private.reservas_anotadas where id=$1`, [anotadaE105]))[0];
+ok(anotadaTrasCorregir.habitacion === '106' && new Date(anotadaTrasCorregir.fecha_ingreso).toISOString().slice(0, 10) === hoy
+  && anotadaTrasCorregir.noches === 3 && Number(anotadaTrasCorregir.precio_efectivo) === 120000
+  && Number(anotadaTrasCorregir.sena) === 90000 && Number(anotadaTrasCorregir.estadia_id) === e105
+  && typeof anotadaTrasCorregir.editado_por === 'string' && anotadaTrasCorregir.editado_por.trim() !== '',
+  'la corrección sincroniza solo habitación y actor en la reserva anotada ligada');
 const ch = await crono(e105);
 const ev = ch.eventos.find((x) => x.tipo === 'estadia_editar' && x.detalle?.habitacion_anterior);
 ok(ev && ev.detalle.habitacion_anterior === '105' && ev.detalle.habitacion_nueva === '106' && ev.detalle.campos?.join() === 'habitacion' && /Recepción/.test(ev.actor ?? ''), 'Cronología registra habitación anterior/nueva y actor/rol');

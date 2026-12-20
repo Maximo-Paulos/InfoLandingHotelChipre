@@ -196,6 +196,9 @@ export const adminInventarioHabitacionGuardar = (clave, habitacion, estado = 'po
   rpc('admin_inventario_habitacion_guardar', { p_clave: clave, p_habitacion: habitacion, p_estado: estado, p_motivo: motivo });
 export const adminInventarioHabitacionEstado = (clave, id, estado, motivo) =>
   rpc('admin_inventario_habitacion_estado', { p_clave: clave, p_id: id, p_estado: estado, p_motivo: motivo });
+// Tablero simple del dueño: ocupada solo se confirma vinculando un check-in existente.
+export const adminInventarioTableroEstadoGuardar = (clave, id, estado, motivo) =>
+  rpc('admin_inventario_tablero_estado_guardar', { p_clave: clave, p_habitacion_id: id, p_estado: estado, p_motivo: motivo });
 export const operacionesHabitaciones = (clave) => rpc('operaciones_habitaciones', { p_clave: clave });
 export const operacionLimpiezaConfirmar = (clave, estadia, nota = null) =>
   rpc('operacion_habitacion_limpieza_confirmar', { p_clave: clave, p_estadia_id: estadia, p_nota: nota });
@@ -235,9 +238,10 @@ export const MENSAJES = {
   estado_invalido: 'Elegí un estado válido.',
   motivo_obligatorio: 'Contá brevemente por qué confirmás este estado (al menos 5 caracteres).',
   estado_derivado_requiere_evidencia: 'La ocupación y la falta de limpieza se derivan de movimientos registrados; no se cambian al dar de alta la habitación ni con un estado manual.',
+  inventario_ocupada_requiere_checkin: 'Para marcar Ocupada, elegí y vinculá un check-in existente que siga activo.',
   inventario_checkin_real_requiere_salida: 'Hay un check-in real sin salida registrada. La habitación no se puede marcar libre ni volver a Por verificar.',
   inventario_activo_requiere_estado: 'Con el inventario activo, una habitación nueva no puede quedar Por verificar.',
-  inventario_reserva_conflicto: 'La extensión se cruza con una reserva vigente. No se guardó ningún cambio.',
+  inventario_reserva_conflicto: 'El intervalo de la habitación se superpone con otra reserva. No se guardó ningún cambio.',
   inventario_vinculacion_inicial_cerrada: 'La conciliación inicial ya terminó; no se puede usar el vínculo inicial ahora.',
   inventario_inicial_sin_checkin: 'No hay un check-in existente y activo para vincular.',
   inventario_inicial_ya_vinculada: 'Esta estadía ya coincide con una habitación del padrón. No se cambió nada.',
@@ -245,6 +249,7 @@ export const MENSAJES = {
   inventario_limpieza_pendiente: 'La habitación todavía requiere una salida confirmada y limpieza posterior. Recepción debe verificarla antes de continuar.',
   inventario_pendientes_sin_confirmar: 'Antes de activar, revisá y reconocé las habitaciones que seguirán “Por verificar”; no se podrán asignar ni entregar.',
   inventario_mantenimiento: 'La habitación tiene un bloqueo de mantenimiento para esas fechas.',
+  inventario_movimiento_requiere_operacion_owner: 'Con el inventario activo, el cambio de habitación se hace con «Mover habitación» desde Salidas. No se guardó ningún cambio.',
   inventario_cobertura_desconocida: 'No se puede verificar la disponibilidad fuera del período conciliado.',
   inventario_estado_desconocido: 'El estado de la habitación todavía no está confirmado.',
   inventario_fecha_desconocida: 'Hay fechas de otra reserva sin confirmar; no se puede verificar el cruce.',
