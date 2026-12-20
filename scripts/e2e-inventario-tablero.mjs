@@ -186,14 +186,29 @@ try {
   await page2.getByRole('button', { name: 'Actualizar', exact: true }).click();
   comprobar(await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue() === 'falta_limpiar',
     'el checkout real pasa a En limpieza aunque la salida prevista no habría cambiado el estado');
+  await page2.getByLabel('Estado Hab. 9', { exact: true }).selectOption('fuera_servicio');
+  await page2.getByLabel('Motivo para Hab. 9', { exact: true }).fill('Bloqueo con limpieza pendiente');
+  await page2.getByRole('button', { name: 'Guardar Bloqueada', exact: true }).click();
+  await page2.getByText('Hab. 9: estado guardado como Bloqueada.', { exact: true }).waitFor();
+  await page2.getByRole('button', { name: 'Actualizar', exact: true }).click();
+  comprobar(await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue() === 'fuera_servicio',
+    'un checkout pendiente no tapa un bloqueo confirmado por el dueño');
   await page2.getByLabel('Estado Hab. 9', { exact: true }).selectOption('lista');
   await page2.getByLabel('Motivo para Hab. 9', { exact: true }).fill('Limpieza sintética confirmada');
   await page2.getByRole('button', { name: 'Guardar Libre', exact: true }).click();
   await page2.getByText('Hab. 9: limpieza confirmada para la salida real registrada.', { exact: true }).waitFor();
   const limpieza = await sql1(back, 'select count(*)::int n from private.habitaciones_limpiezas where estadia_id=$1', [stay9]);
-  comprobar(limpieza.n === 1 && await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue() === 'lista'
+  const libreTrasLimpieza = await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue();
+  comprobar(limpieza.n === 1 && libreTrasLimpieza === 'lista'
     && (await sql1(back, 'select habilitado from private.inventario_config where id=1')).habilitado === false,
     'confirmar la limpieza deja Libre y mantiene apagado el piloto');
+  await page2.getByLabel('Estado Hab. 9', { exact: true }).selectOption('fuera_servicio');
+  await page2.getByLabel('Motivo para Hab. 9', { exact: true }).fill('Bloqueo posterior a limpieza');
+  await page2.getByRole('button', { name: 'Guardar Bloqueada', exact: true }).click();
+  await page2.getByText('Hab. 9: estado guardado como Bloqueada.', { exact: true }).waitFor();
+  await page2.getByRole('button', { name: 'Actualizar', exact: true }).click();
+  comprobar(await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue() === 'fuera_servicio',
+    'una limpieza histórica no vuelve a mostrar como Libre una habitación bloqueada');
   await context2.close();
 } finally {
   if (browser) await browser.close();
