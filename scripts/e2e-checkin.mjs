@@ -2371,7 +2371,6 @@ await seccion('26. Recambio del dueño: confirmar, cancelar y esperar limpieza (
   if(afterCleaning.ok===true&&linked.estadia_id!=null){
     let arrivalError=null;
     try { await back.exec(`update private.estadias set llegada_real=now() where id=${linked.estadia_id}`); } catch(e) { arrivalError=String(e.message); }
-    if(arrivalError) console.log('DIAG synthetic turnover:',JSON.stringify(await sql1(`select e.id,e.habitacion,e.noche_operativa,e.noches,e.salio_en,private.estadia_salida(e.id) salida,a.id anotada_id,a.fecha_ingreso,a.estadia_id,a.recambio_checkout_estadia_id from private.estadias e left join private.reservas_anotadas a on a.estadia_id=e.id where upper(private.habitacion_normal(e.habitacion))='726' order by e.id`)));
     const roomAfterArrival=(await sql1("select estado_operativo from private.habitaciones_fisicas where habitacion='726'")).estado_operativo;
     ok(!arrivalError&&roomAfterArrival==='ocupada',`el check-in real después de la limpieza marca la habitación Ocupada (error=${arrivalError??'ninguno'}, estado=${roomAfterArrival})`);
   }
@@ -2631,17 +2630,19 @@ await seccion('30. Extensión conserva la reserva entrante pendiente hasta reubi
   const canal = (await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo'")).id;
   const categoria = (await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble'")).id;
   await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values
-      ('791','ocupada',now(),'Fixture'),('792','lista',now(),'Fixture');
+      ('791','ocupada',now(),'Fixture'),('792','lista',now(),'Fixture'),('793','lista',now(),'Fixture');
     insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)
       values ('791',60000,'ARS',2,current_date,'Fixture',60000,1,1,${canal},${categoria},'${ayer}',now()-interval '1 day');
     insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
       select 63030,'{"nombre":"Ficticio QA"}'::jsonb,'{"aceptado":true}'::jsonb,'791',id from private.estadias where habitacion='791';
     insert into private.reservas_anotadas(cargado_por,titular,fecha_ingreso,noches,habitacion,categoria_id,canal_id,huespedes_esperados,precio_efectivo,sena)
-      values ('Fixture','Anotada pendiente QA','${manana}',1,'791',${categoria},${canal},1,50000,0);
+      values ('Fixture','Anotada pendiente QA','${manana}',1,'791',${categoria},${canal},1,50000,0),
+        ('Fixture','Segunda anotada pendiente QA','${manana}',1,'791',${categoria},${canal},1,52000,0);
     update private.inventario_config set habilitado=true,padron_confirmado=true,reservas_revisadas=true,
       cobertura_desde='${ayer}'::date-1,cobertura_hasta_exclusiva='${manana}'::date+30 where id=1;`);
   const stay = (await sql1("select id from private.estadias where habitacion='791'")).id;
   const ann = (await sql1("select id from private.reservas_anotadas where titular='Anotada pendiente QA'")).id;
+  const ann2 = (await sql1("select id from private.reservas_anotadas where titular='Segunda anotada pendiente QA'")).id;
   const before = await sql1('select id,habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where id=$1',[ann]);
 
   const reception = await contexto({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true });
@@ -2658,14 +2659,17 @@ await seccion('30. Extensión conserva la reserva entrante pendiente hasta reubi
   await captura(reception.page,'30-extension-pendiente-recepcion-mobile-390');
   await extension.getByRole('button',{name:'Extender, cobro pendiente'}).tap();
   await extension.waitFor({state:'detached'});
-  const avisoReubicacion = reception.page.getByText(/Una reserva entrante quedó pendiente de reubicar/);
+  const avisoReubicacion = reception.page.getByText(/2 reservas entrantes quedaron pendientes de reubicar/);
   await avisoReubicacion.waitFor();
   ok(await avisoReubicacion.isVisible(), 'recepción recibe el aviso y la ruta para que el dueño reubique');
   const pending = await sql1('select id,estado,habitacion_origen from private.inventario_reubicaciones_pendientes where reserva_anotada_id=$1',[ann]);
+  const pending2 = await sql1('select id,estado,habitacion_origen from private.inventario_reubicaciones_pendientes where reserva_anotada_id=$1',[ann2]);
   const afterExtension = await sql1('select id,habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where id=$1',[ann]);
   const extensionExit = await sql1('select private.estadia_salida($1)::text salida from private.estadias where id=$1',[stay]);
   ok(pending?.estado==='pendiente'&&pending?.habitacion_origen==='791',
-    'la extensión queda guardada y la anotada entrante permanece pendiente en la habitación original');
+    'la extensión queda guardada y la primera anotada entrante permanece pendiente en la habitación original');
+  ok(pending2?.estado==='pendiente'&&pending2?.habitacion_origen==='791',
+    'la misma extensión conserva una segunda reserva entrante pendiente sin alterar ninguna de las dos');
   ok(extensionExit.salida===offset(hoy,2),'el período operativo de la estadía actual se amplía dos noches');
   ok(JSON.stringify(before)===JSON.stringify(afterExtension),'el flujo de recepción no altera fecha, noches, tarifa ni seña de la entrante');
   const stillOneCheckin=(await sql1('select count(*)::int n from private.checkins where estadia_id=$1',[stay])).n;
@@ -2676,7 +2680,29 @@ await seccion('30. Extensión conserva la reserva entrante pendiente hasta reubi
   await entrarAdmin(owner.page,'#/admin/inventario');
   const section=owner.page.getByRole('region',{name:/Reservas pendientes de reubicar/});
   await section.waitFor();
-  const pendingCard=section.locator('.inv-reubicacion-card',{hasText:`#${ann}`});
+  await owner.page.getByRole('button',{name:'Apagar control de habitaciones'}).tap();
+  const disableAlert=owner.page.getByRole('alert').filter({hasText:/No se puede apagar el piloto mientras haya reservas pendientes de reubicar/});
+  await disableAlert.waitFor();
+  ok(await disableAlert.isVisible()&&(await sql1('select habilitado from private.inventario_config where id=1')).habilitado,
+    'la pantalla explica por qué no puede apagarse Inventario y el servidor conserva el piloto con tareas pendientes');
+  // Emulate only in disposable PGlite a stale/legacy state that normal RPCs now
+  // refuse: inventory off while reallocation rows remain. The owner must still
+  // see the tasks, with destinations and writes disabled until re-enabling.
+  await back.exec(`drop trigger if exists inventario_no_apagar_con_reubicaciones on private.inventario_config;
+    update private.inventario_config set habilitado=false where id=1;`);
+  await owner.page.reload();
+  await section.waitFor();
+  const firstPendingOff=section.getByRole('article',{name:`Reserva ${ann} pendiente de reubicar`});
+  ok(await section.getByRole('alert').filter({hasText:/figura apagado, pero estas tareas se conservan/}).isVisible()
+      && await firstPendingOff.locator('select').isDisabled()
+      && await firstPendingOff.getByRole('button',{name:'Confirmar nueva habitación'}).isDisabled(),
+    'si un legado deja el piloto apagado con pendientes, Inventario las muestra sin ofrecer destino ni acción insegura');
+  await back.exec(`update private.inventario_config set habilitado=true where id=1;
+    create trigger inventario_no_apagar_con_reubicaciones before update of habilitado on private.inventario_config
+      for each row execute function private.inventario_no_apagar_con_reubicaciones();`);
+  await owner.page.reload();
+  await section.waitFor();
+  const pendingCard=section.getByRole('article',{name:`Reserva ${ann} pendiente de reubicar`});
   await pendingCard.waitFor();
   ok(await pendingCard.getByText(/Hab\. original 791/).isVisible(),'el dueño ve origen, llegada y duración sin nombres de huéspedes');
   const destination=pendingCard.locator('select');
@@ -2687,7 +2713,7 @@ await seccion('30. Extensión conserva la reserva entrante pendiente hasta reubi
   await captura(owner.page,'30-extension-pendiente-inventario-owner-mobile-390');
   owner.page.once('dialog',d=>d.accept());
   await pendingCard.getByRole('button',{name:'Confirmar nueva habitación'}).tap();
-  await section.getByRole('status').filter({hasText:'No hay reservas pendientes de reubicar.'}).waitFor();
+  await pendingCard.waitFor({state:'detached'});
   const afterMove=await sql1('select habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where id=$1',[ann]);
   const state=await sql1('select estado from private.inventario_reubicaciones_pendientes where reserva_anotada_id=$1',[ann]);
   ok(afterMove.habitacion==='792'&&String(afterMove.fecha_ingreso)===String(before.fecha_ingreso)&&afterMove.noches===before.noches
@@ -2695,9 +2721,191 @@ await seccion('30. Extensión conserva la reserva entrante pendiente hasta reubi
     'la confirmación del dueño reubica solo el cuarto y conserva los datos comerciales de la reserva');
   ok((await sql1('select count(*)::int n from private.checkins where estadia_id=$1',[stay])).n===1,
     'la reasignación no crea ni elimina check-ins');
+  const secondPendingCard=section.getByRole('article',{name:`Reserva ${ann2} pendiente de reubicar`});
+  await secondPendingCard.waitFor();
+  const secondOptions=await secondPendingCard.locator('select').locator('option').evaluateAll(xs=>xs.map(x=>x.value));
+  ok(!secondOptions.includes('792')&&secondOptions.includes('793'),
+    'después de asignar 792 a la primera reserva, Inventario quita ese destino de la segunda y deja 793');
+  const rejectDuplicateDestination=await back.llamar('admin_inventario_reubicacion_resolver',{
+    p_clave:CLAVE_ADMIN,p_solicitud:'20000000-0000-4000-8000-000000000034',p_reubicacion_id:pending2.id,
+    p_habitacion_destino:'792',p_motivo:'Prueba sintética de destino ocupado por otra entrante'
+  });
+  const secondBeforeMove=await sql1('select habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where id=$1',[ann2]);
+  ok(!rejectDuplicateDestination.ok&&rejectDuplicateDestination.error==='inventario_reserva_conflicto'
+      &&secondBeforeMove.habitacion==='791'&&(await sql1('select estado from private.inventario_reubicaciones_pendientes where id=$1',[pending2.id])).estado==='pendiente',
+    'el servidor rechaza también el intento sintético de reutilizar 792 y conserva intacta la segunda reserva pendiente');
+  await secondPendingCard.locator('select').selectOption('793');
+  await secondPendingCard.locator('textarea').fill('Resolver segunda entrante sin colisión');
+  owner.page.once('dialog',d=>d.accept());
+  await secondPendingCard.getByRole('button',{name:'Confirmar nueva habitación'}).tap();
+  await section.getByRole('status').filter({hasText:'No hay reservas pendientes de reubicar.'}).waitFor();
+  const secondAfterMove=await sql1('select habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where id=$1',[ann2]);
+  ok(secondAfterMove.habitacion==='793'&&String(secondAfterMove.fecha_ingreso)===String(secondBeforeMove.fecha_ingreso)
+      &&secondAfterMove.noches===secondBeforeMove.noches&&secondAfterMove.precio===secondBeforeMove.precio&&secondAfterMove.sena===secondBeforeMove.sena,
+    'el dueño puede confirmar 793 para la segunda y conserva fecha, noches, tarifa y seña');
   await sinDesborde(owner.page,'reubicación pendiente móvil a 390px');
   ok(owner.errores.length===0&&reception.errores.length===0,'recepción y dueño completan el flujo sin errores de interfaz');
   await owner.ctx.close();
+});
+
+await seccion('31. Check-in espera confirmación de limpieza y permite reintento explícito (fixtures)', async () => {
+  await reiniciar();
+  await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const ayer = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
+  const canal = (await sql1("select id from private.catalogo where tipo='canal' and nombre='Obra social' limit 1")).id;
+  const categoria = (await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble' limit 1")).id;
+  const prepararDirty = async (habitacion, grupo, titular) => {
+    const stay = (await back.sql(`insert into private.estadias
+      (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)
+      values ($1,0,'ARS',1,$2,'Fixture QA',0,1,1,$3,$4,$5::date-1,($5::date-1+time '14:00') at time zone 'America/Argentina/Buenos_Aires') returning id`,
+      [habitacion, hoy, canal, categoria, hoy]))[0].id;
+    await back.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+      values ($1,'{}'::jsonb,'{"aceptado":true}'::jsonb,$2,$3)`, [grupo, habitacion, stay]);
+    await back.sql("update private.estadias set salio_en=now()-interval '15 minutes',salio_por='Fixture QA',cerrada_en=now(),cerrada_por='Fixture QA' where id=$1", [stay]);
+    const ann = (await back.sql(`insert into private.reservas_anotadas
+      (cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,categoria_id,huespedes_esperados,precio_efectivo,sena)
+      values ('Fixture QA',$1,$2::date,1,$3,$4,$5,1,0,0) returning id`, [titular, hoy, habitacion, canal, categoria]))[0].id;
+    await back.sql(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por)
+      values ($1,'falta_limpiar',now(),'Fixture QA')`, [habitacion]);
+    return { stay, ann };
+  };
+  const a = await prepararDirty('731', 83131, 'QA-Limpieza-Recepción');
+  const b = await prepararDirty('733', 83133, 'QA-Limpieza-Dueño');
+  await back.exec(`update private.inventario_config set habilitado=true,padron_confirmado=true,reservas_revisadas=true,
+      cobertura_desde='${ayer(hoy)}'::date-30,cobertura_hasta_exclusiva='${hoy}'::date+30 where id=1;
+    update private.checkin_config set activo=true where id=1;`);
+  ok((await sql1('select activo from private.checkin_config where id=1')).activo === true, 'el check-in queda habilitado solo en esta base sintética');
+
+  const rec = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await recepcionLogin(rec.page);
+  const card = rec.page.locator('.pp-item', { hasText: 'QA-Limpieza-Recepción' });
+  await card.waitFor();
+  await card.getByRole('button', { name: 'Dar código' }).tap();
+  const cobro = rec.page.getByRole('dialog', { name: 'QA-Limpieza-Recepción' });
+  await cobro.waitFor();
+  const avisoPersonaDistinta = cobro.getByRole('button', { name: /No es la misma persona: seguir con el check-in/ });
+  if (await avisoPersonaDistinta.count()) await avisoPersonaDistinta.tap();
+  const iniciar = cobro.getByRole('button', { name: 'Hacer el check-in y dar el código' });
+  await iniciar.tap();
+  let limpieza = rec.page.getByRole('dialog', { name: 'Confirmar limpieza · Hab. 731' });
+  await limpieza.waitFor();
+  ok(await limpieza.getByText(/no se va a iniciar automáticamente/i).isVisible(), 'el diálogo explica que confirmar limpieza no inicia el check-in automáticamente');
+  await captura(rec.page, 'e2e-limpieza-confirmacion-no-390');
+  await limpieza.getByRole('button', { name: 'No, volver' }).tap();
+  await limpieza.waitFor({ state: 'detached' });
+  const afterNo = await sql1(`select
+      (select count(*)::int from private.habitaciones_limpiezas where estadia_id=$1) limpiezas,
+      (select estadia_id from private.reservas_anotadas where id=$2) vinculada`, [a.stay, a.ann]);
+  ok(afterNo.limpiezas === 0 && afterNo.vinculada == null && await cobro.isVisible(), 'No conserva la limpieza pendiente, no inicia la reserva y deja el formulario de llegada abierto');
+
+  await cobro.getByRole('button', { name: 'Hacer el check-in y dar el código' }).tap();
+  limpieza = rec.page.getByRole('dialog', { name: 'Confirmar limpieza · Hab. 731' });
+  await limpieza.waitFor();
+  await captura(rec.page, 'e2e-limpieza-confirmacion-si-390');
+  await limpieza.getByRole('button', { name: 'Sí, ya está limpia' }).tap();
+  await limpieza.getByText(/limpieza quedó registrada/i).waitFor();
+  const afterYes = await sql1(`select l.limpiada_por,l.limpiada_en,l.salida_verificada_en,h.estado_operativo,
+      (select estadia_id from private.reservas_anotadas where id=$2) vinculada
+    from private.habitaciones_limpiezas l join private.habitaciones_fisicas h on h.id=l.habitacion_id where l.estadia_id=$1`, [a.stay, a.ann]);
+  ok(afterYes.limpiada_por && afterYes.limpiada_en && afterYes.salida_verificada_en && afterYes.estado_operativo === 'lista', 'Sí usa la RPC de limpieza: actor, hora y salida quedan registrados y el cuarto pasa a lista');
+  ok(afterYes.vinculada == null, 'confirmar limpieza por sí sola todavía no inicia ni vincula el check-in');
+  ok(await limpieza.getByRole('button', { name: /Reintentar check-in/ }).isVisible(), 'el diálogo ofrece un reintento separado y explícito');
+  await limpieza.getByRole('button', { name: /Reintentar check-in/ }).tap();
+  await limpieza.waitFor({ state: 'detached' });
+  await card.waitFor({ state: 'detached' });
+  const afterRetry = await sql1(`select a.estadia_id,e.habitacion,
+      (select count(*)::int from private.checkins c where c.estadia_id=$1 and c.quitado_en is null) checkout_guest,
+      (select count(*)::int from private.habitaciones_limpiezas l where l.estadia_id=$2) limpieza_count
+    from private.reservas_anotadas a left join private.estadias e on e.id=a.estadia_id where a.id=$3`, [a.stay, a.stay, a.ann]);
+  ok(afterRetry.estadia_id && afterRetry.habitacion === '731' && afterRetry.checkout_guest === 1 && afterRetry.limpieza_count === 1, 'el reintento inicia la misma reserva después de limpiar y preserva el check-in anterior');
+  await rec.ctx.close();
+
+  const owner = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await entrarAdmin(owner.page, '#/recepcion');
+  const manualCard = owner.page.locator('.pp-item', { hasText: 'QA-Limpieza-Dueño' });
+  await manualCard.waitFor();
+  await manualCard.getByRole('button', { name: 'Check-in a mano' }).tap();
+  const manual = owner.page.getByRole('dialog', { name: 'Check-in a mano · Hab. 733' });
+  await manual.waitFor();
+  await manual.getByRole('button', { name: 'Guardar el check-in' }).tap();
+  const manualClean = owner.page.getByRole('dialog', { name: 'Confirmar limpieza · Hab. 733' });
+  await manualClean.waitFor();
+  await manualClean.getByRole('button', { name: 'Sí, ya está limpia' }).tap();
+  await manualClean.getByText(/limpieza quedó registrada/i).waitFor();
+  ok((await sql1('select count(*)::int n from private.checkins where estadia_id=$1',[b.stay])).n===1, 'la ruta de check-in manual tampoco se ejecuta junto con el registro de limpieza');
+  await manualClean.getByRole('button', { name: /Reintentar check-in/ }).tap();
+  await manualClean.waitFor({ state: 'detached' });
+  const manualAfter = await sql1(`select a.estadia_id,
+      (select count(*)::int from private.checkins c where c.estadia_id=a.estadia_id and c.quitado_en is null) checkins
+    from private.reservas_anotadas a where a.id=$1`, [b.ann]);
+  ok(manualAfter.estadia_id && manualAfter.checkins === 1, 'el dueño debe pulsar el reintento para completar el check-in manual');
+  ok(owner.errores.length === 0 && rec.errores.length === 0, 'los diálogos de llegada y check-in manual no producen errores de interfaz');
+  await sinDesborde(owner.page, 'confirmación de limpieza a 390px');
+  await owner.ctx.close();
+});
+
+await seccion('32. Media jornada con reserva entrante: mismo flujo pendiente que la extensión nocturna (fixtures)', async () => {
+  await reiniciar();
+  await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const ayer = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
+  const canal = (await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo' limit 1")).id;
+  const categoria = (await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble' limit 1")).id;
+  const stay = (await back.sql(`insert into private.estadias
+    (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)
+    values ('734',65000,'ARS',1,$1,'Fixture QA',0,1,1,$2,$3,$4::date-1,($4::date-1+time '14:00') at time zone 'America/Argentina/Buenos_Aires') returning id`,
+    [hoy, canal, categoria, hoy]))[0].id;
+  await back.sql("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values(83234,'{}'::jsonb,'{\"aceptado\":true}'::jsonb,'734',$1)", [stay]);
+  const ann = (await back.sql(`insert into private.reservas_anotadas
+    (cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,categoria_id,huespedes_esperados,precio_efectivo,sena)
+    values ('Fixture QA','QA-Media-Entrante',$1::date,1,'734',$2,$3,1,42000,7000) returning id`, [hoy, canal, categoria]))[0].id;
+  const before = await sql1('select habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena,estadia_id from private.reservas_anotadas where id=$1', [ann]);
+  await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values('734','ocupada',now(),'Fixture QA');
+    update private.inventario_config set habilitado=true,padron_confirmado=true,reservas_revisadas=true,
+      cobertura_desde='${ayer(hoy)}'::date-30,cobertura_hasta_exclusiva='${hoy}'::date+30 where id=1;
+    update private.media_jornada_config set habilitada=true where id=1;`);
+
+  const rec = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await recepcionLogin(rec.page);
+  await rec.page.goto(BASE + '#/recepcion/salidas');
+  const card = rec.page.locator('.sal-card', { hasText: '734' });
+  await card.waitFor();
+  await card.getByRole('button', { name: 'Extender estadía' }).tap();
+  const modal = rec.page.getByRole('dialog', { name: 'Extender la Hab. 734' });
+  await modal.waitFor();
+  await modal.getByRole('radio', { name: /Media jornada/ }).check();
+  await modal.getByLabel('Tarifa de media jornada (ARS)').fill('24000');
+  await captura(rec.page, 'e2e-media-jornada-cruce-anotada-390');
+  await modal.getByRole('button', { name: 'Anotar media jornada' }).tap();
+  await modal.waitFor({ state: 'detached' });
+  await rec.page.getByText(/Una reserva entrante quedó pendiente de reubicar/i).waitFor();
+  const extension = await sql1(`select x.id,x.tipo,x.salida_anterior::text anterior,x.salida_hora::text hora
+    from private.estadia_extensiones x where x.estadia_id=$1 order by x.id desc limit 1`, [stay]);
+  const pending = await sql1(`select p.estado,p.habitacion_origen,p.extension_id,a.habitacion,a.fecha_ingreso,a.noches,
+      a.precio_efectivo::numeric precio,a.sena::numeric sena,a.estadia_id
+    from private.inventario_reubicaciones_pendientes p join private.reservas_anotadas a on a.id=p.reserva_anotada_id where p.reserva_anotada_id=$1`, [ann]);
+  ok(extension.tipo === 'media_jornada' && String(extension.hora).startsWith('16:00') && pending.estado === 'pendiente'
+    && Number(pending.extension_id) === Number(extension.id), 'la media jornada 16:00 se guarda y usa el mismo registro de reubicación pendiente');
+  ok(pending.habitacion === before.habitacion && String(pending.fecha_ingreso) === String(before.fecha_ingreso)
+    && pending.noches === before.noches && pending.precio === before.precio && pending.sena === before.sena
+    && pending.estadia_id == null, 'la reserva entrante conserva habitación original, fechas, noches, precio, seña y no recibe check-in');
+  let blocked;
+  try {
+    blocked = await back.llamar('recepcion_llegada_iniciar', { p_clave: CLAVE_RECEPCION, p_id: ann, p_habitacion: '734',
+      p_monto: 42000, p_moneda: 'ARS', p_medio_pago: 2, p_fecha: hoy, p_pago_hotel: 0, p_noches: 1,
+      p_canal: canal, p_categoria: categoria, p_huespedes: 1 });
+  } catch (e) { blocked = { ok: false, error: String(e.message) }; }
+  ok(blocked.ok === false && String(blocked.error).includes('inventario_reubicacion_pendiente')
+    && (await sql1('select estadia_id from private.reservas_anotadas where id=$1', [ann])).estadia_id == null,
+    'el servidor bloquea el check-in de la entrante hasta la reubicación explícita del dueño');
+  const pendingCount = await back.llamar('recepcion_extension_reubicaciones_pendientes', { p_clave: CLAVE_RECEPCION, p_estadia_id: stay });
+  ok(pendingCount.ok && pendingCount.cantidad === 1, 'recepción recibe el conteo de pendientes sin poder reubicar ni ver datos personales');
+  ok(rec.errores.length === 0, 'el recorrido de media jornada no produce errores de interfaz');
+  await sinDesborde(rec.page, 'media jornada con cruce a 390px');
+  await rec.ctx.close();
 });
 
 await navegador.close();

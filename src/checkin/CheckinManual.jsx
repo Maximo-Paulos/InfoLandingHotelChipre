@@ -94,6 +94,7 @@ export default function CheckinManual({ reserva = null, huesped = null, medios =
     try {
       const res = editar ? await onGuardar(limpio(lista[0])) : await onGuardar(lista.map(limpio), anotada ? { forma, medio: medio ? Number(medio) : null } : null);
       if (!res.ok) {
+        if (res.requiereLimpieza) return;
         const campos = res.campos ?? [];
         if (res.indice != null) setErrores({ [res.indice]: campos }); else if (editar) setErrores({ 0: campos });
         const quien = res.indice != null && lista.length > 1 ? `Revisá al huésped ${res.indice + 1}: ` : 'Revisá ';

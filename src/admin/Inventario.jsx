@@ -67,10 +67,8 @@ function Pantalla({ clave, salir }) {
         setLista(r); setError('');
         try { setVinculacionesIniciales(await adminInventarioVinculacionesIniciales(clave)); }
         catch { setVinculacionesIniciales({ ok: false }); }
-        if (r.habilitado) {
-          try { setReubicacionesPendientes(await adminInventarioReubicacionesPendientes(clave)); }
-          catch { setReubicacionesPendientes({ ok: false }); }
-        } else setReubicacionesPendientes(null);
+        try { setReubicacionesPendientes(await adminInventarioReubicacionesPendientes(clave)); }
+        catch { setReubicacionesPendientes({ ok: false }); }
       }
       else setError(textoCodigo(r.error));
     } catch { setError('No se pudo conectar. Revisá tu conexión.'); }
@@ -204,7 +202,7 @@ function Pantalla({ clave, salir }) {
       if (!r.ok) { setError(textoCodigo(r.error)); return; }
       setAviso(habilitado ? 'Inventario activado. Los cambios se validan para cada reserva.' : 'Inventario apagado. El padrón y los registros se conservaron.');
       setReconciliacion(null); await cargar();
-    } catch { setError('No se pudo cambiar la configuración. Revisá tu conexión.'); }
+    } catch (e) { setError(e?.codigo ? textoCodigo(e.codigo) : 'No se pudo cambiar la configuración. Revisá tu conexión.'); }
     finally { setGuardando(false); }
   };
 
@@ -298,9 +296,10 @@ function Pantalla({ clave, salir }) {
               </div>}
               {vinculacionesIniciales?.ok === false && <p className="ed-error" role="alert">No se pudo cargar la lista de check-ins para vinculación inicial.</p>}
             </section>}
-            {lista.habilitado && <section className="inv-lista inv-reubicaciones-pendientes" aria-labelledby="inv-reubicaciones-pendientes-titulo">
+            {(lista.habilitado || reubicacionesPendientes?.pendientes?.length > 0) && <section className="inv-lista inv-reubicaciones-pendientes" aria-labelledby="inv-reubicaciones-pendientes-titulo">
               <h2 id="inv-reubicaciones-pendientes-titulo">Reservas pendientes de reubicar</h2>
               <p className="ayuda">Una extensión ocupó parte del período originalmente asignado. El check-in de estas reservas está bloqueado hasta que el dueño confirme un destino. No se cambia ninguna fecha, huésped ni cobro.</p>
+              {!lista.habilitado && reubicacionesPendientes?.pendientes?.length > 0 && <p className="ed-error" role="alert">El control de habitaciones figura apagado, pero estas tareas se conservan y no se ocultan. No hay destinos verificables mientras está apagado; volvé a habilitar el control para revalidar y resolverlas.</p>}
               {!reubicacionesPendientes && <p className="ayuda" role="status">Cargando pendientes…</p>}
               {reubicacionesPendientes?.ok === false && <p className="ed-error" role="alert">No se pudieron cargar las reubicaciones pendientes. Actualizá Inventario.</p>}
               {reubicacionesPendientes?.ok && !reubicacionesPendientes.pendientes?.length && <p className="ayuda" role="status">No hay reservas pendientes de reubicar.</p>}
@@ -309,13 +308,13 @@ function Pantalla({ clave, salir }) {
                 return <article className="inv-row inv-reubicacion-card" key={p.id} aria-label={`Reserva ${p.reserva_anotada_id} pendiente de reubicar`}>
                   <div className="inv-row-titulo"><b>Reserva #{p.reserva_anotada_id} · Hab. original {p.habitacion_origen}</b><span className="inv-estado pendiente">Requiere dueño</span></div>
                   <p>Ingreso {fechaDia(p.fecha_ingreso)} · {p.noches} {p.noches === 1 ? 'noche' : 'noches'} · extensión #{p.extension_id}</p>
-                  {!p.destinos?.length && <p className="ed-error" role="alert">No hay otro destino verificado para todo el período. La reserva sigue pendiente y no se puede hacer el check-in.</p>}
-                  <label className="campo"><span className="etq">Nueva habitación para todo el período</span><select aria-label={`Destino para reserva ${p.reserva_anotada_id}`} value={draft.destino ?? ''} onChange={(e) => cambiarBorradorReubicacion(p.id, 'destino', e.target.value)} disabled={guardando || !p.destinos?.length}>
+                  {lista.habilitado && !p.destinos?.length && <p className="ed-error" role="alert">No hay otro destino verificado para todo el período. La reserva sigue pendiente y no se puede hacer el check-in.</p>}
+                  <label className="campo"><span className="etq">Nueva habitación para todo el período</span><select aria-label={`Destino para reserva ${p.reserva_anotada_id}`} value={draft.destino ?? ''} onChange={(e) => cambiarBorradorReubicacion(p.id, 'destino', e.target.value)} disabled={!lista.habilitado || guardando || !p.destinos?.length}>
                     <option value="">Elegí una habitación</option>
                     {(p.destinos ?? []).map((h) => <option key={h.habitacion} value={h.habitacion}>{h.habitacion} · {h.estado === 'lista' ? 'Lista' : h.estado === 'falta_limpiar' ? 'Falta limpiar; check-in bloqueado hasta confirmar' : 'Ocupada ahora; disponibilidad validada para las fechas'}</option>)}
                   </select></label>
-                  <label className="campo"><span className="etq">Motivo de la reubicación</span><textarea aria-label={`Motivo para reserva ${p.reserva_anotada_id}`} value={draft.motivo ?? ''} onChange={(e) => cambiarBorradorReubicacion(p.id, 'motivo', e.target.value)} minLength={8} maxLength={300} /></label>
-                  <button type="button" className="btn" disabled={guardando || !draft.destino || (draft.motivo ?? '').trim().length < 8 || (draft.motivo ?? '').trim().length > 300} onClick={() => resolverReubicacion(p)}>
+                  <label className="campo"><span className="etq">Motivo de la reubicación</span><textarea aria-label={`Motivo para reserva ${p.reserva_anotada_id}`} value={draft.motivo ?? ''} onChange={(e) => cambiarBorradorReubicacion(p.id, 'motivo', e.target.value)} minLength={8} maxLength={300} disabled={!lista.habilitado} /></label>
+                  <button type="button" className="btn" disabled={!lista.habilitado || guardando || !draft.destino || (draft.motivo ?? '').trim().length < 8 || (draft.motivo ?? '').trim().length > 300} onClick={() => resolverReubicacion(p)}>
                     {guardando ? 'Guardando…' : 'Confirmar nueva habitación'}
                   </button>
                   <p className="ayuda">El servidor vuelve a validar las fechas, cruces y bloqueos al guardar. La habitación sucia o bloqueada no se confirma como disponible para check-in.</p>

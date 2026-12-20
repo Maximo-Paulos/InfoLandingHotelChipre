@@ -318,6 +318,8 @@ function RegistroHuesped() {
         enfocarPrimerError(formulario.current);
       } else if (r.error === 'foto_requerida') {
         setErrFoto('Falta la foto del documento.');
+      } else if (r.error === 'inventario_limpieza_pendiente') {
+        setAviso('La habitación todavía requiere limpieza confirmada. No podés confirmarla desde este formulario; avisale a recepción para que verifique la salida y registre la limpieza.');
       } else {
         setAviso(R.errRed);
       }
