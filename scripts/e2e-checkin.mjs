@@ -2498,7 +2498,7 @@ await seccion('27. Movimiento visual de habitación: dueño confirma, recepción
 });
 
 
-await seccion('28. Inicialización de ocupaciones desde evidencia, sin activar el piloto (fixtures)', async () => {
+await seccion('28. Vinculación inicial desde la tarjeta, sin vista previa ni activar el piloto (fixtures)', async () => {
   await reiniciar();
   const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
   const canal = (await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo'")).id;
@@ -2512,29 +2512,45 @@ await seccion('28. Inicialización de ocupaciones desde evidencia, sin activar e
     " select id,'{}'::jsonb,jsonb_build_object('aceptado',true),habitacion,id from private.estadias where habitacion in ('751','752');"
   );
   const antes = await sql1("select count(*)::int n,coalesce(sum(pago_hotel),0)::numeric pago from private.estadias");
+  const stayId = (await sql1("select id from private.estadias where habitacion='751'")).id;
+  const checkinAntes = await sql1("select count(*)::int n, min(id)::int id, min(habitacion) habitacion from private.checkins where estadia_id=$1", [stayId]);
   const owner = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await entrarAdmin(owner.page, '#/admin/inventario');
-  await owner.page.getByRole('button', { name: 'Generar vista previa' }).click();
-  await owner.page.getByText(/1 habitación Por verificar tiene un check-in real único/).waitFor();
-  await owner.page.getByLabel('Motivo para confirmar ocupaciones iniciales').fill('Revisión sintética del dueño');
-  const confirmar = owner.page.getByRole('button', { name: 'Confirmar 1 habitación ocupada verificada' });
-  await confirmar.waitFor();
-  await confirmar.scrollIntoViewIfNeeded();
-  await captura(owner.page, '28-inventario-previo-confirmacion');
-  owner.page.once('dialog', (d) => d.accept());
-  await confirmar.click();
-  await owner.page.getByRole('status').filter({ hasText: 'Ocupaciones iniciales aplicadas: 1 habitación ocupada' }).waitFor();
-  const estados = Object.fromEntries((await back.sql("select habitacion,estado_operativo from private.habitaciones_fisicas order by habitacion"))
-    .map(x => [x.habitacion,x.estado_operativo]));
+  await owner.page.getByRole('heading', { name: 'Habitaciones', exact: true }).waitFor();
+  const room751 = owner.page.getByRole('listitem', { name: 'Habitación 751', exact: true });
+  const room752 = owner.page.getByRole('listitem', { name: 'Habitación 752', exact: true });
+  const room753 = owner.page.getByRole('listitem', { name: 'Habitación 753', exact: true });
+  ok(await owner.page.getByRole('button', { name: 'Generar vista previa' }).count() === 0,
+    'el flujo principal no expone el paso retirado de vista previa');
+  ok(await room751.getByLabel('Estado Hab. 751').inputValue() === ''
+    && await room752.getByLabel('Estado Hab. 752').inputValue() === ''
+    && await room753.getByLabel('Estado Hab. 753').inputValue() === '',
+    'las habitaciones sin estado confirmado no reciben un estado por defecto');
+  ok(await room752.getByLabel('Estado Hab. 752').isDisabled()
+    && (await room752.innerText()).includes('evidencia en conflicto'),
+    'dos check-ins activos en el mismo código quedan en conflicto y no se resuelven automáticamente');
+  await room751.getByLabel('Estado Hab. 751').selectOption('ocupada');
+  const selector = room751.getByLabel('Check-in existente para Hab. 751');
+  await selector.waitFor({ state: 'visible' });
+  await selector.selectOption(String(stayId));
+  await room751.getByLabel('Motivo para vincular Hab. 751').fill('Vínculo sintético revisado');
+  await captura(owner.page, '28-inventario-vinculo-antes-de-confirmar');
+  await room751.getByRole('button', { name: 'Confirmar vínculo' }).tap();
+  await owner.page.getByRole('status').filter({ hasText: 'se vinculó el check-in existente' }).waitFor();
   const despues = await sql1("select count(*)::int n,coalesce(sum(pago_hotel),0)::numeric pago from private.estadias");
-  ok(estados['751'] === 'ocupada' && estados['752'] === 'por_verificar' && estados['753'] === 'por_verificar',
-    'la UI aplica solo el check-in único; conflicto y ausencia de evidencia siguen Por verificar');
+  const checkinDespues = await sql1("select count(*)::int n, min(id)::int id, min(habitacion) habitacion from private.checkins where estadia_id=$1", [stayId]);
+  ok(await room751.getByLabel('Estado Hab. 751').inputValue() === 'ocupada'
+    && (await room751.innerText()).includes('Check-in existente vinculado'),
+    'la tarjeta refleja la misma estadía vinculada como ocupada');
+  ok(checkinAntes.n === checkinDespues.n && checkinAntes.id === checkinDespues.id
+    && checkinAntes.habitacion === checkinDespues.habitacion,
+    'vincular no crea, elimina ni reescribe el check-in existente');
   ok((await sql1('select habilitado from private.inventario_config where id=1')).habilitado === false,
-    'confirmar ocupaciones no activa el inventario');
+    'vincular una habitación no activa el inventario');
   ok(antes.n === despues.n && Number(antes.pago) === Number(despues.pago),
-    'la inicialización no crea ni altera reservas o pagos');
+    'la vinculación inicial no crea ni altera reservas o pagos');
   await sinDesborde(owner.page, 'inicialización de ocupación a 390px');
-  ok(owner.errores.length === 0, 'la pantalla de inicialización no registra errores de interfaz');
+  ok(owner.errores.length === 0, 'la vinculación desde la tarjeta no registra errores de interfaz');
   await owner.ctx.close();
 });
 
