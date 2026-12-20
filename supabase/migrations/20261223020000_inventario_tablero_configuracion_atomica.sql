@@ -77,7 +77,7 @@ create or replace function public.admin_inventario_tablero_estado_guardar(
 ) returns json language plpgsql security definer set search_path = '' as $$
 declare
   auth text; actor jsonb; v_alias text; h private.habitaciones_fisicas;
-  ultima private.estadias; v_limpieza boolean;
+  ultima private.estadias; v_limpieza boolean; v_limpieza_registrada boolean:=false;
 begin
   auth:=private.comprobar_clave(p_clave);
   if auth<>'ok' then return json_build_object('ok',false,'error',auth); end if;
@@ -138,8 +138,7 @@ begin
         insert into private.habitaciones_limpiezas
           (habitacion_id,estadia_id,salida_verificada_en,limpiada_en,limpiada_por,nota)
         values(h.id,ultima.id,ultima.salio_en,greatest(now(),ultima.salio_en),v_alias,btrim(p_motivo));
-        return json_build_object('ok',true,'id',h.id,'estado','lista','limpieza_registrada',true,
-          'estadia_id',ultima.id,'salida_verificada_en',ultima.salio_en);
+        v_limpieza_registrada:=true;
       end if;
     end if;
   end if;
@@ -150,7 +149,7 @@ begin
   perform private.auditar('admin','inventario_tablero_estado_guardar',null,
     jsonb_build_object('habitacion_id',h.id,'habitacion',h.habitacion,
       'anterior',h.estado_operativo,'nuevo',p_estado,'motivo',btrim(p_motivo),'por',v_alias));
-  return json_build_object('ok',true,'id',h.id,'estado',p_estado,'limpieza_registrada',false);
+  return json_build_object('ok',true,'id',h.id,'estado',p_estado,'limpieza_registrada',v_limpieza_registrada);
 end;
 $$;
 revoke all on function public.admin_inventario_tablero_estado_guardar(text,bigint,text,text) from public;
