@@ -127,6 +127,75 @@ try{
   ok(oldWindow.ok&&(await b.sql("select count(*)::int n from private.salidas_recordatorios_enviados where fecha_local=$1 and etapa='30'",[hoy]))[0].n===1,'cambio de salida evita reutilizar la ventana vieja del recordatorio');
   await etapa(sumar(hoy,1),'09:30');
   ok((await b.sql("select count(*)::int n from private.salidas_recordatorios_enviados where fecha_local=$1 and etapa='30'",[sumar(hoy,1)]))[0].n===1,'la salida reprogramada produce aviso en su nuevo horario previsto');
+  // Exercise the real scheduled entrypoint with a controlled Buenos Aires
+  // clock and a disconnected transport. Fixtures are synthetic and only the
+  // owner subscription is eligible for relocation alerts.
+  const maniana= sumar(hoy,1), pasadoManiana=sumar(hoy,2), fuente='QA-REUB-01', destino='QA-REUB-02';
+  await b.sql("insert into private.push_suscripciones(sesion_hash,usuario_id,alias,rol,endpoint,p256dh,auth,agente) values($1,1,'Dueño','admin','https://push.invalid/owner-only',repeat('c',48),repeat('d',16),'fixture owner')",[ownerHash]);
+  await b.sql("insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values($1,'ocupada',now(),'Fixture'),($2,'lista',now(),'Fixture')",[fuente,destino]);
+  const addPending=async(fecha,titular)=>{
+    const ann=(await b.sql(`insert into private.reservas_anotadas
+      (cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,huespedes_esperados,precio_efectivo,sena)
+      values('Fixture',$1,$2::date,1,$3,$4,1,0,0) returning id`,[titular,fecha,fuente,idCanal]))[0].id;
+    const ext=(await b.sql(`insert into private.estadia_extensiones
+      (estadia_id,noches,monto,moneda,cobertura,cargado_por,salida_anterior,tipo)
+      values($1,1,0,'ARS','cubierta','Fixture',$2::date,'noche') returning id`,[h1,hoy]))[0].id;
+    const pending=(await b.sql(`insert into private.inventario_reubicaciones_pendientes
+      (reserva_anotada_id,estadia_id,extension_id,habitacion_origen,fecha_ingreso,noches)
+      values($1,$2,$3,$4,$5::date,1) returning id`,[ann,h1,ext,fuente,fecha]))[0].id;
+    return {ann,ext,pending};
+  };
+  const dueToday=await addPending(hoy,'Reserva ficticia con ingreso hoy');
+  const dueFuture=await addPending(maniana,'Reserva ficticia con ingreso futuro');
+  await b.sql(`update private.inventario_config set habilitado=true,padron_confirmado=true,reservas_revisadas=true,
+    cobertura_desde=$1::date-2,cobertura_hasta_exclusiva=$1::date+30 where id=1`,[hoy]);
+  await b.sql('update private.salidas_recordatorios_config set habilitado=true where id=1');
+  await b.sql('update private.push_config set url=null,secreto=null where id=1');
+  const tickToday=await etapa(hoy,'12:30');
+  await etapa(hoy,'12:35');
+  const alertToday=(await b.sql("select count(*)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1",[dueToday.pending]))[0].n;
+  const alertFutureDay1=(await b.sql("select count(*)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1 and fecha_local=$2::date",[dueFuture.pending,hoy]))[0].n;
+  const bodyToday=(await b.sql("select cuerpo,destinos,enviado from private.push_cola where lower(titulo) like '%reubica%' and cuerpo like $1 order by id limit 1",[`%Reserva #${dueToday.ann}%`]))[0];
+  const activeAudience=(await b.sql("select count(*)::int n,count(*) filter(where s.rol='admin')::int admins,count(*) filter(where s.rol='recepcion')::int recepcion from private.push_suscripciones s join private.sesiones x on x.token_hash=s.sesion_hash and x.revocada_en is null and x.vence>now() where s.rol in ('admin','recepcion')"))[0];
+  ok(tickToday.ok&&alertToday===1&&alertFutureDay1===1,
+    'el entrypoint real crea una sola alerta en la primera corrida del día, tanto para ingreso hoy como futuro');
+  ok(bodyToday?.cuerpo?.includes(`Reserva #${dueToday.ann}`)&&bodyToday?.cuerpo?.includes(fuente)
+    &&bodyToday.destinos===1&&bodyToday.enviado===false&&activeAudience.admins===1&&activeAudience.recepcion===1,
+    'la cola simulada dirige la alerta solo al dueño aunque haya recepción suscripta; incluye referencia/habitación, no PII y no envía');
+  await etapa(maniana,'11:50');
+  const alertFutureDaily=(await b.sql("select count(*)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1",[dueFuture.pending]))[0].n;
+  const futureDates=(await b.sql("select count(distinct fecha_local)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1",[dueFuture.pending]))[0].n;
+  ok(alertFutureDaily===2&&futureDates===2,
+    'el ingreso futuro recibe un aviso por día de Buenos Aires y el segundo tick del mismo día queda deduplicado');
+  const todayBeforeResolution=(await b.sql("select count(*)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1",[dueToday.pending]))[0].n;
+  const move=await llamar('admin_inventario_reubicacion_resolver',{p_clave:ownerKey,
+    p_solicitud:'30000000-0000-4000-8000-000000000001',p_reubicacion_id:dueToday.pending,
+    p_habitacion_destino:destino,p_motivo:'Reubicación sintética por scheduler'});
+  await etapa(pasadoManiana,'11:50');
+  const afterResolved=(await b.sql("select count(*)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1",[dueToday.pending]))[0].n;
+  ok(move.ok&&afterResolved===todayBeforeResolution,
+    'tras una reubicación confirmada el scheduler no agenda otro aviso para esa reserva');
+  const futureBeforeCancel=(await b.sql("select count(*)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1",[dueFuture.pending]))[0].n;
+  const cancelled=await llamar('admin_anotada_cancelar',{p_clave:ownerKey,p_id:dueFuture.ann,p_cancelar:true});
+  await etapa(sumar(pasadoManiana,1),'11:50');
+  const afterCancelled=(await b.sql("select count(*)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1",[dueFuture.pending]))[0].n;
+  ok(cancelled.ok&&afterCancelled===futureBeforeCancel,
+    'al cancelar la reserva futura termina el aviso diario en el tick siguiente');
+  await b.sql('update private.inventario_config set habilitado=false where id=1');
+  await b.sql('update private.salidas_recordatorios_config set habilitado=true where id=1');
+  const flagsOff=await addPending(sumar(pasadoManiana,2),'Reserva ficticia para probar flags');
+  await etapa(sumar(pasadoManiana,2),'11:50');
+  const noInventoryFlag=(await b.sql("select count(*)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1",[flagsOff.pending]))[0].n;
+  await b.sql('update private.inventario_config set habilitado=true where id=1');
+  await b.sql('update private.salidas_recordatorios_config set habilitado=false where id=1');
+  await etapa(sumar(pasadoManiana,3),'11:50');
+  const noReminderFlag=(await b.sql("select count(*)::int n from private.inventario_reubicacion_avisos where reubicacion_id=$1",[flagsOff.pending]))[0].n;
+  ok(noInventoryFlag===0&&noReminderFlag===0,
+    'el entrypoint respeta por separado tanto el interruptor del inventario como el de recordatorios');
+  const queuedRelocations=await b.sql("select count(*)::int n,bool_and(enviado=false) sin_envio from private.push_cola where lower(titulo) like '%reubica%'");
+  ok(queuedRelocations[0].n>=3&&queuedRelocations[0].sin_envio,
+    'todas las notificaciones de reubicación de QA quedaron en cola local sin transporte ni envío');
+  await b.sql('update private.salidas_recordatorios_config set habilitado=false where id=1');
   ok(actorAuditoria({quien:'admin',detalle:{alias:'Dueño'},accion:'salida_responsable'})==='Dueño (dueño)'
     &&actorAuditoria({quien:'recepcion',detalle:{alias:'Recepción'},accion:'salida_responsable_liberar'})==='Recepción (recepción)'
     &&actorAuditoria({quien:'sistema',detalle:{alias:'Sistema'},accion:'salida_responsable_liberar'})==='Sistema (sistema)'

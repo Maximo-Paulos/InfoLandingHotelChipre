@@ -1338,6 +1338,11 @@ a,button,select,summary,[role=tab],[role=radio]{touch-action:manipulation}
 .inv-resumen{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:14px 0;padding:12px 14px;border-radius:14px;background:var(--superficie)}
 .inv-resumen span{font-size:13px;color:var(--texto-suave)}
 .inv-form,.inv-row{margin:14px 0;padding:16px;border:1px solid var(--linea);border-radius:16px;background:var(--superficie)}
+.inv-vinculacion-card{border-style:dashed}
+.inv-vinculacion-arrastre{cursor:grab}
+.inv-vinculacion-arrastre:active{cursor:grabbing}
+.inv-vincular-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(7rem,100%),1fr));gap:8px;margin:12px 0}
+.inv-vincular-grid>*{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .inv-form h2,.inv-lista h2{margin:0;font:500 22px/1.2 var(--serif)}
 .inv-form .btn,.inv-row .btn{margin-top:12px}
 .inv-lista ul{display:grid;gap:10px;margin:0;padding:0;list-style:none}

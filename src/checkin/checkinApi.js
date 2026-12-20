@@ -165,6 +165,18 @@ export const adminAuditoria = (clave, limite = 40) => rpc('admin_checkin_auditor
 export const adminInventarioHabitaciones = (clave) => rpc('admin_inventario_habitaciones', { p_clave: clave });
 export const adminInventarioReconciliar = (clave) => rpc('admin_inventario_reconciliar', { p_clave: clave });
 export const adminInventarioOcupadasInicialAplicar = (clave, motivo) => rpc('admin_inventario_ocupadas_inicial_aplicar', { p_clave: clave, p_motivo: motivo });
+export const adminInventarioVinculacionesIniciales = (clave) => rpc('admin_inventario_vinculaciones_iniciales', { p_clave: clave });
+export const adminInventarioVinculacionInicialCerrar = (clave) => rpc('admin_inventario_vinculacion_inicial_cerrar', { p_clave: clave });
+export const adminInventarioVincularEstadiaInicial = (clave, solicitud, estadia, destino, motivo) => rpc('admin_inventario_vincular_estadia_inicial', {
+  p_clave: clave, p_solicitud: solicitud, p_estadia_id: estadia, p_habitacion_destino: destino, p_motivo: motivo
+});
+// Las entradas desplazadas por una extensión permanecen pendientes hasta una decisión explícita del dueño.
+export const adminInventarioReubicacionesPendientes = (clave) => rpc('admin_inventario_reubicaciones_pendientes', { p_clave: clave });
+export const adminInventarioReubicacionResolver = (clave, solicitud, id, destino, motivo) => rpc('admin_inventario_reubicacion_resolver', {
+  p_clave: clave, p_solicitud: solicitud, p_reubicacion_id: id, p_habitacion_destino: destino, p_motivo: motivo
+});
+// Recepción solo recibe un conteo sin datos personales para explicar qué pasó tras extender.
+export const recepcionExtensionReubicacionesPendientes = (clave, estadia) => rpc('recepcion_extension_reubicaciones_pendientes', { p_clave: clave, p_estadia_id: estadia });
 export const adminInventarioConfigGuardar = (clave, habilitado, padron, reservas, desde, hasta, porVerificarRevisado = false) => rpc('admin_inventario_config_guardar', {
   p_clave: clave, p_habilitado: habilitado, p_padron_confirmado: padron, p_reservas_revisadas: reservas,
   p_cobertura_desde: desde || null, p_cobertura_hasta_exclusiva: hasta || null,
@@ -226,7 +238,11 @@ export const MENSAJES = {
   inventario_checkin_real_requiere_salida: 'Hay un check-in real sin salida registrada. La habitación no se puede marcar libre ni volver a Por verificar.',
   inventario_activo_requiere_estado: 'Con el inventario activo, una habitación nueva no puede quedar Por verificar.',
   inventario_reserva_conflicto: 'La extensión se cruza con una reserva vigente. No se guardó ningún cambio.',
-  inventario_limpieza_pendiente: 'La habitación todavía requiere una salida confirmada y limpieza posterior.',
+  inventario_vinculacion_inicial_cerrada: 'La conciliación inicial ya terminó; no se puede usar el vínculo inicial ahora.',
+  inventario_inicial_sin_checkin: 'No hay un check-in existente y activo para vincular.',
+  inventario_inicial_ya_vinculada: 'Esta estadía ya coincide con una habitación del padrón. No se cambió nada.',
+  inventario_inicial_origen_ambiguo: 'Hay más de una estadía activa con ese código de habitación. Revisalo antes de vincular.',
+  inventario_limpieza_pendiente: 'La habitación todavía requiere una salida confirmada y limpieza posterior. Recepción debe verificarla antes de continuar.',
   inventario_pendientes_sin_confirmar: 'Antes de activar, revisá y reconocé las habitaciones que seguirán “Por verificar”; no se podrán asignar ni entregar.',
   inventario_mantenimiento: 'La habitación tiene un bloqueo de mantenimiento para esas fechas.',
   inventario_cobertura_desconocida: 'No se puede verificar la disponibilidad fuera del período conciliado.',
@@ -255,6 +271,10 @@ export const MENSAJES = {
   solicitud_reutilizada: 'Esta solicitud ya se usó con otros datos. Actualizá la pantalla antes de volver a intentarlo.',
   inventario_reubicacion_atomica_no_disponible: 'La habitación no se puede cambiar durante esta operación. No se guardaron cambios.',
   extension_requiere_dueno: 'La extensión se cruza con una reserva. Requiere dueño; recepción no puede reubicarla. No se guardó ningún cambio.',
+  reubicacion_ya_resuelta: 'Esta tarea ya cambió o se resolvió. Actualizá Inventario antes de volver a intentar.',
+  reubicacion_datos_cambiaron: 'La reserva o sus fechas cambiaron desde la vista previa. Actualizá Inventario y revisá el destino de nuevo.',
+  inventario_reubicacion_pendiente: 'Esta reserva quedó pendiente de reubicar. El dueño debe asignarle otra habitación antes del check-in.',
+  inventario_reubicaciones_pendientes: 'No se puede apagar el piloto mientras haya reservas pendientes de reubicar. Resolvelas en Inventario y volvé a intentar.',
   media_jornada_apagada: 'La media jornada todavía no está habilitada para este piloto.',
   media_jornada_ya_registrada: 'Ya hay una media jornada registrada para esta salida.',
   media_jornada_no_activa: 'La media jornada cambió o ya no está activa. Actualizá Salidas.',

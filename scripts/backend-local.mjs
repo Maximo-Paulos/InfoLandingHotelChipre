@@ -54,7 +54,11 @@ async function crearBase(conEstadias) {
       'supabase/migrations/20261217090000_same_day_turnover_checkin.sql',
       'supabase/migrations/20261218000000_inventario_estado_con_evidencia.sql',
       'supabase/migrations/20261218100000_inventario_ocupadas_inicial.sql',
-      'supabase/migrations/20261219000000_inventario_activacion_limpieza_reconciliacion.sql'
+      'supabase/migrations/20261219000000_inventario_activacion_limpieza_reconciliacion.sql',
+      'supabase/migrations/20261220010000_inventario_vinculacion_checkin_inicial.sql',
+      'supabase/migrations/20261220020000_extension_reservas_pendientes_reubicacion.sql',
+      'supabase/migrations/20261221010000_media_jornada_reubicaciones_pendientes.sql',
+      'supabase/migrations/20261221020000_vinculacion_inicial_cierre_y_destinos.sql'
     ]) await db.exec(fs.readFileSync(raiz(archivo), 'utf8'));
   }
   await db.query(`insert into private.admin (id, hash) values (1, extensions.crypt($1, extensions.gen_salt('bf')))`, [CLAVE_ADMIN]);
@@ -187,7 +191,7 @@ export async function iniciarBackend({ puerto = 54321, silencioso = true, estadi
     } catch (e) {
       // PostgREST contesta 400 con el detalle cuando una función falla
       if (!silencioso) console.error(e);
-      return responder(res, 400, { message: String(e.message ?? e) });
+      return responder(res, 400, { ...(typeof e.code === 'string' ? { code: e.code } : {}), message: String(e.message ?? e) });
     }
   });
   await new Promise((resolve, reject) => {

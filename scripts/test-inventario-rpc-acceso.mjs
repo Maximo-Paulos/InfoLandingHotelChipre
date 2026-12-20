@@ -1,4 +1,4 @@
-// Allowlist y autorización defensiva de las seis RPC nuevas de inventario.
+// Allowlist y autorización defensiva de las RPC nuevas de inventario.
 // Solo PGlite desechable; no conecta a Supabase ni envía notificaciones.
 import { iniciarBackend, CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION } from './backend-local.mjs';
 process.env.INVENTARIO_PREVIEW = '1';
@@ -13,6 +13,11 @@ const names = [
   'admin_inventario_categoria_guardar',
   'admin_inventario_config_guardar',
   'admin_inventario_reconciliar',
+  'admin_inventario_reubicacion_resolver',
+  'admin_inventario_reubicaciones_pendientes',
+  'admin_inventario_vincular_estadia_inicial',
+  'admin_inventario_vinculaciones_iniciales',
+  'recepcion_extension_reubicaciones_pendientes',
   'inventario_selector_habitaciones'
 ];
 const args = {
@@ -21,6 +26,11 @@ const args = {
   admin_inventario_categoria_guardar: { p_id: 1, p_categoria_id: null, p_motivo: 'Prueba sintética de auth' },
   admin_inventario_config_guardar: { p_habilitado: false, p_padron_confirmado: false, p_reservas_revisadas: false, p_cobertura_desde: null, p_cobertura_hasta_exclusiva: null },
   admin_inventario_reconciliar: {},
+  admin_inventario_reubicacion_resolver: { p_solicitud: '20000000-0000-4000-8000-000000000102', p_reubicacion_id: 999999, p_habitacion_destino: 'RPC-AUTH', p_motivo: 'Prueba sintética de auth' },
+  admin_inventario_reubicaciones_pendientes: {},
+  admin_inventario_vincular_estadia_inicial: { p_solicitud: '20000000-0000-4000-8000-000000000101', p_estadia_id: 999999, p_habitacion_destino: 'RPC-AUTH', p_motivo: 'Prueba sintética de auth' },
+  admin_inventario_vinculaciones_iniciales: {},
+  recepcion_extension_reubicaciones_pendientes: { p_estadia_id: 999999 },
   inventario_selector_habitaciones: { p_desde: '2026-12-17', p_noches: 1 }
 };
 try {
@@ -34,7 +44,7 @@ try {
   const actual = (await b.sql(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='public' and p.prosecdef and has_function_privilege('anon',p.oid,'execute') order by p.proname`)).map(x => x.proname);
   const nuevas = actual.filter(x => names.includes(x)).sort();
-  ok(JSON.stringify(nuevas) === JSON.stringify([...names].sort()), `allowlist contiene exactamente las seis RPC nuevas: ${nuevas.join(', ')}`);
+  ok(JSON.stringify(nuevas) === JSON.stringify([...names].sort()), `allowlist contiene exactamente las once RPC de inventario: ${nuevas.join(', ')}`);
 
   for (const fn of names) {
     const bad = await call(fn, { p_clave: 'clave-invalida', ...args[fn] });
@@ -49,7 +59,16 @@ try {
   ok(ownerReconcile.ok && ownerReconcile.solo_lectura === true && receptionReconcile.error === 'clave_incorrecta', 'reconciliación es solo lectura; la clave de recepción se rechaza en la puerta owner-only');
   const receptionConfig = await call('admin_inventario_config_guardar', { p_clave: CLAVE_RECEPCION, ...args.admin_inventario_config_guardar });
   const receptionCategory = await call('admin_inventario_categoria_guardar', { p_clave: CLAVE_RECEPCION, ...args.admin_inventario_categoria_guardar });
-  ok(receptionConfig.error === 'clave_incorrecta' && receptionCategory.error === 'clave_incorrecta', 'la clave de recepción no autoriza configuración ni categoría física');
+  const receptionInitialList = await call('admin_inventario_vinculaciones_iniciales', { p_clave: CLAVE_RECEPCION });
+  const receptionInitialMove = await call('admin_inventario_vincular_estadia_inicial', { p_clave: CLAVE_RECEPCION, ...args.admin_inventario_vincular_estadia_inicial });
+  const receptionPendingList = await call('admin_inventario_reubicaciones_pendientes', { p_clave: CLAVE_RECEPCION });
+  const receptionPendingMove = await call('admin_inventario_reubicacion_resolver', { p_clave: CLAVE_RECEPCION, ...args.admin_inventario_reubicacion_resolver });
+  const receptionPendingCount = await call('recepcion_extension_reubicaciones_pendientes', { p_clave: CLAVE_RECEPCION, p_estadia_id: 999999 });
+  ok(receptionConfig.error === 'clave_incorrecta' && receptionCategory.error === 'clave_incorrecta'
+    && receptionInitialList.error === 'clave_incorrecta' && receptionInitialMove.error === 'clave_incorrecta'
+    && receptionPendingList.error === 'clave_incorrecta' && receptionPendingMove.error === 'clave_incorrecta'
+    && receptionPendingCount.ok && receptionPendingCount.cantidad === 0,
+    'la clave de recepción no autoriza configuración, categorías ni reubicación; solo obtiene un conteo mínimo');
   const receptionMove = await call('admin_estadia_habitacion_mover', { p_clave: CLAVE_RECEPCION, ...args.admin_estadia_habitacion_mover });
   const receptionRecambio = await call('admin_estadia_checkout_y_anotar', { p_clave: CLAVE_RECEPCION, ...args.admin_estadia_checkout_y_anotar });
   ok(receptionMove.error === 'clave_incorrecta' && receptionRecambio.error === 'clave_incorrecta', 'la clave de recepción no autoriza mover estadías ni confirmar recambio owner-only');
@@ -61,13 +80,20 @@ try {
   const teamAdminReconcile = await call('admin_inventario_reconciliar', { p_clave: teamAdmin.token });
   const teamAdminMove = await call('admin_estadia_habitacion_mover', { p_clave: teamAdmin.token, ...args.admin_estadia_habitacion_mover });
   const teamAdminRecambio = await call('admin_estadia_checkout_y_anotar', { p_clave: teamAdmin.token, ...args.admin_estadia_checkout_y_anotar });
+  const teamAdminInitialList = await call('admin_inventario_vinculaciones_iniciales', { p_clave: teamAdmin.token });
+  const teamAdminInitialMove = await call('admin_inventario_vincular_estadia_inicial', { p_clave: teamAdmin.token, ...args.admin_inventario_vincular_estadia_inicial });
+  const teamAdminPendingList = await call('admin_inventario_reubicaciones_pendientes', { p_clave: teamAdmin.token });
+  const teamAdminPendingMove = await call('admin_inventario_reubicacion_resolver', { p_clave: teamAdmin.token, ...args.admin_inventario_reubicacion_resolver });
   const teamAdminSelector = await call('inventario_selector_habitaciones', { p_clave: teamAdmin.token, ...args.inventario_selector_habitaciones });
-  ok([teamAdminConfig, teamAdminCategory, teamAdminReconcile, teamAdminMove, teamAdminRecambio].every(x => x.error === 'sin_permiso') && teamAdminSelector.ok,
-    'usuario con rol admin pero sin identidad de dueño solo consulta selector; las cinco acciones quedan denegadas');
+  ok([teamAdminConfig, teamAdminCategory, teamAdminReconcile, teamAdminMove, teamAdminRecambio, teamAdminInitialList, teamAdminInitialMove, teamAdminPendingList, teamAdminPendingMove].every(x => x.error === 'sin_permiso') && teamAdminSelector.ok,
+    'usuario con rol admin pero sin identidad de dueño solo consulta selector; todas las mutaciones owner-only quedan denegadas');
   const ownerCategory = await call('admin_inventario_categoria_guardar', { p_clave: CLAVE_ADMIN, ...args.admin_inventario_categoria_guardar });
   const ownerMove = await call('admin_estadia_habitacion_mover', { p_clave: CLAVE_ADMIN, ...args.admin_estadia_habitacion_mover });
   const ownerRecambio = await call('admin_estadia_checkout_y_anotar', { p_clave: CLAVE_ADMIN, ...args.admin_estadia_checkout_y_anotar });
-  ok(ownerCategory.ok && ownerMove.error === 'estadia_cerrada' && ownerRecambio.error === 'salida_no_disponible', 'dueño pasa autenticación y obtiene respuestas de negocio sin modificar filas inexistentes');
+  const ownerInitialList = await call('admin_inventario_vinculaciones_iniciales', { p_clave: CLAVE_ADMIN });
+  const ownerInitialMove = await call('admin_inventario_vincular_estadia_inicial', { p_clave: CLAVE_ADMIN, ...args.admin_inventario_vincular_estadia_inicial });
+  ok(ownerCategory.ok && ownerMove.error === 'estadia_cerrada' && ownerRecambio.error === 'salida_no_disponible'
+    && ownerInitialList.ok && ownerInitialList.abierto === false && ownerInitialMove.error === 'inventario_vinculacion_inicial_cerrada', 'dueño pasa autenticación; vínculo inicial bloqueado cuando la revisión ya se cerró');
 
   const ip = '198.51.100.240';
   let attempt;
