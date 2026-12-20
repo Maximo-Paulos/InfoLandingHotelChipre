@@ -30,6 +30,11 @@ try {
       ('${day}'::date-5+time '15:00') at time zone 'America/Argentina/Buenos_Aires') returning id`, [channel, category])).id;
   await b.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
     values (83602,'{}'::jsonb,'{"aceptado":true}'::jsonb,'111',$1)`, [checkoutStay]);
+  const linkedCheckout = await b.llamar('admin_inventario_vincular_estadia_inicial', {
+    p_clave: CLAVE_ADMIN, p_solicitud: '99999999-1111-4111-8111-999999999998',
+    p_estadia_id: checkoutStay, p_habitacion_destino: '111', p_motivo: 'Vínculo para salida sintética'
+  });
+  ok(linkedCheckout.ok, 'la estadía de prueba queda vinculada antes del checkout real');
   await b.sql('update private.estadias set salio_en=now()-interval \'1 hour\',salio_por=\'Fixture\' where id=$1', [checkoutStay]);
 
   const noManualOccupied = await b.llamar('admin_inventario_tablero_estado_guardar', {
@@ -51,17 +56,33 @@ try {
   });
   ok(!badReason.ok && badReason.error === 'motivo_obligatorio', 'estado manual requiere motivo de auditoría');
   const room114 = (await sql1("select id,estado_operativo from private.habitaciones_fisicas where habitacion='114'"));
+  const legacyStates = await Promise.all(['lista','falta_limpiar','fuera_servicio'].map((estado) =>
+    b.llamar('admin_inventario_tablero_estado_guardar', {
+      p_clave: CLAVE_ADMIN, p_habitacion_id: room114.id, p_estado: estado,
+      p_motivo: `Estado legado ${estado}`
+    })));
+  ok(legacyStates.every((r) => r.ok)
+    && (await sql1('select salio_en from private.estadias where id=$1',[active])).salio_en === null
+    && (await sql1('select count(*)::int n from private.inventario_vinculaciones_iniciales where estadia_id=$1',[active])).n === 0,
+    'un check-in legado con el mismo número no bloquea Libre, En limpieza o Bloqueada ni se cierra/vincula en el fondo');
+  await b.sql("update private.habitaciones_fisicas set estado_operativo='por_verificar',estado_desde=null,estado_por=null,actualizado=now() where id=$1", [room114.id]);
+  const linkLegacy = await b.llamar('admin_inventario_vincular_estadia_inicial', {
+    p_clave: CLAVE_ADMIN, p_solicitud: '99999999-1111-4111-8111-999999999999',
+    p_estadia_id: active, p_habitacion_destino: '114', p_motivo: 'Vínculo sintético comprobado'
+  });
+  ok(linkLegacy.ok && linkLegacy.habitacion === '114',
+    'el dueño adopta explícitamente el check-in legado cuando origen y destino coinciden');
   const activeBlocked = await b.llamar('admin_inventario_tablero_estado_guardar', {
     p_clave: CLAVE_ADMIN, p_habitacion_id: room114.id, p_estado: 'lista', p_motivo: 'No tocar check-in'
   });
   ok(!activeBlocked.ok && activeBlocked.error === 'inventario_checkin_real_requiere_salida'
     && (await sql1('select estado_operativo from private.habitaciones_fisicas where id=$1',[room114.id])).estado_operativo === 'por_verificar',
-    'un check-in activo bloquea cambiar el estado de su habitación y no escribe parcialmente');
+    'un check-in físico vinculado sí bloquea un cambio manual de estado');
   const activeBlockAttempt = await b.llamar('admin_inventario_tablero_estado_guardar', {
     p_clave: CLAVE_ADMIN, p_habitacion_id: room114.id, p_estado: 'fuera_servicio', p_motivo: 'No bloquear ocupado'
   });
   ok(!activeBlockAttempt.ok && activeBlockAttempt.error === 'inventario_checkin_real_requiere_salida',
-    'no se puede bloquear a mano una habitación con check-in sin salida');
+    'no se puede bloquear una habitación con un check-in físico activo');
   const noEvidence = await b.llamar('admin_inventario_reconciliar', { p_clave: CLAVE_ADMIN });
   const derived114 = noEvidence.habitaciones.find((h) => h.habitacion === '114');
   const derived111 = noEvidence.habitaciones.find((h) => h.habitacion === '111');
@@ -69,8 +90,9 @@ try {
     && derived111.ultima_salida && derived111.estadias.some((e) => e.salio_en && e.limpieza_verificada === false),
     'con el piloto apagado, la reconciliación expone check-in/salida reales para derivar el tablero sin inferir limpieza');
   const noAutoDate = await sql1('select salio_en,estado_operativo from private.estadias e join private.habitaciones_fisicas h on h.habitacion_key=upper(e.habitacion) where e.id=$1',[active]);
-  ok(noAutoDate.salio_en === null && noAutoDate.estado_operativo === 'por_verificar',
-    'la fecha prevista y extensión no fabrican un checkout ni un estado manual');
+  ok(noAutoDate.salio_en === null && noAutoDate.estado_operativo === 'por_verificar'
+    && (await sql1('select count(*)::int n from private.inventario_vinculaciones_iniciales where estadia_id=$1',[active])).n === 1,
+    'la fecha prevista no fabrica checkout y el vínculo explícito queda registrado sin duplicar la estadía');
   const before = await sql1(`select id,habitacion,monto::numeric monto,pago_hotel::numeric pago,fecha_cobro,noche_operativa,noches,
       (select count(*)::int from private.checkins c where c.estadia_id=e.id) checkins
     from private.estadias e where id=$1`, [checkoutStay]);
