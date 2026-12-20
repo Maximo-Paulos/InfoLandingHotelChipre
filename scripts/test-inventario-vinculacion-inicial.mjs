@@ -14,8 +14,7 @@ try {
     values ('VI-LIBRE','por_verificar',now(),'fixture'),('VI-OCUPADA','ocupada',now(),'fixture'),
       ('VI-BLOQUEADA','fuera_servicio',now(),'fixture'),('VI-SUCIA','falta_limpiar',now(),'fixture'),
       ('VI-CRUCE','por_verificar',now(),'fixture'),('VI-OTRA','por_verificar',now(),'fixture'),
-      ('VI-MATCH','por_verificar',now(),'fixture'),
-      ('VI-POST','por_verificar',now(),'fixture');
+      ('VI-MATCH','por_verificar',now(),'fixture');
     update private.inventario_config set habilitado=false,padron_confirmado=true,reservas_revisadas=false where id=1;`);
   const source = (await b.sql(`insert into private.estadias
       (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)
@@ -245,16 +244,34 @@ try {
     values ('LEG-LATE',42000,'ARS',1,'${day}','Fixture',42000,1,1,$1,'${day}',now()) returning id`, [channel]))[0].id;
   await b.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
     values (82730,'{}'::jsonb,'{"aceptado":true}'::jsonb,'LEG-LATE',$1)`, [late]);
-  let lateRejected = false;
-  try {
-    await b.llamar('admin_inventario_vincular_estadia_inicial', {
-      p_clave: CLAVE_ADMIN, p_solicitud: '20000000-0000-4000-8000-000000000009', p_estadia_id: late,
-      p_habitacion_destino: 'VI-POST', p_motivo: 'No debe reabrir conciliación'
-    });
-  } catch (e) { lateRejected = String(e?.message ?? e).includes('inventario_vinculacion_inicial_cerrada'); }
-  const lateRoom = (await b.sql('select habitacion from private.estadias where id=$1', [late]))[0].habitacion;
-  ok(closed.ok && closed.abierto === false && closed.cerrada && lateRejected && lateRoom === 'LEG-LATE',
-    'cerrar oculta la herramienta y el guard del servidor revierte una vinculación tardía sin cambiar filas');
+  const addedRoom = await b.llamar('admin_inventario_habitacion_guardar', {
+    p_clave: CLAVE_ADMIN, p_habitacion: 'VI-POST', p_estado: 'por_verificar', p_motivo: null
+  });
+  const postAddList = await b.llamar('admin_inventario_vinculaciones_iniciales', { p_clave: CLAVE_ADMIN });
+  const lateCandidate = postAddList.candidatas?.find(x => Number(x.estadia_id) === Number(late));
+  const stayCountBeforeLateLink = (await b.sql('select count(*)::int n from private.estadias'))[0].n;
+  const lateBefore = (await b.sql('select id,habitacion,monto::text monto,pago_hotel::text pago,fecha_cobro,noches from private.estadias where id=$1', [late]))[0];
+  const lateCheckinBefore = (await b.sql('select id,estadia_id,habitacion from private.checkins where estadia_id=$1', [late]))[0];
+  const lateLinked = await b.llamar('admin_inventario_vincular_estadia_inicial', {
+    p_clave: CLAVE_ADMIN, p_solicitud: '20000000-0000-4000-8000-000000000009', p_estadia_id: late,
+    p_habitacion_destino: 'VI-POST', p_motivo: 'Configurar habitación agregada'
+  });
+  const lateAfter = (await b.sql('select id,habitacion,monto::text monto,pago_hotel::text pago,fecha_cobro,noches from private.estadias where id=$1', [late]))[0];
+  const lateCheckinAfter = (await b.sql('select id,estadia_id,habitacion from private.checkins where estadia_id=$1', [late]))[0];
+  const postLinkConfig = (await b.sql('select habilitado,reservas_revisadas,vinculacion_inicial_cerrada from private.inventario_config where id=1'))[0];
+  const postLinkRoom = (await b.sql("select estado_operativo from private.habitaciones_fisicas where habitacion='VI-POST'"))[0].estado_operativo;
+  const stayCountAfterLateLink = (await b.sql('select count(*)::int n from private.estadias'))[0].n;
+  ok(closed.ok && closed.abierto === false && closed.cerrada && addedRoom.ok
+    && lateCandidate?.destinos?.some(x => x.habitacion === 'VI-POST')
+    && lateLinked.ok && lateLinked.habitacion === 'VI-POST'
+    && lateAfter.id === lateBefore.id && lateAfter.habitacion === 'VI-POST'
+    && lateAfter.monto === lateBefore.monto && lateAfter.pago === lateBefore.pago
+    && String(lateAfter.fecha_cobro) === String(lateBefore.fecha_cobro) && lateAfter.noches === lateBefore.noches
+    && lateCheckinAfter.id === lateCheckinBefore.id && lateCheckinAfter.estadia_id === lateCheckinBefore.estadia_id
+    && lateCheckinAfter.habitacion === 'VI-POST' && stayCountAfterLateLink === stayCountBeforeLateLink
+    && postLinkRoom === 'por_verificar' && !postLinkConfig.habilitado && !postLinkConfig.reservas_revisadas
+    && postLinkConfig.vinculacion_inicial_cerrada,
+    'con el asistente cerrado, el dueño agrega y configura una habitación aparte, vinculando el check-in existente sin reabrir ni activar el piloto');
 
   // Corregir un número legado usa el padrón si existe, aunque el piloto siga OFF.
   // Dos huéspedes/estadías con el número 114: mover una a 208 deja la otra disponible.
