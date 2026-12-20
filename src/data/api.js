@@ -17,6 +17,7 @@ const CODIGOS_RPC_SEGUROS = new Set([
   'inventario_fuera_servicio', 'inventario_intervalo_invalido', 'inventario_reubicacion_atomica_no_disponible',
   'inventario_reubicaciones_pendientes',
   'inventario_apagado', 'inventario_mantenimiento_abierto', 'limpieza_salida_no_confirmada',
+  'inventario_vinculacion_inicial_cerrada',
   'limpieza_habitacion_no_coincide', 'limpieza_anterior_a_salida', 'limpieza_ya_registrada',
   'mantenimiento_datos_invalidos', 'mantenimiento_no_existe', 'mantenimiento_ya_resuelto',
   'resolucion_obligatoria', 'solicitud_reutilizada'

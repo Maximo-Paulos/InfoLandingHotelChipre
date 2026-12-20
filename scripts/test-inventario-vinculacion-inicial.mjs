@@ -12,7 +12,8 @@ try {
   await b.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por)
     values ('VI-LIBRE','por_verificar',now(),'fixture'),('VI-OCUPADA','ocupada',now(),'fixture'),
       ('VI-BLOQUEADA','fuera_servicio',now(),'fixture'),('VI-SUCIA','falta_limpiar',now(),'fixture'),
-      ('VI-CRUCE','por_verificar',now(),'fixture');
+      ('VI-CRUCE','por_verificar',now(),'fixture'),('VI-OTRA','por_verificar',now(),'fixture'),
+      ('VI-POST','por_verificar',now(),'fixture');
     update private.inventario_config set habilitado=false,padron_confirmado=true,reservas_revisadas=false where id=1;`);
   const source = (await b.sql(`insert into private.estadias
       (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)
@@ -40,6 +41,11 @@ try {
   await b.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
     select 82710+row_number() over(order by id),'{}'::jsonb,'{"aceptado":true}'::jsonb,'LEG-AMB',id
     from private.estadias where habitacion='LEG-AMB'`);
+  const second = (await b.sql(`insert into private.estadias
+      (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+    values ('LEG-SECOND',56000,'ARS',1,'${day}','Fixture',56000,1,1,$1,'${day}'::date-1,now()-interval '1 day') returning id`, [channel]))[0].id;
+  await b.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+    values (82720,'{}'::jsonb,'{"aceptado":true}'::jsonb,'LEG-SECOND',$1)`, [second]);
   await b.sql(`insert into private.reservas_anotadas
       (cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,huespedes_esperados,precio_efectivo,sena)
     values ('Fixture','Reserva en cruce sintética','${day}'::date,1,'VI-CRUCE',$1,1,0,0)`, [channel]);
@@ -130,6 +136,23 @@ try {
   });
   const auditAfter = (await b.sql("select count(*)::int n from private.inventario_vinculaciones_iniciales"))[0].n;
   ok(retry.ok && retry.idempotente && auditAfter === auditBefore + 1, 'el reintento idempotente no duplica cambios ni auditoría');
+  const afterFirstList = await b.llamar('admin_inventario_vinculaciones_iniciales', { p_clave: CLAVE_ADMIN });
+  const secondAfterFirst = afterFirstList.candidatas?.find(x => Number(x.estadia_id) === Number(second));
+  ok(!afterFirstList.candidatas?.some(x => Number(x.estadia_id) === Number(source))
+    && !secondAfterFirst?.destinos?.some(x => x.habitacion === 'VI-LIBRE')
+    && secondAfterFirst?.destinos?.some(x => x.habitacion === 'VI-OTRA'),
+    'tras vincular la primera estadía, el destino ocupado deja de ofrecerse al siguiente check-in existente');
+  const staffClose = await b.llamar('admin_inventario_vinculacion_inicial_cerrar', { p_clave: CLAVE_RECEPCION });
+  ok(staffClose.error === 'clave_incorrecta', 'recepción no puede cerrar la herramienta de vinculación inicial');
+  const refusedClose = await b.llamar('admin_inventario_vinculacion_inicial_cerrar', { p_clave: CLAVE_ADMIN });
+  ok(!refusedClose.ok && refusedClose.error === 'inventario_vinculaciones_pendientes'
+    && refusedClose.pendientes >= 1 && (await b.sql('select vinculacion_inicial_cerrada from private.inventario_config where id=1'))[0].vinculacion_inicial_cerrada === false,
+    'el servidor no cierra la herramienta mientras quede un check-in activo sin habitación del padrón');
+  const secondLinked = await b.llamar('admin_inventario_vincular_estadia_inicial', {
+    p_clave: CLAVE_ADMIN, p_solicitud: '20000000-0000-4000-8000-000000000011', p_estadia_id: second,
+    p_habitacion_destino: 'VI-OTRA', p_motivo: 'Segunda vinculación sintética'
+  });
+  ok(secondLinked.ok && secondLinked.habitacion === 'VI-OTRA', 'el segundo check-in conserva su identidad y se vincula a otro destino válido');
   ok((await b.sql('select habilitado from private.inventario_config where id=1'))[0].habilitado === false
     && (await b.sql("select estado_operativo from private.habitaciones_fisicas where habitacion='VI-LIBRE'"))[0].estado_operativo === 'por_verificar',
     'el vínculo no activa el piloto ni declara que el destino esté limpio/disponible');
@@ -138,14 +161,31 @@ try {
     && audit.habitacion_anterior === 'LEGACY-ROOM' && audit.habitacion_nueva === 'VI-LIBRE',
     'la vinculación deja actor, motivo y habitación anterior/nueva en auditoría');
 
-  await b.exec("update private.inventario_config set reservas_revisadas=true where id=1;");
+  await b.sql('update private.estadias set anulada_en=now() where id=any($1::bigint[])', [ambiguous.map(x => x.id)]);
+  const noCandidates = await b.llamar('admin_inventario_vinculaciones_iniciales', { p_clave: CLAVE_ADMIN });
+  ok(noCandidates.ok && noCandidates.abierto && noCandidates.candidatas.length === 0,
+    'el dueño puede cerrar la preparación cuando ya no quedan check-ins activos sin coincidencia');
+  const closedByOwner = await b.llamar('admin_inventario_vinculacion_inicial_cerrar', { p_clave: CLAVE_ADMIN });
+  const closedConfig = (await b.sql('select habilitado,reservas_revisadas,vinculacion_inicial_cerrada from private.inventario_config where id=1'))[0];
+  ok(closedByOwner.ok && closedByOwner.cerrada && !closedByOwner.idempotente && closedConfig.vinculacion_inicial_cerrada
+    && !closedConfig.habilitado && !closedConfig.reservas_revisadas,
+    'el dueño cierra la vinculación sin SQL directo, sin activar piloto ni afirmar revisión de cobertura');
   const closed = await b.llamar('admin_inventario_vinculaciones_iniciales', { p_clave: CLAVE_ADMIN });
-  const late = await b.llamar('admin_inventario_vincular_estadia_inicial', {
-    p_clave: CLAVE_ADMIN, p_solicitud: '20000000-0000-4000-8000-000000000009', p_estadia_id: noCheckin,
-    p_habitacion_destino: 'VI-LIBRE', p_motivo: 'No debe reabrir conciliación'
-  });
-  ok(closed.ok && closed.abierto === false && !late.ok && late.error === 'inventario_vinculacion_inicial_cerrada',
-    'la herramienta desaparece y el servidor bloquea vínculos una vez revisada la configuración');
+  const late = (await b.sql(`insert into private.estadias
+      (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+    values ('LEG-LATE',42000,'ARS',1,'${day}','Fixture',42000,1,1,$1,'${day}',now()) returning id`, [channel]))[0].id;
+  await b.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+    values (82730,'{}'::jsonb,'{"aceptado":true}'::jsonb,'LEG-LATE',$1)`, [late]);
+  let lateRejected = false;
+  try {
+    await b.llamar('admin_inventario_vincular_estadia_inicial', {
+      p_clave: CLAVE_ADMIN, p_solicitud: '20000000-0000-4000-8000-000000000009', p_estadia_id: late,
+      p_habitacion_destino: 'VI-POST', p_motivo: 'No debe reabrir conciliación'
+    });
+  } catch (e) { lateRejected = String(e?.message ?? e).includes('inventario_vinculacion_inicial_cerrada'); }
+  const lateRoom = (await b.sql('select habitacion from private.estadias where id=$1', [late]))[0].habitacion;
+  ok(closed.ok && closed.abierto === false && closed.cerrada && lateRejected && lateRoom === 'LEG-LATE',
+    'cerrar oculta la herramienta y el guard del servidor revierte una vinculación tardía sin cambiar filas');
 } catch (e) {
   console.error('ERROR prueba vinculación inicial:', e?.message ?? e);
   fallas++;

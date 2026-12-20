@@ -166,6 +166,7 @@ export const adminInventarioHabitaciones = (clave) => rpc('admin_inventario_habi
 export const adminInventarioReconciliar = (clave) => rpc('admin_inventario_reconciliar', { p_clave: clave });
 export const adminInventarioOcupadasInicialAplicar = (clave, motivo) => rpc('admin_inventario_ocupadas_inicial_aplicar', { p_clave: clave, p_motivo: motivo });
 export const adminInventarioVinculacionesIniciales = (clave) => rpc('admin_inventario_vinculaciones_iniciales', { p_clave: clave });
+export const adminInventarioVinculacionInicialCerrar = (clave) => rpc('admin_inventario_vinculacion_inicial_cerrar', { p_clave: clave });
 export const adminInventarioVincularEstadiaInicial = (clave, solicitud, estadia, destino, motivo) => rpc('admin_inventario_vincular_estadia_inicial', {
   p_clave: clave, p_solicitud: solicitud, p_estadia_id: estadia, p_habitacion_destino: destino, p_motivo: motivo
 });

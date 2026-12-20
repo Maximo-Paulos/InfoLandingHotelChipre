@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
-import { adminInventarioCategoriaGuardar, adminInventarioConfigGuardar, adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, adminInventarioOcupadasInicialAplicar, adminInventarioReconciliar, adminInventarioReubicacionResolver, adminInventarioReubicacionesPendientes, adminInventarioVinculacionesIniciales, adminInventarioVincularEstadiaInicial, textoCodigo } from '../checkin/checkinApi.js';
+import { adminInventarioCategoriaGuardar, adminInventarioConfigGuardar, adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, adminInventarioOcupadasInicialAplicar, adminInventarioReconciliar, adminInventarioReubicacionResolver, adminInventarioReubicacionesPendientes, adminInventarioVinculacionInicialCerrar, adminInventarioVinculacionesIniciales, adminInventarioVincularEstadiaInicial, textoCodigo } from '../checkin/checkinApi.js';
 import { useNoIndexar } from '../personal.js';
 import { LoginAdmin, useSesionAdmin } from './sesionAdmin.jsx';
 
@@ -118,7 +118,7 @@ function Pantalla({ clave, salir }) {
     const draft = borradoresVinculacion[c.estadia_id] ?? {};
     const destino = String(draft.destino ?? '').trim();
     const motivo = String(draft.motivo ?? '').trim();
-    const valido = lista?.habitaciones?.some((h) => h.habitacion === destino && ['por_verificar', 'lista'].includes(h.estado));
+    const valido = c.destinos?.some((h) => h.habitacion === destino && ['por_verificar', 'lista'].includes(h.estado));
     if (!valido) { setError('Elegí una habitación física del padrón que no esté ocupada, sucia ni bloqueada.'); return; }
     if (!c.fechas_verificables || c.origen_ambiguo) { setError('No se puede validar este vínculo con seguridad. Revisá los datos de la estadía.'); return; }
     if (motivo.length < 5 || motivo.length > 300) { setError('Contá el motivo del vínculo inicial (5 a 300 caracteres).'); return; }
@@ -133,7 +133,29 @@ function Pantalla({ clave, salir }) {
       await cargar();
       const preview = await adminInventarioReconciliar(clave);
       if (preview?.ok) setReconciliacion(preview);
-    } catch { setError('No se pudo confirmar el vínculo. Actualizá Inventario antes de volver a intentar.'); }
+    } catch (e) { setError(e?.codigo ? textoCodigo(e.codigo) : 'No se pudo confirmar el vínculo. Actualizá Inventario antes de volver a intentar.'); }
+    finally { setGuardando(false); }
+  };
+
+  const cerrarVinculacionInicial = async () => {
+    if ((vinculacionesIniciales?.candidatas ?? []).length) {
+      setError('Todavía hay check-ins existentes para vincular o revisar. No se cerró la preparación inicial.');
+      return;
+    }
+    if (!window.confirm('¿Cerrar la vinculación inicial de check-ins existentes? Esto solo cierra esta herramienta: el piloto de habitaciones y los avisos siguen apagados, y no se cambian reservas, check-ins, huéspedes ni cobros.')) return;
+    setGuardando(true); setError(''); setAviso('');
+    try {
+      const r = await adminInventarioVinculacionInicialCerrar(clave);
+      if (!r?.ok) {
+        setError(r?.error === 'inventario_vinculaciones_pendientes'
+          ? `Todavía hay ${r.pendientes} check-in(s) sin coincidencia exacta. No se cerró la preparación inicial.`
+          : textoCodigo(r?.error));
+        await cargar();
+        return;
+      }
+      setAviso('La vinculación inicial quedó cerrada. El piloto de habitaciones y los avisos siguen apagados.');
+      await cargar();
+    } catch (e) { setError(e?.codigo ? textoCodigo(e.codigo) : 'No se pudo cerrar la vinculación inicial. Actualizá Inventario antes de volver a intentar.'); }
     finally { setGuardando(false); }
   };
 
@@ -253,7 +275,12 @@ function Pantalla({ clave, salir }) {
             {!lista.habilitado && !lista.reservas_revisadas && vinculacionesIniciales?.abierto && <section className="inv-lista inv-vinculacion-inicial" aria-labelledby="inv-vinculacion-inicial-titulo">
               <h2 id="inv-vinculacion-inicial-titulo">Vincular check-ins existentes · preparación inicial</h2>
               <p className="ayuda">Solo aparecen estadías activas con check-in registrado cuyo número de habitación no coincide con el padrón. En escritorio podés arrastrar una estadía a una habitación; en cualquier dispositivo podés elegir el destino. Se requiere confirmación y motivo. No se crea otro check-in ni se activa el piloto.</p>
-              {!vinculacionesIniciales.candidatas?.length && <p className="ayuda" role="status">No hay check-ins activos sin coincidencia exacta en el padrón.</p>}
+              {!vinculacionesIniciales.candidatas?.length && <>
+                <p className="ayuda" role="status">No hay check-ins activos sin coincidencia exacta en el padrón. Podés cerrar esta preparación sin activar el piloto.</p>
+                <button type="button" className="btn claro" disabled={guardando} onClick={cerrarVinculacionInicial}>
+                  {guardando ? 'Cerrando…' : 'Cerrar vinculación inicial'}
+                </button>
+              </>}
               {(vinculacionesIniciales.candidatas ?? []).map((c) => {
                 const draft = borradoresVinculacion[c.estadia_id] ?? {};
                 return <article className="inv-row inv-vinculacion-card" key={c.estadia_id} aria-label={`Estadía ${c.estadia_id} para vinculación inicial`}>
@@ -272,14 +299,14 @@ function Pantalla({ clave, salir }) {
                   {c.origen_ambiguo && <p className="ed-error" role="alert">Hay más de una estadía activa con esta habitación registrada. Revisá el origen antes de vincular.</p>}
                   <label className="campo"><span className="etq">Habitación física destino (selección táctil)</span><select aria-label={`Destino físico para estadía ${c.estadia_id}`} value={draft.destino ?? ''} onChange={(e) => cambiarBorradorVinculacion(c.estadia_id, 'destino', e.target.value)} disabled={guardando || !c.fechas_verificables || c.origen_ambiguo}>
                     <option value="">Elegí una habitación del padrón</option>
-                    {lista.habitaciones.filter((h) => ['por_verificar', 'lista'].includes(h.estado)).map((h) => <option key={h.id} value={h.habitacion}>{h.habitacion} · {h.estado === 'lista' ? 'Lista confirmada' : 'Por verificar · estado no inferido'}</option>)}
+                    {(c.destinos ?? []).map((h) => <option key={h.id} value={h.habitacion}>{h.habitacion} · {h.estado === 'lista' ? 'Lista confirmada' : 'Por verificar · estado no inferido'}</option>)}
                   </select></label>
                   <label className="campo"><span className="etq">Motivo del vínculo</span><textarea aria-label={`Motivo para estadía ${c.estadia_id}`} value={draft.motivo ?? ''} onChange={(e) => cambiarBorradorVinculacion(c.estadia_id, 'motivo', e.target.value)} minLength={5} maxLength={300} /></label>
                   <button type="button" className="btn" disabled={guardando || !c.fechas_verificables || c.origen_ambiguo || !draft.destino || (draft.motivo ?? '').trim().length < 5 || (draft.motivo ?? '').trim().length > 300} onClick={() => vincularEstadiaInicial(c)}>{guardando ? 'Vinculando…' : 'Confirmar vínculo inicial'}</button>
                 </article>;
               })}
               {!!vinculacionesIniciales.candidatas?.length && <div className="inv-vincular-grid" role="group" aria-label="Habitaciones físicas para vincular un check-in existente">
-                {lista.habitaciones.filter((h) => ['por_verificar', 'lista'].includes(h.estado)).map((h) => <button key={h.id} type="button" className="btn mini claro" aria-label={`Habitación ${h.habitacion}, ${h.estado === 'lista' ? 'lista confirmada' : 'por verificar'}, destino de vinculación inicial`}
+                {[...new Map(vinculacionesIniciales.candidatas.flatMap((c) => c.destinos ?? []).map((h) => [h.id, h])).values()].map((h) => <button key={h.id} type="button" className="btn mini claro" aria-label={`Habitación ${h.habitacion}, ${h.estado === 'lista' ? 'lista confirmada' : 'por verificar'}, destino de vinculación inicial`}
                   onPointerUp={() => {
                     const id = Number(arrastreVinculacion.current);
                     arrastreVinculacion.current = null;
