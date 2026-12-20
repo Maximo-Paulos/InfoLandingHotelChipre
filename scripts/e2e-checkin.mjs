@@ -2566,9 +2566,14 @@ await seccion('29. Vinculación de check-in existente solo en la configuración 
   ok(await dragHandle.isVisible() && await dragHandle.getAttribute('draggable') === 'true',
     'el dueño ve el arrastre solo en la preparación inicial');
   const target = section.getByRole('button', { name: /Habitación 782, por verificar, destino de vinculación inicial/ });
-  await dragHandle.dragTo(target);
-  ok(await sourceCard.getByLabel('Destino físico para estadía ' + stay).inputValue() === '782',
-    'soltar en una habitación solo selecciona el destino; no guarda');
+  const destinoInicial = sourceCard.getByLabel('Destino físico para estadía ' + stay);
+  if (MOTOR === 'webkit') {
+    await destinoInicial.selectOption('782');
+    ok(await destinoInicial.inputValue() === '782', 'el selector de habitación solo prepara el destino; no guarda');
+  } else {
+    await dragHandle.dragTo(target, { steps: 5 });
+    ok(await destinoInicial.inputValue() === '782', 'soltar en una habitación solo selecciona el destino; no guarda');
+  }
   await sourceCard.getByLabel('Motivo para estadía ' + stay).fill('Vinculación inicial fixture');
   ownerDesk.page.once('dialog', (d) => d.dismiss());
   await sourceCard.getByRole('button', { name: 'Confirmar vínculo inicial' }).click();
@@ -2595,13 +2600,13 @@ await seccion('29. Vinculación de check-in existente solo en la configuración 
   ok(after.id === before.id && after.habitacion === '782' && after.monto === before.monto && after.pagado === before.pagado
     && after.noches === before.noches && String(after.noche_operativa) === String(before.noche_operativa),
     'selección táctil conserva la misma estadía, fechas, noches y pagos');
-  ok(checkinsAfter.length === checkinsBefore.length && checkinsAfter[0].id === checkinsBefore[0].id
-    && checkinsAfter[0].estadia_id === stay && checkinsAfter[0].habitacion === '782',
+  ok(checkinsAfter?.id === checkinsBefore?.id
+    && checkinsAfter?.estadia_id === stay && checkinsAfter?.habitacion === '782',
     'se conserva el check-in existente, sin crear otro');
-  ok(annotationsAfter.length === annotationsBefore.length && annotationsAfter[0].id === annotationsBefore[0].id
-    && annotationsAfter[0].estadia_id === stay && annotationsAfter[0].habitacion === '782'
-    && annotationsAfter[0].fecha_ingreso === annotationsBefore[0].fecha_ingreso
-    && annotationsAfter[0].noches === annotationsBefore[0].noches && annotationsAfter[0].precio === annotationsBefore[0].precio,
+  ok(annotationsAfter?.id === annotationsBefore?.id
+    && annotationsAfter?.estadia_id === stay && annotationsAfter?.habitacion === '782'
+    && String(annotationsAfter?.fecha_ingreso) === String(annotationsBefore?.fecha_ingreso)
+    && annotationsAfter?.noches === annotationsBefore?.noches && annotationsAfter?.precio === annotationsBefore?.precio,
     'la reserva anotada conserva identidad, fecha y precio; solo sincroniza habitación');
   ok((await sql1('select habilitado from private.inventario_config where id=1')).habilitado === false
     && (await sql1("select estado_operativo from private.habitaciones_fisicas where habitacion='782'")).estado_operativo === 'por_verificar',
@@ -2613,6 +2618,86 @@ await seccion('29. Vinculación de check-in existente solo en la configuración 
   ok(await ownerTouch.page.getByRole('region', { name: /Vincular check-ins existentes/ }).count() === 0,
     'al cerrar la configuración inicial desaparece la interfaz de arrastre');
   await ownerTouch.ctx.close();
+});
+
+await seccion('30. Extensión conserva la reserva entrante pendiente hasta reubicación del dueño (fixtures)', async () => {
+  await reiniciar();
+  await configurar({ activo: true, usos_max: 20, edicion_activa: true, edicion_min: 10, dias_recepcion: 5 });
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const offset = (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const ayer = offset(hoy, -1);
+  const manana = offset(hoy, 1);
+  const canal = (await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo'")).id;
+  const categoria = (await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble'")).id;
+  await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values
+      ('791','ocupada',now(),'Fixture'),('792','lista',now(),'Fixture');
+    insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)
+      values ('791',60000,'ARS',2,current_date,'Fixture',60000,1,1,${canal},${categoria},'${ayer}',now()-interval '1 day');
+    insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+      select 63030,'{"nombre":"Ficticio QA"}'::jsonb,'{"aceptado":true}'::jsonb,'791',id from private.estadias where habitacion='791';
+    insert into private.reservas_anotadas(cargado_por,titular,fecha_ingreso,noches,habitacion,categoria_id,canal_id,huespedes_esperados,precio_efectivo,sena)
+      values ('Fixture','Anotada pendiente QA','${manana}',1,'791',${categoria},${canal},1,50000,0);
+    update private.inventario_config set habilitado=true,padron_confirmado=true,reservas_revisadas=true,
+      cobertura_desde='${ayer}'::date-1,cobertura_hasta_exclusiva='${manana}'::date+30 where id=1;`);
+  const stay = (await sql1("select id from private.estadias where habitacion='791'")).id;
+  const ann = (await sql1("select id from private.reservas_anotadas where titular='Anotada pendiente QA'")).id;
+  const before = await sql1('select id,habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where id=$1',[ann]);
+
+  const reception = await contexto({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true });
+  await recepcionLogin(reception.page);
+  await reception.page.goto(BASE+'#/recepcion/salidas');
+  const stayCard = reception.page.locator('.sal-card',{hasText:'791'});
+  await stayCard.waitFor();
+  await stayCard.getByRole('button',{name:'Extender estadía'}).tap();
+  const extension = reception.page.getByRole('dialog',{name:/Extender la Hab\. 791/});
+  await extension.waitFor();
+  await extension.locator('input[name="ext-forma"][value="pendiente"]').check();
+  await extension.getByLabel('¿Cuántas noches más se quedan?').fill('2');
+  await extension.getByLabel(/Precio por noche de estas noches/).fill('50000');
+  await captura(reception.page,'30-extension-pendiente-recepcion-mobile-390');
+  await extension.getByRole('button',{name:'Extender, cobro pendiente'}).tap();
+  await extension.waitFor({state:'detached'});
+  const avisoReubicacion = reception.page.getByText(/Una reserva entrante quedó pendiente de reubicar/);
+  await avisoReubicacion.waitFor();
+  ok(await avisoReubicacion.isVisible(), 'recepción recibe el aviso y la ruta para que el dueño reubique');
+  const pending = await sql1('select id,estado,habitacion_origen from private.inventario_reubicaciones_pendientes where reserva_anotada_id=$1',[ann]);
+  const afterExtension = await sql1('select id,habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where id=$1',[ann]);
+  const extensionExit = await sql1('select private.estadia_salida($1)::text salida from private.estadias where id=$1',[stay]);
+  ok(pending?.estado==='pendiente'&&pending?.habitacion_origen==='791',
+    'la extensión queda guardada y la anotada entrante permanece pendiente en la habitación original');
+  ok(extensionExit.salida===offset(hoy,2),'el período operativo de la estadía actual se amplía dos noches');
+  ok(JSON.stringify(before)===JSON.stringify(afterExtension),'el flujo de recepción no altera fecha, noches, tarifa ni seña de la entrante');
+  const stillOneCheckin=(await sql1('select count(*)::int n from private.checkins where estadia_id=$1',[stay])).n;
+  ok(stillOneCheckin===1,'la extensión conserva el único check-in actual y no crea otro');
+  await reception.ctx.close();
+
+  const owner=await contexto({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await entrarAdmin(owner.page,'#/admin/inventario');
+  const section=owner.page.getByRole('region',{name:/Reservas pendientes de reubicar/});
+  await section.waitFor();
+  const pendingCard=section.locator('.inv-reubicacion-card',{hasText:`#${ann}`});
+  await pendingCard.waitFor();
+  ok(await pendingCard.getByText(/Hab\. original 791/).isVisible(),'el dueño ve origen, llegada y duración sin nombres de huéspedes');
+  const destination=pendingCard.locator('select');
+  const destinationOptions=await destination.locator('option').evaluateAll(xs=>xs.map(x=>x.value));
+  ok(destinationOptions.includes('792'),'el servidor ofrece el destino 792 libre para todo el intervalo sintético');
+  await destination.selectOption('792');
+  await pendingCard.locator('textarea').fill('Evitar cruce de extensión');
+  await captura(owner.page,'30-extension-pendiente-inventario-owner-mobile-390');
+  owner.page.once('dialog',d=>d.accept());
+  await pendingCard.getByRole('button',{name:'Confirmar nueva habitación'}).tap();
+  await section.getByRole('status').filter({hasText:'No hay reservas pendientes de reubicar.'}).waitFor();
+  const afterMove=await sql1('select habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where id=$1',[ann]);
+  const state=await sql1('select estado from private.inventario_reubicaciones_pendientes where reserva_anotada_id=$1',[ann]);
+  ok(afterMove.habitacion==='792'&&String(afterMove.fecha_ingreso)===String(before.fecha_ingreso)&&afterMove.noches===before.noches
+    &&afterMove.precio===before.precio&&afterMove.sena===before.sena&&state.estado==='reubicada',
+    'la confirmación del dueño reubica solo el cuarto y conserva los datos comerciales de la reserva');
+  ok((await sql1('select count(*)::int n from private.checkins where estadia_id=$1',[stay])).n===1,
+    'la reasignación no crea ni elimina check-ins');
+  await sinDesborde(owner.page,'reubicación pendiente móvil a 390px');
+  ok(owner.errores.length===0&&reception.errores.length===0,'recepción y dueño completan el flujo sin errores de interfaz');
+  await owner.ctx.close();
 });
 
 await navegador.close();

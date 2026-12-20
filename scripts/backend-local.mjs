@@ -55,7 +55,8 @@ async function crearBase(conEstadias) {
       'supabase/migrations/20261218000000_inventario_estado_con_evidencia.sql',
       'supabase/migrations/20261218100000_inventario_ocupadas_inicial.sql',
       'supabase/migrations/20261219000000_inventario_activacion_limpieza_reconciliacion.sql',
-      'supabase/migrations/20261220010000_inventario_vinculacion_checkin_inicial.sql'
+      'supabase/migrations/20261220010000_inventario_vinculacion_checkin_inicial.sql',
+      'supabase/migrations/20261220020000_extension_reservas_pendientes_reubicacion.sql'
     ]) await db.exec(fs.readFileSync(raiz(archivo), 'utf8'));
   }
   await db.query(`insert into private.admin (id, hash) values (1, extensions.crypt($1, extensions.gen_salt('bf')))`, [CLAVE_ADMIN]);

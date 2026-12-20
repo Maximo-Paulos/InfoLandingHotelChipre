@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
-import { adminInventarioCategoriaGuardar, adminInventarioConfigGuardar, adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, adminInventarioOcupadasInicialAplicar, adminInventarioReconciliar, adminInventarioVinculacionesIniciales, adminInventarioVincularEstadiaInicial, textoCodigo } from '../checkin/checkinApi.js';
+import { adminInventarioCategoriaGuardar, adminInventarioConfigGuardar, adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, adminInventarioOcupadasInicialAplicar, adminInventarioReconciliar, adminInventarioReubicacionResolver, adminInventarioReubicacionesPendientes, adminInventarioVinculacionesIniciales, adminInventarioVincularEstadiaInicial, textoCodigo } from '../checkin/checkinApi.js';
 import { useNoIndexar } from '../personal.js';
 import { LoginAdmin, useSesionAdmin } from './sesionAdmin.jsx';
 
@@ -56,6 +56,9 @@ function Pantalla({ clave, salir }) {
   const [motivoOcupadas, setMotivoOcupadas] = useState('');
   const [vinculacionesIniciales, setVinculacionesIniciales] = useState(null);
   const [borradoresVinculacion, setBorradoresVinculacion] = useState({});
+  const arrastreVinculacion = useRef(null);
+  const [reubicacionesPendientes, setReubicacionesPendientes] = useState(null);
+  const [borradoresReubicacion, setBorradoresReubicacion] = useState({});
 
   const cargar = useCallback(async () => {
     try {
@@ -64,6 +67,10 @@ function Pantalla({ clave, salir }) {
         setLista(r); setError('');
         try { setVinculacionesIniciales(await adminInventarioVinculacionesIniciales(clave)); }
         catch { setVinculacionesIniciales({ ok: false }); }
+        if (r.habilitado) {
+          try { setReubicacionesPendientes(await adminInventarioReubicacionesPendientes(clave)); }
+          catch { setReubicacionesPendientes({ ok: false }); }
+        } else setReubicacionesPendientes(null);
       }
       else setError(textoCodigo(r.error));
     } catch { setError('No se pudo conectar. Revisá tu conexión.'); }
@@ -161,6 +168,30 @@ function Pantalla({ clave, salir }) {
     } finally { setGuardando(false); }
   };
 
+  const resolverReubicacion = async (p) => {
+    const draft = borradoresReubicacion[p.id] ?? {};
+    const destino = String(draft.destino ?? '').trim();
+    const motivo = String(draft.motivo ?? '').trim();
+    if (!destino || !p.destinos?.some((h) => h.habitacion === destino)) { setError('Elegí un destino vigente de la lista.'); return; }
+    if (motivo.length < 8 || motivo.length > 300) { setError('Contá el motivo de la reubicación (8 a 300 caracteres).'); return; }
+    if (!draft.solicitud) { setError('Este navegador no pudo preparar una solicitud segura. No se guardó ningún cambio.'); return; }
+    if (!window.confirm(`¿Reubicar la reserva #${p.reserva_anotada_id} desde Hab. ${p.habitacion_origen} a Hab. ${destino}? Se conservan sus fechas, huéspedes, categoría y cobros; no se inicia el check-in.`)) return;
+    setGuardando(true); setError(''); setAviso('');
+    try {
+      const r = await adminInventarioReubicacionResolver(clave, draft.solicitud, p.id, destino, motivo);
+      if (!r?.ok) { setError(textoCodigo(r?.error)); return; }
+      setAviso(`La reserva #${p.reserva_anotada_id} quedó asignada a Hab. ${r.habitacion}. El check-in sigue el flujo normal y requiere una salida y limpieza verificadas cuando correspondan.`);
+      setBorradoresReubicacion((prev) => { const next = { ...prev }; delete next[p.id]; return next; });
+      await cargar();
+    } catch { setError('No se pudo confirmar la reubicación. Actualizá Inventario y revisá el estado antes de volver a intentar.'); }
+    finally { setGuardando(false); }
+  };
+
+  const cambiarBorradorReubicacion = (id, campo, valor) => setBorradoresReubicacion((prev) => ({
+    ...prev,
+    [id]: { ...(prev[id] ?? {}), [campo]: valor, solicitud: prev[id]?.solicitud ?? globalThis.crypto?.randomUUID?.() ?? null }
+  }));
+
   const configurar = async (habilitado) => {
     if (habilitado && !window.confirm('¿Confirmás que revisaste el padrón, las reservas asignadas y el período completo? Esto activa las validaciones de habitaciones para recepción y dueño.')) return;
     setGuardando(true); setError(''); setAviso('');
@@ -233,6 +264,9 @@ function Pantalla({ clave, salir }) {
                   <button type="button" className="btn mini claro inv-vinculacion-arrastre" draggable={!!c.fechas_verificables && !guardando}
                     aria-label={`Arrastrar estadía ${c.estadia_id} desde Hab. ${c.habitacion_origen} a una habitación del padrón`}
                     disabled={!c.fechas_verificables || c.origen_ambiguo || guardando}
+                    onPointerDown={() => { arrastreVinculacion.current = c.estadia_id; }}
+                    onPointerUp={() => { if (Number(arrastreVinculacion.current) === Number(c.estadia_id)) arrastreVinculacion.current = null; }}
+                    onPointerCancel={() => { if (Number(arrastreVinculacion.current) === Number(c.estadia_id)) arrastreVinculacion.current = null; }}
                     onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(c.estadia_id)); }}>
                     Arrastrar a una habitación del padrón
                   </button>
@@ -248,15 +282,45 @@ function Pantalla({ clave, salir }) {
               })}
               {!!vinculacionesIniciales.candidatas?.length && <div className="inv-vincular-grid" role="group" aria-label="Habitaciones físicas para vincular un check-in existente">
                 {lista.habitaciones.filter((h) => ['por_verificar', 'lista'].includes(h.estado)).map((h) => <button key={h.id} type="button" className="btn mini claro" aria-label={`Habitación ${h.habitacion}, ${h.estado === 'lista' ? 'lista confirmada' : 'por verificar'}, destino de vinculación inicial`}
+                  onPointerUp={() => {
+                    const id = Number(arrastreVinculacion.current);
+                    arrastreVinculacion.current = null;
+                    if (Number.isFinite(id) && vinculacionesIniciales.candidatas.some((x) => Number(x.estadia_id) === id)) cambiarBorradorVinculacion(id, 'destino', h.habitacion);
+                  }}
                   onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
                     e.preventDefault();
                     const id = Number(e.dataTransfer.getData('text/plain'));
+                    arrastreVinculacion.current = null;
                     if (vinculacionesIniciales.candidatas.some((x) => Number(x.estadia_id) === id)) cambiarBorradorVinculacion(id, 'destino', h.habitacion);
                   }}>
                   Hab. {h.habitacion} · {h.estado === 'lista' ? 'Lista' : 'Por verificar'}
                 </button>)}
               </div>}
               {vinculacionesIniciales?.ok === false && <p className="ed-error" role="alert">No se pudo cargar la lista de check-ins para vinculación inicial.</p>}
+            </section>}
+            {lista.habilitado && <section className="inv-lista inv-reubicaciones-pendientes" aria-labelledby="inv-reubicaciones-pendientes-titulo">
+              <h2 id="inv-reubicaciones-pendientes-titulo">Reservas pendientes de reubicar</h2>
+              <p className="ayuda">Una extensión ocupó parte del período originalmente asignado. El check-in de estas reservas está bloqueado hasta que el dueño confirme un destino. No se cambia ninguna fecha, huésped ni cobro.</p>
+              {!reubicacionesPendientes && <p className="ayuda" role="status">Cargando pendientes…</p>}
+              {reubicacionesPendientes?.ok === false && <p className="ed-error" role="alert">No se pudieron cargar las reubicaciones pendientes. Actualizá Inventario.</p>}
+              {reubicacionesPendientes?.ok && !reubicacionesPendientes.pendientes?.length && <p className="ayuda" role="status">No hay reservas pendientes de reubicar.</p>}
+              {(reubicacionesPendientes?.pendientes ?? []).map((p) => {
+                const draft = borradoresReubicacion[p.id] ?? {};
+                return <article className="inv-row inv-reubicacion-card" key={p.id} aria-label={`Reserva ${p.reserva_anotada_id} pendiente de reubicar`}>
+                  <div className="inv-row-titulo"><b>Reserva #{p.reserva_anotada_id} · Hab. original {p.habitacion_origen}</b><span className="inv-estado pendiente">Requiere dueño</span></div>
+                  <p>Ingreso {fechaDia(p.fecha_ingreso)} · {p.noches} {p.noches === 1 ? 'noche' : 'noches'} · extensión #{p.extension_id}</p>
+                  {!p.destinos?.length && <p className="ed-error" role="alert">No hay otro destino verificado para todo el período. La reserva sigue pendiente y no se puede hacer el check-in.</p>}
+                  <label className="campo"><span className="etq">Nueva habitación para todo el período</span><select aria-label={`Destino para reserva ${p.reserva_anotada_id}`} value={draft.destino ?? ''} onChange={(e) => cambiarBorradorReubicacion(p.id, 'destino', e.target.value)} disabled={guardando || !p.destinos?.length}>
+                    <option value="">Elegí una habitación</option>
+                    {(p.destinos ?? []).map((h) => <option key={h.habitacion} value={h.habitacion}>{h.habitacion} · {h.estado === 'lista' ? 'Lista' : h.estado === 'falta_limpiar' ? 'Falta limpiar; check-in bloqueado hasta confirmar' : 'Ocupada ahora; disponibilidad validada para las fechas'}</option>)}
+                  </select></label>
+                  <label className="campo"><span className="etq">Motivo de la reubicación</span><textarea aria-label={`Motivo para reserva ${p.reserva_anotada_id}`} value={draft.motivo ?? ''} onChange={(e) => cambiarBorradorReubicacion(p.id, 'motivo', e.target.value)} minLength={8} maxLength={300} /></label>
+                  <button type="button" className="btn" disabled={guardando || !draft.destino || (draft.motivo ?? '').trim().length < 8 || (draft.motivo ?? '').trim().length > 300} onClick={() => resolverReubicacion(p)}>
+                    {guardando ? 'Guardando…' : 'Confirmar nueva habitación'}
+                  </button>
+                  <p className="ayuda">El servidor vuelve a validar las fechas, cruces y bloqueos al guardar. La habitación sucia o bloqueada no se confirma como disponible para check-in.</p>
+                </article>;
+              })}
             </section>}
             <section className="inv-lista" aria-labelledby="inv-control-titulo">
               <h2 id="inv-control-titulo">Control de habitaciones</h2>

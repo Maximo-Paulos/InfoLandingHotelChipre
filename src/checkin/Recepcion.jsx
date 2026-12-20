@@ -6,7 +6,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCheckoutYAnotar, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminEstadiaHabitacionMover, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCheckoutYAnotar, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminEstadiaHabitacionMover, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionExtensionReubicacionesPendientes, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -452,9 +452,16 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     const dinero = res.cobertura === 'factura_aparte' ? ' Queda como factura aparte, sin cobro.'
       : res.cobertura === 'cubierta' ? ' Queda a $0, ya cubierta.'
       : Number(res.saldo) > 0 ? ` Falta cobrar ${plata(res.saldo, res.moneda)} de la extensión.` : ` Se registró el cobro de ${plata(res.cobrado, res.moneda)}.`;
+    let notaReubicacion = '';
+    try {
+      const pendientes = await recepcionExtensionReubicacionesPendientes(clave, extendiendo.id);
+      if (pendientes?.ok && Number(pendientes.cantidad) > 0) {
+        notaReubicacion = ` ${pendientes.cantidad === 1 ? 'Una reserva entrante quedó' : `${pendientes.cantidad} reservas entrantes quedaron`} pendiente${pendientes.cantidad === 1 ? '' : 's'} de reubicar. No se movieron ni cancelaron; el check-in queda bloqueado hasta que el dueño confirme otra habitación en Inventario.`;
+      }
+    } catch { /* La extensión ya quedó guardada; el mensaje secundario no puede revertirla. */ }
     setExtendiendo(null);
     setError('');
-    setAviso(`Listo: la Hab. ${extendiendo.habitacion} se extendió ${noches === 1 ? '1 noche' : `${noches} noches`}${total}.${dinero}`);
+    setAviso(`Listo: la Hab. ${extendiendo.habitacion} se extendió ${extension.noches === 1 ? '1 noche' : `${extension.noches} noches`}${total}.${dinero}${notaReubicacion}`);
     setVersion((v) => v + 1);
     return { ok: true };
   };
