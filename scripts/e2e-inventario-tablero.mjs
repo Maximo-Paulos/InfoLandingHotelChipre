@@ -199,7 +199,8 @@ try {
   await page2.getByText('Hab. 9: limpieza confirmada para la salida real registrada.', { exact: true }).waitFor();
   const limpieza = await sql1(back, 'select count(*)::int n from private.habitaciones_limpiezas where estadia_id=$1', [stay9]);
   const libreTrasLimpieza = await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue();
-  comprobar(limpieza.n === 1 && libreTrasLimpieza === 'lista'
+  const estadoPersistidoTrasLimpieza = await sql1(back, "select estado_operativo from private.habitaciones_fisicas where habitacion='9'");
+  comprobar(limpieza.n === 1 && libreTrasLimpieza === 'lista' && estadoPersistidoTrasLimpieza.estado_operativo === 'lista'
     && (await sql1(back, 'select habilitado from private.inventario_config where id=1')).habilitado === false,
     'confirmar la limpieza deja Libre y mantiene apagado el piloto');
   await page2.getByLabel('Estado Hab. 9', { exact: true }).selectOption('fuera_servicio');
