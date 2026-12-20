@@ -247,7 +247,7 @@ try {
   const addedRoom = await b.llamar('admin_inventario_habitacion_guardar', {
     p_clave: CLAVE_ADMIN, p_habitacion: 'VI-POST', p_estado: 'por_verificar', p_motivo: null
   });
-  const postAddList = await b.llamar('admin_inventario_vinculaciones_iniciales', { p_clave: CLAVE_ADMIN });
+  const postAddList = await b.llamar('admin_inventario_tablero_datos', { p_clave: CLAVE_ADMIN });
   const lateCandidate = postAddList.candidatas?.find(x => Number(x.estadia_id) === Number(late));
   const stayCountBeforeLateLink = (await b.sql('select count(*)::int n from private.estadias'))[0].n;
   const lateBefore = (await b.sql('select id,habitacion,monto::text monto,pago_hotel::text pago,fecha_cobro,noches from private.estadias where id=$1', [late]))[0];
