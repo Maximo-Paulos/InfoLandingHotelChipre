@@ -2424,12 +2424,12 @@ await seccion('27. Movimiento visual de habitación: dueño confirma, recepción
   await panel.getByRole('button', { name: /Elegir Hab\. 733/ }).waitFor();
   ok(await panel.getByRole('button', { name: /Elegir Hab\. 735/ }).count() === 0,
     'el selector excluye un conflicto en la noche operativa anterior a la fecha real de llegada');
-  const dragSource = panel.locator('.sal-mover-ficha');
-  const dragTarget = panel.getByRole('button', { name: /Elegir Hab. 733/ });
   await panel.scrollIntoViewIfNeeded();
   await captura(owner.page, '27-mover-desktop');
-  await dragSource.dragTo(dragTarget);
-  ok(await panel.getByLabel('Habitación destino').inputValue() === '733', 'en escritorio, arrastrar solo selecciona el destino; no guarda');
+  ok(await panel.locator('.sal-mover-ficha').count() === 0 && await panel.locator('[draggable="true"]').count() === 0,
+    'el traslado cotidiano ya no ofrece arrastre, reservado a la vinculación inicial');
+  await panel.getByLabel('Habitación destino').selectOption('733');
+  ok(await panel.getByLabel('Habitación destino').inputValue() === '733', 'elegir destino no guarda por sí solo');
   await panel.getByLabel('Motivo del cambio').fill('Fixture: seleccionar destino');
   owner.page.once('dialog', (d) => d.dismiss());
   await panel.getByRole('button', { name: 'Confirmar movimiento' }).click();
@@ -2537,6 +2537,82 @@ await seccion('28. Inicialización de ocupaciones desde evidencia, sin activar e
   await sinDesborde(owner.page, 'inicialización de ocupación a 390px');
   ok(owner.errores.length === 0, 'la pantalla de inicialización no registra errores de interfaz');
   await owner.ctx.close();
+});
+
+await seccion('29. Vinculación de check-in existente solo en la configuración inicial (fixtures)', async () => {
+  await reiniciar();
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const canal = (await sql1("select id from private.catalogo where tipo='canal' and nombre='Directo' limit 1")).id;
+  const categoria = (await sql1("select id from private.catalogo where tipo='categoria' and nombre='Doble' limit 1")).id;
+  await back.exec("insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por) values ('781','por_verificar',now(),'Fixture'),('782','por_verificar',now(),'Fixture');" +
+    " insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa,llegada_real)" +
+    " values('LEGACY-781',84000,'ARS',2,current_date,'Fixture',64000,1,2," + canal + "," + categoria + ",('" + hoy + "'::date-1),now()-interval '1 day');" +
+    " insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)" +
+    " select 82701,'{\"nombre\":\"Fixture\",\"apellido\":\"Sintético\"}'::jsonb,'{\"aceptado\":true}'::jsonb,'LEGACY-781',id from private.estadias where habitacion='LEGACY-781';" +
+    " insert into private.reservas_anotadas(cargado_por,titular,fecha_ingreso,noches,habitacion,categoria_id,canal_id,huespedes_esperados,precio_efectivo,sena,estadia_id)" +
+    " select 'Fixture','Reserva vinculada sintética',noche_operativa,noches,habitacion,categoria_id,canal_id,1,monto,0,id from private.estadias where habitacion='LEGACY-781';");
+  const stay = (await sql1("select id from private.estadias where habitacion='LEGACY-781'" )).id;
+  const before = await sql1("select id,habitacion,monto::numeric monto,pago_hotel::numeric pagado,noches,noche_operativa from private.estadias where id=$1", [stay]);
+  const checkinsBefore = await sql1("select id,estadia_id,habitacion from private.checkins where estadia_id=$1", [stay]);
+  const annotationsBefore = await sql1("select id,estadia_id,habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where estadia_id=$1", [stay]);
+
+  const ownerDesk = await contexto({ viewport: { width: 1440, height: 900 } });
+  await entrarAdmin(ownerDesk.page, '#/admin/inventario');
+  const section = ownerDesk.page.getByRole('region', { name: /Vincular check-ins existentes/ });
+  await section.waitFor();
+  const sourceCard = section.locator('.inv-vinculacion-card', { hasText: 'LEGACY-781' });
+  const dragHandle = sourceCard.getByRole('button', { name: /Arrastrar estadía/ });
+  ok(await dragHandle.isVisible() && await dragHandle.getAttribute('draggable') === 'true',
+    'el dueño ve el arrastre solo en la preparación inicial');
+  const target = section.getByRole('button', { name: /Habitación 782, por verificar, destino de vinculación inicial/ });
+  await dragHandle.dragTo(target);
+  ok(await sourceCard.getByLabel('Destino físico para estadía ' + stay).inputValue() === '782',
+    'soltar en una habitación solo selecciona el destino; no guarda');
+  await sourceCard.getByLabel('Motivo para estadía ' + stay).fill('Vinculación inicial fixture');
+  ownerDesk.page.once('dialog', (d) => d.dismiss());
+  await sourceCard.getByRole('button', { name: 'Confirmar vínculo inicial' }).click();
+  ok((await sql1("select habitacion from private.estadias where id=$1", [stay])).habitacion === 'LEGACY-781',
+    'cancelar la confirmación no modifica la estadía');
+  await ownerDesk.ctx.close();
+
+  const ownerTouch = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await entrarAdmin(ownerTouch.page, '#/admin/inventario');
+  let touchSection = ownerTouch.page.getByRole('region', { name: /Vincular check-ins existentes/ });
+  await touchSection.waitFor();
+  let touchCard = touchSection.locator('.inv-vinculacion-card', { hasText: 'LEGACY-781' });
+  await touchCard.getByLabel('Destino físico para estadía ' + stay).selectOption('782');
+  await touchCard.getByLabel('Motivo para estadía ' + stay).fill('Vinculación inicial fixture');
+  await captura(ownerTouch.page, '29-vinculacion-inicial-mobile-390');
+  await ownerTouch.page.setViewportSize({ width: 320, height: 700 });
+  await sinDesborde(ownerTouch.page, 'vinculación inicial móvil a 320px');
+  ownerTouch.page.once('dialog', (d) => d.accept());
+  await touchCard.getByRole('button', { name: 'Confirmar vínculo inicial' }).tap();
+  await touchSection.getByRole('status').filter({ hasText: /No hay check-ins activos sin coincidencia/ }).waitFor();
+  const after = await sql1("select id,habitacion,monto::numeric monto,pago_hotel::numeric pagado,noches,noche_operativa from private.estadias where id=$1", [stay]);
+  const checkinsAfter = await sql1("select id,estadia_id,habitacion from private.checkins where estadia_id=$1", [stay]);
+  const annotationsAfter = await sql1("select id,estadia_id,habitacion,fecha_ingreso,noches,precio_efectivo::numeric precio,sena::numeric sena from private.reservas_anotadas where estadia_id=$1", [stay]);
+  ok(after.id === before.id && after.habitacion === '782' && after.monto === before.monto && after.pagado === before.pagado
+    && after.noches === before.noches && String(after.noche_operativa) === String(before.noche_operativa),
+    'selección táctil conserva la misma estadía, fechas, noches y pagos');
+  ok(checkinsAfter.length === checkinsBefore.length && checkinsAfter[0].id === checkinsBefore[0].id
+    && checkinsAfter[0].estadia_id === stay && checkinsAfter[0].habitacion === '782',
+    'se conserva el check-in existente, sin crear otro');
+  ok(annotationsAfter.length === annotationsBefore.length && annotationsAfter[0].id === annotationsBefore[0].id
+    && annotationsAfter[0].estadia_id === stay && annotationsAfter[0].habitacion === '782'
+    && annotationsAfter[0].fecha_ingreso === annotationsBefore[0].fecha_ingreso
+    && annotationsAfter[0].noches === annotationsBefore[0].noches && annotationsAfter[0].precio === annotationsBefore[0].precio,
+    'la reserva anotada conserva identidad, fecha y precio; solo sincroniza habitación');
+  ok((await sql1('select habilitado from private.inventario_config where id=1')).habilitado === false
+    && (await sql1("select estado_operativo from private.habitaciones_fisicas where habitacion='782'")).estado_operativo === 'por_verificar',
+    'vincular no activa inventario ni declara limpia la habitación');
+  await sinDesborde(ownerTouch.page, 'vinculación inicial móvil después de guardar');
+  ok(ownerTouch.errores.length === 0, 'la interfaz de vinculación inicial no registra errores');
+  await back.exec('update private.inventario_config set reservas_revisadas=true where id=1');
+  await ownerTouch.page.reload();
+  ok(await ownerTouch.page.getByRole('region', { name: /Vincular check-ins existentes/ }).count() === 0,
+    'al cerrar la configuración inicial desaparece la interfaz de arrastre');
+  await ownerTouch.ctx.close();
 });
 
 await navegador.close();

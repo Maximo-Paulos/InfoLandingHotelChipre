@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
-import { adminInventarioCategoriaGuardar, adminInventarioConfigGuardar, adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, adminInventarioOcupadasInicialAplicar, adminInventarioReconciliar, textoCodigo } from '../checkin/checkinApi.js';
+import { adminInventarioCategoriaGuardar, adminInventarioConfigGuardar, adminInventarioHabitacionEstado, adminInventarioHabitacionGuardar, adminInventarioHabitaciones, adminInventarioOcupadasInicialAplicar, adminInventarioReconciliar, adminInventarioVinculacionesIniciales, adminInventarioVincularEstadiaInicial, textoCodigo } from '../checkin/checkinApi.js';
 import { useNoIndexar } from '../personal.js';
 import { LoginAdmin, useSesionAdmin } from './sesionAdmin.jsx';
 
@@ -27,6 +27,9 @@ const opcionesEstadoManual = (estado) => {
 const fechaHora = (iso) => iso ? new Intl.DateTimeFormat('es-AR', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires'
 }).format(new Date(iso)) : 'Sin confirmar';
+const fechaDia = (iso) => iso ? new Intl.DateTimeFormat('es-AR', {
+  dateStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires'
+}).format(new Date(`${String(iso).slice(0, 10)}T12:00:00-03:00`)) : 'sin fecha';
 
 export default function Inventario() {
   useNoIndexar('Inventario');
@@ -51,11 +54,17 @@ function Pantalla({ clave, salir }) {
   const [reservasRevisadas, setReservasRevisadas] = useState(false);
   const [pendientesRevisados, setPendientesRevisados] = useState(false);
   const [motivoOcupadas, setMotivoOcupadas] = useState('');
+  const [vinculacionesIniciales, setVinculacionesIniciales] = useState(null);
+  const [borradoresVinculacion, setBorradoresVinculacion] = useState({});
 
   const cargar = useCallback(async () => {
     try {
       const r = await adminInventarioHabitaciones(clave);
-      if (r.ok) { setLista(r); setError(''); }
+      if (r.ok) {
+        setLista(r); setError('');
+        try { setVinculacionesIniciales(await adminInventarioVinculacionesIniciales(clave)); }
+        catch { setVinculacionesIniciales({ ok: false }); }
+      }
       else setError(textoCodigo(r.error));
     } catch { setError('No se pudo conectar. Revisá tu conexión.'); }
   }, [clave]);
@@ -92,6 +101,34 @@ function Pantalla({ clave, salir }) {
       if (!r.ok) { setError(textoCodigo(r.error)); return; }
       setReconciliacion(r);
     } catch { setError('No se pudo revisar la información. Revisá tu conexión.'); }
+    finally { setGuardando(false); }
+  };
+
+  const cambiarBorradorVinculacion = (id, campo, valor) => setBorradoresVinculacion((prev) => ({
+    ...prev,
+    [id]: { ...(prev[id] ?? {}), [campo]: valor, solicitud: prev[id]?.solicitud ?? globalThis.crypto?.randomUUID?.() ?? null }
+  }));
+
+  const vincularEstadiaInicial = async (c) => {
+    const draft = borradoresVinculacion[c.estadia_id] ?? {};
+    const destino = String(draft.destino ?? '').trim();
+    const motivo = String(draft.motivo ?? '').trim();
+    const valido = lista?.habitaciones?.some((h) => h.habitacion === destino && ['por_verificar', 'lista'].includes(h.estado));
+    if (!valido) { setError('Elegí una habitación física del padrón que no esté ocupada, sucia ni bloqueada.'); return; }
+    if (!c.fechas_verificables || c.origen_ambiguo) { setError('No se puede validar este vínculo con seguridad. Revisá los datos de la estadía.'); return; }
+    if (motivo.length < 5 || motivo.length > 300) { setError('Contá el motivo del vínculo inicial (5 a 300 caracteres).'); return; }
+    if (!draft.solicitud) { setError('Este navegador no pudo preparar una solicitud segura. No se guardó ningún cambio.'); return; }
+    if (!window.confirm(`¿Vincular la estadía #${c.estadia_id}, actualmente con Hab. ${c.habitacion_origen}, a Hab. ${destino}? Se conserva la misma estadía y sus check-ins existentes; no se crea una reserva ni un check-in nuevo y no cambian fechas o cobros. El piloto sigue apagado.`)) return;
+    setGuardando(true); setError(''); setAviso('');
+    try {
+      const r = await adminInventarioVincularEstadiaInicial(clave, draft.solicitud, c.estadia_id, destino, motivo);
+      if (!r?.ok) { setError(textoCodigo(r?.error)); return; }
+      setAviso(`Estadía #${c.estadia_id} vinculada a Hab. ${r.habitacion}. Se conservaron sus check-ins; el piloto sigue apagado.`);
+      setBorradoresVinculacion((prev) => { const next = { ...prev }; delete next[c.estadia_id]; return next; });
+      await cargar();
+      const preview = await adminInventarioReconciliar(clave);
+      if (preview?.ok) setReconciliacion(preview);
+    } catch { setError('No se pudo confirmar el vínculo. Actualizá Inventario antes de volver a intentar.'); }
     finally { setGuardando(false); }
   };
 
@@ -184,6 +221,43 @@ function Pantalla({ clave, salir }) {
               <span>{lista.habitaciones.filter((h) => h.estado === 'por_verificar').length} por verificar</span>
               <span>{lista.habilitado ? 'Piloto activo' : 'Piloto apagado'}</span>
             </section>
+            {!lista.habilitado && !lista.reservas_revisadas && vinculacionesIniciales?.abierto && <section className="inv-lista inv-vinculacion-inicial" aria-labelledby="inv-vinculacion-inicial-titulo">
+              <h2 id="inv-vinculacion-inicial-titulo">Vincular check-ins existentes · preparación inicial</h2>
+              <p className="ayuda">Solo aparecen estadías activas con check-in registrado cuyo número de habitación no coincide con el padrón. En escritorio podés arrastrar una estadía a una habitación; en cualquier dispositivo podés elegir el destino. Se requiere confirmación y motivo. No se crea otro check-in ni se activa el piloto.</p>
+              {!vinculacionesIniciales.candidatas?.length && <p className="ayuda" role="status">No hay check-ins activos sin coincidencia exacta en el padrón.</p>}
+              {(vinculacionesIniciales.candidatas ?? []).map((c) => {
+                const draft = borradoresVinculacion[c.estadia_id] ?? {};
+                return <article className="inv-row inv-vinculacion-card" key={c.estadia_id} aria-label={`Estadía ${c.estadia_id} para vinculación inicial`}>
+                  <div className="inv-row-titulo"><b>Estadía #{c.estadia_id} · Hab. registrada {c.habitacion_origen}</b><span className="inv-estado pendiente">Check-in existente</span></div>
+                  <p>{c.checkins} check-in(s) activo(s) · llegada operativa {fechaDia(c.llegada)} · salida prevista {fechaDia(c.salida_prevista)}{c.llegada_real ? ` · llegada real ${fechaHora(c.llegada_real)}` : ''}</p>
+                  <button type="button" className="btn mini claro inv-vinculacion-arrastre" draggable={!!c.fechas_verificables && !guardando}
+                    aria-label={`Arrastrar estadía ${c.estadia_id} desde Hab. ${c.habitacion_origen} a una habitación del padrón`}
+                    disabled={!c.fechas_verificables || c.origen_ambiguo || guardando}
+                    onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(c.estadia_id)); }}>
+                    Arrastrar a una habitación del padrón
+                  </button>
+                  {!c.fechas_verificables && <p className="ed-error" role="alert">Fechas insuficientes para validar cruces. Requiere revisión; no se puede vincular.</p>}
+                  {c.origen_ambiguo && <p className="ed-error" role="alert">Hay más de una estadía activa con esta habitación registrada. Revisá el origen antes de vincular.</p>}
+                  <label className="campo"><span className="etq">Habitación física destino (selección táctil)</span><select aria-label={`Destino físico para estadía ${c.estadia_id}`} value={draft.destino ?? ''} onChange={(e) => cambiarBorradorVinculacion(c.estadia_id, 'destino', e.target.value)} disabled={guardando || !c.fechas_verificables || c.origen_ambiguo}>
+                    <option value="">Elegí una habitación del padrón</option>
+                    {lista.habitaciones.filter((h) => ['por_verificar', 'lista'].includes(h.estado)).map((h) => <option key={h.id} value={h.habitacion}>{h.habitacion} · {h.estado === 'lista' ? 'Lista confirmada' : 'Por verificar · estado no inferido'}</option>)}
+                  </select></label>
+                  <label className="campo"><span className="etq">Motivo del vínculo</span><textarea aria-label={`Motivo para estadía ${c.estadia_id}`} value={draft.motivo ?? ''} onChange={(e) => cambiarBorradorVinculacion(c.estadia_id, 'motivo', e.target.value)} minLength={5} maxLength={300} /></label>
+                  <button type="button" className="btn" disabled={guardando || !c.fechas_verificables || c.origen_ambiguo || !draft.destino || (draft.motivo ?? '').trim().length < 5 || (draft.motivo ?? '').trim().length > 300} onClick={() => vincularEstadiaInicial(c)}>{guardando ? 'Vinculando…' : 'Confirmar vínculo inicial'}</button>
+                </article>;
+              })}
+              {!!vinculacionesIniciales.candidatas?.length && <div className="inv-vincular-grid" role="group" aria-label="Habitaciones físicas para vincular un check-in existente">
+                {lista.habitaciones.filter((h) => ['por_verificar', 'lista'].includes(h.estado)).map((h) => <button key={h.id} type="button" className="btn mini claro" aria-label={`Habitación ${h.habitacion}, ${h.estado === 'lista' ? 'lista confirmada' : 'por verificar'}, destino de vinculación inicial`}
+                  onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+                    e.preventDefault();
+                    const id = Number(e.dataTransfer.getData('text/plain'));
+                    if (vinculacionesIniciales.candidatas.some((x) => Number(x.estadia_id) === id)) cambiarBorradorVinculacion(id, 'destino', h.habitacion);
+                  }}>
+                  Hab. {h.habitacion} · {h.estado === 'lista' ? 'Lista' : 'Por verificar'}
+                </button>)}
+              </div>}
+              {vinculacionesIniciales?.ok === false && <p className="ed-error" role="alert">No se pudo cargar la lista de check-ins para vinculación inicial.</p>}
+            </section>}
             <section className="inv-lista" aria-labelledby="inv-control-titulo">
               <h2 id="inv-control-titulo">Control de habitaciones</h2>
               {lista.habilitado ? <button className="btn claro" type="button" disabled={guardando} onClick={() => configurar(false)}>Apagar control de habitaciones</button> : <>

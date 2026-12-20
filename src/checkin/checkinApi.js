@@ -165,6 +165,10 @@ export const adminAuditoria = (clave, limite = 40) => rpc('admin_checkin_auditor
 export const adminInventarioHabitaciones = (clave) => rpc('admin_inventario_habitaciones', { p_clave: clave });
 export const adminInventarioReconciliar = (clave) => rpc('admin_inventario_reconciliar', { p_clave: clave });
 export const adminInventarioOcupadasInicialAplicar = (clave, motivo) => rpc('admin_inventario_ocupadas_inicial_aplicar', { p_clave: clave, p_motivo: motivo });
+export const adminInventarioVinculacionesIniciales = (clave) => rpc('admin_inventario_vinculaciones_iniciales', { p_clave: clave });
+export const adminInventarioVincularEstadiaInicial = (clave, solicitud, estadia, destino, motivo) => rpc('admin_inventario_vincular_estadia_inicial', {
+  p_clave: clave, p_solicitud: solicitud, p_estadia_id: estadia, p_habitacion_destino: destino, p_motivo: motivo
+});
 export const adminInventarioConfigGuardar = (clave, habilitado, padron, reservas, desde, hasta, porVerificarRevisado = false) => rpc('admin_inventario_config_guardar', {
   p_clave: clave, p_habilitado: habilitado, p_padron_confirmado: padron, p_reservas_revisadas: reservas,
   p_cobertura_desde: desde || null, p_cobertura_hasta_exclusiva: hasta || null,
@@ -226,6 +230,10 @@ export const MENSAJES = {
   inventario_checkin_real_requiere_salida: 'Hay un check-in real sin salida registrada. La habitación no se puede marcar libre ni volver a Por verificar.',
   inventario_activo_requiere_estado: 'Con el inventario activo, una habitación nueva no puede quedar Por verificar.',
   inventario_reserva_conflicto: 'La extensión se cruza con una reserva vigente. No se guardó ningún cambio.',
+  inventario_vinculacion_inicial_cerrada: 'La conciliación inicial ya terminó; no se puede usar el vínculo inicial ahora.',
+  inventario_inicial_sin_checkin: 'No hay un check-in existente y activo para vincular.',
+  inventario_inicial_ya_vinculada: 'Esta estadía ya coincide con una habitación del padrón. No se cambió nada.',
+  inventario_inicial_origen_ambiguo: 'Hay más de una estadía activa con ese código de habitación. Revisalo antes de vincular.',
   inventario_limpieza_pendiente: 'La habitación todavía requiere una salida confirmada y limpieza posterior.',
   inventario_pendientes_sin_confirmar: 'Antes de activar, revisá y reconocé las habitaciones que seguirán “Por verificar”; no se podrán asignar ni entregar.',
   inventario_mantenimiento: 'La habitación tiene un bloqueo de mantenimiento para esas fechas.',

@@ -299,7 +299,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, inve
         {avisoMovimiento?.id === s.id && <p className="ed-ok" role="status">{avisoMovimiento.texto}</p>}
         {moviendo?.id === s.id && dueno && inventarioActivo && <section id={'sal-mover-' + s.id} className="sal-mover-panel" role="region" aria-label={'Mover la reserva de Hab. ' + s.habitacion}>
           <h4>Reasignar esta estadía</h4>
-          <p className="ayuda">Se muestran solo habitaciones disponibles para todas las fechas de esta estadía. Elegir o arrastrar una habitación no guarda el cambio.</p>
+          <p className="ayuda">Se muestran solo habitaciones disponibles para todas las fechas de esta estadía. Elegir una habitación no guarda el cambio.</p>
           {errorMovimiento && <p className="ed-error" role="alert">{errorMovimiento}</p>}
           {cargandoDestinos && <p role="status">Verificando habitaciones para todo el período…</p>}
           <label className="campo">
@@ -310,15 +310,9 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, inve
             </select>
           </label>
           {!cargandoDestinos && <div className="sal-mover-opciones" role="group" aria-label="Elegir habitación disponible">
-            <button type="button" className="btn mini claro sal-mover-ficha" draggable="true" aria-label={'Arrastrar reserva de Hab. ' + s.habitacion}
-              onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(s.id)); }}>
-              Hab. {s.habitacion} · arrastrá desde acá
-            </button>
             {destinosMover.map((x) => <button key={x.id} type="button" className="btn mini claro" aria-pressed={destinoMover === x.habitacion}
               aria-label={'Elegir Hab. ' + x.habitacion + (x.categoria_referencia ? ' · ' + x.categoria_referencia + ' de referencia' : '')}
-              onClick={() => setDestinoMover(x.habitacion)}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.getData('text/plain') === String(s.id)) setDestinoMover(x.habitacion); }}>
+              onClick={() => setDestinoMover(x.habitacion)}>
               Hab. {x.habitacion}{x.categoria_referencia ? ' · ' + x.categoria_referencia + ' (ref.)' : ''}
             </button>)}
           </div>}
