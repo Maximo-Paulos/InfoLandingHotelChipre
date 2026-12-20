@@ -199,6 +199,9 @@ export const adminInventarioHabitacionEstado = (clave, id, estado, motivo) =>
 // Tablero simple del dueño: ocupada solo se confirma vinculando un check-in existente.
 export const adminInventarioTableroEstadoGuardar = (clave, id, estado, motivo) =>
   rpc('admin_inventario_tablero_estado_guardar', { p_clave: clave, p_habitacion_id: id, p_estado: estado, p_motivo: motivo });
+export const adminInventarioTableroDatos = (clave) => rpc('admin_inventario_tablero_datos', { p_clave: clave });
+export const adminInventarioTableroConfigGuardar = (clave, cambios) =>
+  rpc('admin_inventario_tablero_config_guardar', { p_clave: clave, p_cambios: cambios });
 export const operacionesHabitaciones = (clave) => rpc('operaciones_habitaciones', { p_clave: clave });
 export const operacionLimpiezaConfirmar = (clave, estadia, nota = null) =>
   rpc('operacion_habitacion_limpieza_confirmar', { p_clave: clave, p_estadia_id: estadia, p_nota: nota });

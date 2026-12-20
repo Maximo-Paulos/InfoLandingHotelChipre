@@ -1,0 +1,205 @@
+// E2E móvil del tablero de habitaciones. Usa fixtures efímeros y una base PGlite local.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION, iniciarBackend } from './backend-local.mjs';
+
+process.env.INVENTARIO_PREVIEW = '1';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const raiz = fileURLToPath(new URL('..', import.meta.url));
+let checks = 0;
+let fallas = 0;
+const comprobar = (valor, texto) => {
+  checks += 1;
+  console.log((valor ? 'OK    ' : 'FALLA ') + texto);
+  if (!valor) fallas += 1;
+};
+const espera = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function sql1(back, sql, params = []) { return (await back.sql(sql, params))[0]; }
+async function crearEstadia(back, habitacion, grupo, canal, categoria, dia) {
+  const id = (await sql1(back, `insert into private.estadias
+      (habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,
+       noches,canal_id,categoria_id,noche_operativa,llegada_real)
+    values ($1,125000,'ARS',2,$2::date-1,'Fixture',81000,1,3,$3,$4,$2::date-1,
+      ($2::date-1+time '15:00') at time zone 'America/Argentina/Buenos_Aires') returning id`,
+  [habitacion, dia, canal, categoria])).id;
+  await back.sql(`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+    values ($1,'{"nombre":"Fixture","apellido":"Sintético"}'::jsonb,
+      '{"aceptado":true}'::jsonb,$2,$3)`, [grupo, habitacion, id]);
+  return id;
+}
+async function entrarInventario(page, base) {
+  await page.goto(base + '#/admin');
+  await page.locator('input[name=clave]').fill(CLAVE_ADMIN);
+  await page.getByRole('button', { name: 'Entrar', exact: true }).tap();
+  await page.getByRole('heading', { name: 'Inicio', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Más' }).tap();
+  const menu = page.getByRole('dialog', { name: 'Más' });
+  await menu.getByRole('link', { name: /Inventario/ }).tap();
+  await page.getByRole('heading', { name: 'Habitaciones', exact: true }).waitFor();
+}
+const back = await iniciarBackend({ puerto: 0, estadias: true });
+let web;
+let browser;
+let trabajo;
+try {
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  const hoy = (await sql1(back, "select to_char((now() at time zone 'America/Argentina/Buenos_Aires')::date,'YYYY-MM-DD') d")).d;
+  const canal = (await sql1(back, "select id from private.catalogo where tipo='canal' and nombre='Directo' limit 1")).id;
+  const categoria = (await sql1(back, "select id from private.catalogo where tipo='categoria' and nombre='Doble' limit 1")).id;
+  await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,creado_por,actualizado_por)
+      values ('1','por_verificar','Fixture','Fixture'),('2','por_verificar','Fixture','Fixture'),
+        ('3','por_verificar','Fixture','Fixture'),('4','por_verificar','Fixture','Fixture'),
+        ('9','por_verificar','Fixture','Fixture');
+    update private.inventario_config set habilitado=false,padron_confirmado=false,
+      reservas_revisadas=false,vinculacion_inicial_cerrada=false where id=1;`);
+  const stay1 = await crearEstadia(back, '1', 95101, canal, categoria, hoy);
+  const stay2 = await crearEstadia(back, '2', 95102, canal, categoria, hoy);
+  const stay3 = await crearEstadia(back, '3', 95103, canal, categoria, hoy);
+  const stay9 = await crearEstadia(back, '9', 95109, canal, categoria, hoy);
+  await back.sql(`insert into private.estadia_extensiones
+      (estadia_id,noches,monto,moneda,cobertura,cargado_por,nota,tipo)
+    values ($1,4,15000,'ARS','cobro','Fixture','Extensión preservada','noche')`, [stay9]);
+  const antes9 = await sql1(back, `select e.habitacion,e.monto::numeric monto,e.pago_hotel::numeric pago,e.moneda,
+      e.fecha_cobro,e.noche_operativa,e.noches,e.llegada_real,
+      (select count(*)::int from private.checkins c where c.estadia_id=e.id and c.quitado_en is null) checkins,
+      (select count(*)::int from private.estadia_extensiones x where x.estadia_id=e.id) extensiones
+    from private.estadias e where e.id=$1`, [stay9]);
+
+  trabajo = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-inventario-tablero-'));
+  const dist = path.join(trabajo, 'dist');
+  execFileSync('npx', ['vite', 'build', '--outDir', dist, '--emptyOutDir'], {
+    cwd: raiz, stdio: 'ignore',
+    env: { ...process.env, VITE_SUPABASE_URL: back.url, VITE_SUPABASE_KEY: 'local-key' }
+  });
+  const tipoMime = {
+    '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+    '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png',
+    '.webmanifest': 'application/manifest+json'
+  };
+  web = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1/');
+    let archivo = path.resolve(dist, '.' + decodeURIComponent(url.pathname));
+    if (!archivo.startsWith(dist + path.sep) || !fs.existsSync(archivo) || fs.statSync(archivo).isDirectory()) {
+      archivo = path.join(dist, 'index.html');
+    }
+    res.writeHead(200, { 'content-type': tipoMime[path.extname(archivo)] || 'application/octet-stream' });
+    fs.createReadStream(archivo).pipe(res);
+  });
+  await new Promise((resolve) => web.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + web.address().port + '/';
+  const launchOptions = { args: ['--no-sandbox'] };
+  if (process.env.CHROMIUM) launchOptions.executablePath = process.env.CHROMIUM;
+  browser = await chromium.launch(launchOptions);
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'es-AR'
+  });
+  await context.route(/fonts[.]g(oogleapis|static)[.]com|translate[.]google/, (route) => route.abort());
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+
+  await entrarInventario(page, base);
+  await page.getByLabel('Estado Hab. 9', { exact: true }).selectOption('ocupada');
+  await page.getByLabel('Check-in existente para Hab. 9', { exact: true }).selectOption(String(stay9));
+  const confirmacion = await page.locator('.inv-tablero-confirm').innerText();
+  comprobar(confirmacion.includes('Hab. de origen 9') && confirmacion.includes('reserva #' + stay9)
+    && confirmacion.includes('salida prevista') && !confirmacion.includes('Fixture'),
+    'Ocupada muestra el check-in por reserva y habitación de origen, sin datos del huésped');
+  await page.getByLabel('Estado Hab. 1', { exact: true }).selectOption('lista');
+  await page.getByLabel('Motivo para Hab. 1', { exact: true }).fill('Libre verificada');
+  await page.getByLabel('Estado Hab. 2', { exact: true }).selectOption('falta_limpiar');
+  await page.getByLabel('Motivo para Hab. 2', { exact: true }).fill('Limpieza pendiente');
+  await page.getByLabel('Estado Hab. 3', { exact: true }).selectOption('fuera_servicio');
+  await page.getByLabel('Motivo para Hab. 3', { exact: true }).fill('Bloqueo verificado');
+  await page.getByLabel('Motivo para Hab. 9', { exact: true }).fill('Vínculo verificado');
+  const anchura = await page.evaluate(() => ({ ancho: innerWidth, documento: document.documentElement.scrollWidth }));
+  comprobar(anchura.documento <= anchura.ancho + 1, 'el tablero móvil no produce desborde horizontal');
+  await page.getByRole('button', { name: 'Guardar estado de habitaciones', exact: true }).tap();
+  await page.getByText('Estado de habitaciones guardado. Las que no configuraste siguen Por verificar.', { exact: true }).waitFor();
+
+  const estados = Object.fromEntries((await back.sql(
+    "select habitacion,estado_operativo from private.habitaciones_fisicas order by habitacion_key"
+  )).map((row) => [row.habitacion, row.estado_operativo]));
+  const cfg = await sql1(back, 'select habilitado,vinculacion_inicial_cerrada from private.inventario_config where id=1');
+  const despues9 = await sql1(back, `select e.habitacion,e.monto::numeric monto,e.pago_hotel::numeric pago,e.moneda,
+      e.fecha_cobro,e.noche_operativa,e.noches,e.llegada_real,
+      (select count(*)::int from private.checkins c where c.estadia_id=e.id and c.quitado_en is null) checkins,
+      (select count(*)::int from private.estadia_extensiones x where x.estadia_id=e.id) extensiones,
+      (select count(*)::int from private.inventario_vinculaciones_iniciales v where v.estadia_id=e.id) vinculos
+    from private.estadias e where e.id=$1`, [stay9]);
+  comprobar(estados['1'] === 'lista' && estados['2'] === 'falta_limpiar'
+    && estados['3'] === 'fuera_servicio' && estados['4'] === 'por_verificar'
+    && estados['9'] === 'por_verificar' && cfg.vinculacion_inicial_cerrada && !cfg.habilitado,
+    'los estados manuales ignoran check-ins legados no vinculados y la configuración queda cerrada sin activar el piloto');
+  comprobar(['habitacion','monto','pago','moneda','fecha_cobro','noche_operativa','noches','llegada_real','checkins','extensiones']
+    .every((key) => String(antes9[key]) === String(despues9[key])) && despues9.vinculos === 1,
+    'el vínculo conserva reserva, fechas, check-in, extensión y cobros');
+  comprobar(despues9.llegada_real && antes9.llegada_real && antes9.noches === despues9.noches
+    && despues9.vinculos === 1 && despues9.checkins === 1,
+    'las fechas previstas no registran salida ni crean filas de reserva');
+  await context.close();
+
+  const context2 = await browser.newContext({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'es-AR'
+  });
+  await context2.route(/fonts\\.g(oogleapis|static)\\.com|translate\\.google/, (route) => route.abort());
+  const page2 = await context2.newPage();
+  page2.setDefaultTimeout(15000);
+  await entrarInventario(page2, base);
+  comprobar(await page2.getByLabel('Estado Hab. 1', { exact: true }).inputValue() === 'lista'
+    && await page2.getByLabel('Estado Hab. 2', { exact: true }).inputValue() === 'falta_limpiar'
+    && await page2.getByLabel('Estado Hab. 3', { exact: true }).inputValue() === 'fuera_servicio'
+    && await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue() === 'ocupada',
+    'un inicio de sesión móvil nuevo conserva estados y deriva Ocupada del vínculo activo');
+  comprobar((await page2.getByLabel('Estado Hab. 4', { exact: true }).locator('option').first().innerText()) === 'Por verificar'
+    && !(await page2.getByRole('button', { name: 'Guardar estado de habitaciones', exact: true }).count()),
+    'Por verificar queda visible y el asistente no se abre otra vez');
+  const tarjeta9 = page2.locator('.inv-tablero-room[aria-label="Habitación 9"] .inv-tablero-reserva');
+  const textoTarjeta9 = await tarjeta9.innerText();
+  comprobar(textoTarjeta9.includes('Reserva #' + stay9) && textoTarjeta9.includes('Ingreso')
+    && textoTarjeta9.includes('salida prevista'),
+    'el inventario diario presenta la tarjeta de la reserva vinculada con sus fechas');
+
+  await page2.getByRole('button', { name: 'Agregar habitación', exact: true }).tap();
+  await page2.getByLabel('Número o código de habitación', { exact: true }).fill('999');
+  await page2.getByRole('button', { name: 'Agregar Por verificar', exact: true }).tap();
+  await page2.getByText('Hab. 999: agregada Por verificar. Configurá solo esta tarjeta cuando corresponda.', { exact: true }).waitFor();
+  const stay999 = await crearEstadia(back, 'LEGACY-X', 95999, canal, categoria, hoy);
+  await page2.getByRole('button', { name: 'Actualizar', exact: true }).click();
+  await page2.getByLabel('Estado Hab. 999', { exact: true }).selectOption('ocupada');
+  await page2.getByLabel('Check-in existente para Hab. 999', { exact: true }).selectOption(String(stay999));
+  await page2.getByLabel('Motivo para Hab. 999', { exact: true }).fill('Vínculo de cuarto nuevo');
+  await page2.getByRole('button', { name: 'Guardar Ocupada', exact: true }).click();
+  await page2.getByText('Hab. 999: check-in existente vinculado, sin crear otra reserva.', { exact: true }).waitFor();
+  const links999 = await sql1(back, 'select count(*)::int n from private.inventario_vinculaciones_iniciales where estadia_id=$1', [stay999]);
+  comprobar(links999.n === 1, 'una habitación nueva se configura por separado y vincula su check-in con el asistente cerrado');
+
+  const checkout = await back.llamar('recepcion_salida_marcar', {
+    p_clave: CLAVE_RECEPCION, p_id: stay9, p_salio: true
+  });
+  comprobar(checkout.ok, 'una salida registrada por Recepción se refleja con el piloto apagado');
+  await page2.getByRole('button', { name: 'Actualizar', exact: true }).click();
+  comprobar(await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue() === 'falta_limpiar',
+    'el checkout real pasa a En limpieza aunque la salida prevista no habría cambiado el estado');
+  await page2.getByLabel('Estado Hab. 9', { exact: true }).selectOption('lista');
+  await page2.getByLabel('Motivo para Hab. 9', { exact: true }).fill('Limpieza sintética confirmada');
+  await page2.getByRole('button', { name: 'Guardar Libre', exact: true }).click();
+  await page2.getByText('Hab. 9: limpieza confirmada para la salida real registrada.', { exact: true }).waitFor();
+  const limpieza = await sql1(back, 'select count(*)::int n from private.habitaciones_limpiezas where estadia_id=$1', [stay9]);
+  comprobar(limpieza.n === 1 && await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue() === 'lista'
+    && (await sql1(back, 'select habilitado from private.inventario_config where id=1')).habilitado === false,
+    'confirmar la limpieza deja Libre y mantiene apagado el piloto');
+  await context2.close();
+} finally {
+  if (browser) await browser.close();
+  if (web) await new Promise((resolve) => web.close(resolve));
+  await back.cerrar();
+  if (trabajo) fs.rmSync(trabajo, { recursive: true, force: true });
+}
+console.log('E2E móvil de inventario: ' + (checks - fallas) + '/' + checks);
+if (fallas) process.exitCode = 1;

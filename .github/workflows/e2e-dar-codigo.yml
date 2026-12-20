@@ -17,6 +17,7 @@ on:
       - 'src/admin/AdminInicio.jsx'
       - 'src/styles.css'
       - 'scripts/e2e-checkin.mjs'
+      - 'scripts/e2e-inventario-tablero.mjs'
       - 'scripts/backend-local.mjs'
       - 'supabase/migrations/**'
       - 'scripts/test-hub.mjs'
@@ -42,6 +43,8 @@ jobs:
         run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" CAPTURAS=test-artifacts/reservas SOLO=19,20,21,22,27,28,34 node scripts/e2e-checkin.mjs
       - name: Repetir geometría sintética en WebKit
         run: MOTOR=webkit SOLO=22,27,28,34 node scripts/e2e-checkin.mjs
+      - name: Verificar tablero de inventario desde la entrada móvil
+        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/e2e-inventario-tablero.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
