@@ -47,8 +47,8 @@ try {
     && guestEdit.ok && legacyAfter.habitacion==='Q60' && Number(legacyAfter.medio_pago_id)===2 && legacyAfter.datos.nombre==='Prueba',
     'Recepción no cambia cuarto o medio de check-in legado ni vinculado, pero corrige datos de huésped');
   const ownerLegacy=await b.llamar('admin_huesped_editar',{p_clave:token,p_id:legacy,p_datos:guest,p_habitacion:'Q61'});
-  ok(ownerLegacy.ok && (await one('select habitacion from private.checkins where id=$1',[legacy])).habitacion==='Q61',
-    'otro Dueño corrige la habitación del check-in legado por admin_huesped_editar');
+  ok(ownerLegacy.error==='usar_corregir_habitacion' && (await one('select habitacion from private.checkins where id=$1',[legacy])).habitacion==='Q60',
+    'el editor genérico exige usar la corrección auditada para el cuarto legado');
   const room=(await one("insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por,creado_por,actualizado_por) values ('Q52','lista',now(),'Fixture','Fixture','Fixture') returning id")).id;
   await b.sql(`insert into private.inventario_vinculaciones_iniciales(solicitud,estadia_id,habitacion_id,habitacion_anterior,habitacion_nueva,actor,motivo)
     values ('a56b2fb3-f0c3-4822-9a3e-000000000052',$1,$2,'Q52','Q52','Fixture','Vínculo sintético')`,[cerrada,room]);
@@ -146,14 +146,14 @@ try {
   const legacyBeforeHist=await one('select row_to_json(c)::text as snapshot from private.checkins c where id=$1',[legacy]);
   const legacySearch=await b.llamar('admin_checkins_historicos_buscar',{p_clave:token,p_buscar:String(legacy),p_offset:0,p_limit:25});
   const legacyRow=legacySearch.rows?.find(x=>Number(x.checkin_id)===Number(legacy));
-  const legacyDenied=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:CLAVE_RECEPCION,p_checkin_id:legacy,p_anterior:'Q61',p_habitacion:'Q62',p_motivo:'Corregir dato legado'});
-  const legacyCorrected=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:legacy,p_anterior:'Q61',p_habitacion:'Q62',p_motivo:'Corregir dato legado'});
-  const legacyStale=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:legacy,p_anterior:'Q61',p_habitacion:'Q63',p_motivo:'Corrección obsoleta'});
+  const legacyDenied=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:CLAVE_RECEPCION,p_checkin_id:legacy,p_anterior:'Q60',p_habitacion:'Q62',p_motivo:'Corregir dato legado'});
+  const legacyCorrected=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:legacy,p_anterior:'Q60',p_habitacion:'Q62',p_motivo:'Corregir dato legado'});
+  const legacyStale=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:legacy,p_anterior:'Q60',p_habitacion:'Q63',p_motivo:'Corrección obsoleta'});
   const legacyAfterHist=await one('select row_to_json(c)::text as snapshot from private.checkins c where id=$1',[legacy]);
   const auditLegacy=await one('select habitacion_anterior,habitacion_nueva,actor,motivo,corregido_en from private.checkin_habitacion_historica where checkin_id=$1 order by id desc limit 1',[legacy]);
   const noStayPicker=await b.llamar('admin_inventario_tablero_historial_buscar',{p_clave:CLAVE_ADMIN,p_habitacion_id:room,p_buscar:'Q62',p_offset:0,p_limit:25});
   ok(legacyRow?.quitado_en && !legacyRow?.salio_en && !legacyDenied.ok && legacyCorrected.ok && legacyStale.error==='revision_obsoleta'
-    && legacyBeforeHist.snapshot===legacyAfterHist.snapshot && auditLegacy.habitacion_anterior==='Q61' && auditLegacy.habitacion_nueva==='Q62'
+    && legacyBeforeHist.snapshot===legacyAfterHist.snapshot && auditLegacy.habitacion_anterior==='Q60' && auditLegacy.habitacion_nueva==='Q62'
     && auditLegacy.actor==='Dueño alternativo' && auditLegacy.motivo==='Corregir dato legado' && !!auditLegacy.corregido_en
     && noStayPicker.rows?.some(x=>Number(x.checkin_id)===Number(legacy) && x.habitacion_origen==='Q62'),
     'Dueño corrige etiqueta de legado retirado sin reactivarlo ni inventar salida; audita antes, después, alias, motivo y fecha');
