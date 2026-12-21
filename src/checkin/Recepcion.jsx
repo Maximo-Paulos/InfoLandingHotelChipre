@@ -6,7 +6,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCheckoutYAnotar, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminEstadiaHabitacionMover, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionLimpiezaConfirmar, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionExtensionReubicacionesPendientes, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminReservaHabitacionHistoricaCorregir, adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCheckoutYAnotar, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminEstadiaHabitacionMover, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionLimpiezaConfirmar, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionExtensionReubicacionesPendientes, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -722,7 +722,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       ...(estado?.huespedes ?? []).map((h) => h.estadia),
       ...(estado?.reservas_abiertas ?? []).map((x) => x.estadia)
     ].filter(Boolean);
-    const completa = detalladas.find((e) => Number(e.id) === id) ?? reserva;
+    const completa = reserva?.salio_en ? reserva : (detalladas.find((e) => Number(e.id) === id) ?? reserva);
     const camposNecesarios = ['habitacion', 'monto', 'moneda', 'medio_pago_id', 'fecha_cobro', 'pago_hotel', 'fecha_sena', 'noches', 'canal_id', 'categoria_id', 'esperados'];
     const tieneDatosCompletos = camposNecesarios.every((k) => Object.prototype.hasOwnProperty.call(completa ?? {}, k));
     if (!tieneDatosCompletos) {
@@ -740,7 +740,11 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
         return { ok: false, mensaje: 'Cambiaste la habitación y otros datos. Para evitar un guardado parcial, primero elegí «Guardar solo habitación». Los demás cambios siguen en el formulario.' };
       }
       let res;
-      if (inventarioActivo && rol === 'admin') {
+      if (editandoReserva.salio_en) {
+        const motivo = window.prompt('Motivo de la corrección histórica de habitación (mínimo 5 caracteres). La salida y la limpieza conservan su registro.');
+        if (motivo == null) return { ok: false, mensaje: 'Corrección cancelada.' };
+        res = await adminReservaHabitacionHistoricaCorregir(clave, editandoReserva.id, r.habitacion, motivo.trim());
+      } else if (inventarioActivo && rol === 'admin') {
         const motivo = window.prompt('Para mover esta estadía activa, escribí el motivo (mínimo 5 caracteres). No se cambia el check-out, los pagos ni la identidad de la reserva.');
         if (motivo == null) return { ok: false, mensaje: 'Movimiento cancelado.' };
         res = await adminEstadiaHabitacionMover(clave, editandoReserva.id, r.habitacion, motivo.trim());
@@ -751,7 +755,8 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       await refrescar();
       return { ok: true };
     }
-    const res = await recepcionEstadiaEditar(clave, editandoReserva.id, r);
+    const res = await recepcionEstadiaEditar(clave, editandoReserva.id,
+      editandoReserva.salio_en ? { ...r, habitacion: editandoReserva.habitacion_operativa ?? editandoReserva.habitacion } : r);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     setEditandoReserva(null);
     await refrescar();
@@ -759,7 +764,11 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   };
   const guardarSoloHabitacion = async ({ habitacion }) => {
     let res;
-    if (inventarioActivo && rol === 'admin') {
+    if (editandoReserva.salio_en) {
+      const motivo = window.prompt('Motivo de la corrección histórica de habitación (mínimo 5 caracteres). La salida y la limpieza conservan su registro.');
+      if (motivo == null) return { ok: false, mensaje: 'Corrección cancelada.' };
+      res = await adminReservaHabitacionHistoricaCorregir(clave, editandoReserva.id, habitacion, motivo.trim());
+    } else if (inventarioActivo && rol === 'admin') {
       const motivo = window.prompt('Para mover esta estadía activa, escribí el motivo (mínimo 5 caracteres). No se cambia el check-out, los pagos ni la identidad de la reserva.');
       if (motivo == null) return { ok: false, mensaje: 'Movimiento cancelado.' };
       res = await adminEstadiaHabitacionMover(clave, editandoReserva.id, habitacion, motivo.trim());

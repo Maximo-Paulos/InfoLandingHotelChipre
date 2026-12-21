@@ -349,3 +349,6 @@ export const textoCodigo = (codigo) => MENSAJES[codigo] ?? 'No se pudo completar
 
 export const adminInventarioHistorialBuscar = (clave, habitacionId, buscar = '', offset = 0) =>
   rpc('admin_inventario_tablero_historial_buscar', { p_clave: clave, p_habitacion_id: habitacionId, p_buscar: buscar, p_offset: offset, p_limit: 25 });
+
+export const adminReservaHabitacionHistoricaCorregir = (clave, id, habitacion, motivo) =>
+  rpc('admin_reserva_habitacion_historica_corregir', { p_clave: clave, p_id: id, p_habitacion: habitacion, p_motivo: motivo });
