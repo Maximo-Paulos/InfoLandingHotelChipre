@@ -215,4 +215,62 @@ begin
                             'fecha_sena', v_sena_fecha, 'noches', p_noches, 'canal', p_canal, 'categoria', v_cat, 'huespedes', v_hues);
 end;
 $$;
+create or replace function public.recepcion_editar(p_clave text, p_id bigint, p_datos jsonb, p_habitacion text)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  r text;
+  cfg private.checkin_config;
+  k private.checkins;
+  v jsonb;
+  h text;
+  v_medio int;
+  v_cambios text[];
+begin
+  r := private.comprobar_recepcion(p_clave);
+  if r <> 'ok' then
+    return json_build_object('ok', false, 'error', r);
+  end if;
+  select * into cfg from private.checkin_config where id = 1;
+  select * into k from private.checkins where id = p_id for update;
+  if not found then
+    return json_build_object('ok', false, 'error', 'no_existe');
+  end if;
+  if k.estadia_id is not null and coalesce(private.actor(p_clave)->>'rol','')<>'admin'
+    and private.habitacion_normal(p_habitacion) is distinct from private.habitacion_normal(k.habitacion) then
+    return json_build_object('ok',false,'error','sin_permiso');
+  end if;
+  if k.origen = 'manual' then
+    return json_build_object('ok', false, 'error', 'sin_permiso'); -- un check-in cargado a mano por el dueño lo corrige solo el dueño
+  end if;
+  if not cfg.edicion_activa or now() > k.creado + make_interval(mins => cfg.edicion_min) then
+    return json_build_object('ok', false, 'error', 'fuera_de_tiempo');
+  end if;
+  v := private.validar_huesped(p_datos);
+  if not (v ->> 'ok')::boolean then
+    return json_build_object('ok', false, 'error', 'datos_invalidos', 'campos', v -> 'campos');
+  end if;
+  v_medio := private.medio_pago_elegido(p_datos, k.medio_pago_id);
+  if v_medio is null then
+    return json_build_object('ok', false, 'error', 'datos_invalidos', 'campos', jsonb_build_array('medio_pago'));
+  end if;
+  if not private.habitacion_ok(p_habitacion) then
+    return json_build_object('ok', false, 'error', 'habitacion_invalida');
+  end if;
+  h := private.habitacion_normal(p_habitacion);
+  select coalesce(array_agg(n.key order by n.key), array[]::text[]) into v_cambios
+    from jsonb_each_text(v -> 'datos') n
+   where n.value is distinct from (k.datos ->> n.key);
+  if h is distinct from k.habitacion then
+    v_cambios := array_append(v_cambios, 'habitacion');
+  end if;
+  if v_medio <> k.medio_pago_id then
+    v_cambios := array_append(v_cambios, 'medio_pago');
+  end if;
+  if array_length(v_cambios, 1) is not null then
+    update private.checkins set datos = v -> 'datos', habitacion = h, medio_pago_id = v_medio, editado_en = now(), editado_por = 'recepcion' where id = p_id;
+    perform private.auditar('recepcion', 'editar', p_id, jsonb_build_object('campos', to_jsonb(v_cambios)));
+  end if;
+  return json_build_object('ok', true);
+end;
+$$;
 commit;
