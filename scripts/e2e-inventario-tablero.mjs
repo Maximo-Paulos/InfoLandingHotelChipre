@@ -184,6 +184,36 @@ try {
     && await seccion4.getByRole('button', { name: new RegExp('Check-in #' + firstId + ' ') }).count() === 0
     && await seccion4.getByText(new RegExp('26–' + Math.min(50, firstPage.total))).isVisible(),
     'la página siguiente carga sus propios check-ins y retira los de la anterior');
+
+  let liberarAnterior;
+  let avisarAnteriorListo;
+  const anteriorListo = new Promise((resolve) => { avisarAnteriorListo = resolve; });
+  const esperaAnterior = new Promise((resolve) => { liberarAnterior = resolve; });
+  const demorarBusqueda = async (route) => {
+    const body = route.request().postDataJSON();
+    if (body?.p_buscar !== '777') { await route.continue(); return; }
+    const respuesta = await route.fetch();
+    avisarAnteriorListo();
+    await esperaAnterior;
+    await route.fulfill({ response: respuesta });
+  };
+  await page.route('**/rpc/admin_inventario_tablero_historial_buscar', demorarBusqueda);
+  const campoBusqueda = seccion4.getByLabel('Buscar check-in para Hab. 4');
+  await campoBusqueda.fill('777');
+  await anteriorListo;
+  await campoBusqueda.fill('104');
+  const resultadoNuevo = seccion4.getByRole('button', { name: new RegExp('Check-in #' + histCheckin + ' ') });
+  await resultadoNuevo.waitFor();
+  const respuestaAnterior = page.waitForResponse((response) =>
+    response.url().includes('/rpc/admin_inventario_tablero_historial_buscar')
+      && response.request().postDataJSON()?.p_buscar === '777');
+  liberarAnterior();
+  await respuestaAnterior;
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  comprobar(await resultadoNuevo.isVisible()
+    && await seccion4.getByRole('button', { name: /Hab[.] 777/ }).count() === 0,
+    'una búsqueda anterior que responde tarde no reemplaza los resultados nuevos');
+  await page.unroute('**/rpc/admin_inventario_tablero_historial_buscar', demorarBusqueda);
   await page.reload();
   await page.getByRole('heading', { name: 'Habitaciones', exact: true }).waitFor();
   const estado11 = page.getByLabel('Estado Hab. 11', { exact: true });
