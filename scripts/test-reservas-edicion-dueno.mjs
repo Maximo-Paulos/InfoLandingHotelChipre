@@ -85,10 +85,13 @@ try {
   const roomDenied=await b.llamar('recepcion_estadia_habitacion_corregir',{p_clave:CLAVE_RECEPCION,p_id:activa,p_habitacion:'Q53'});
   ok(denied.error==='sin_permiso' && roomDenied.error==='sin_permiso',
     'Recepción no edita ni corrige cuarto de reserva existente por RPC');
+  const historicalDifferent=(await one("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (87524,'{}'::jsonb,'{}'::jsonb,'Q58',$1) returning id",[cerrada])).id;
   const openEdit=await b.llamar('recepcion_estadia_editar',args(activa,owner,1100));
   const before=await one('select salio_en,reabierta_en,habitacion from private.estadias where id=$1',[cerrada]);
   const closedEdit=await b.llamar('recepcion_estadia_editar',{...args(cerrada,owner,1100),p_huespedes:2});
   const after=await one('select salio_en,reabierta_en,habitacion,monto from private.estadias where id=$1',[cerrada]);
+  ok((await one('select habitacion from private.checkins where id=$1',[historicalDifferent])).habitacion==='Q58',
+    'editar otro campo de una reserva cerrada conserva la habitación histórica de cada check-in');
   ok(openEdit.ok && closedEdit.ok && Number(after.monto)===1100,
     'otro usuario con rol Dueño edita reservas abierta y con salida');
   ok(String(before.salio_en)===String(after.salio_en) && String(before.reabierta_en)===String(after.reabierta_en)
