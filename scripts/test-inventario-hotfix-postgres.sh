@@ -102,7 +102,13 @@ begin
   exception when raise_exception then
     if sqlerrm<>'inventario_ocupada_por_fechas' then raise; end if;
   end;
-  update private.inventario_ocupaciones_fechadas set desde=dia-2,hasta=dia-1 where id=r.id;
+  if (public.admin_inventario_ocupacion_guardar('admin-test-123',(select id from private.habitaciones_fisicas where habitacion='61'),
+    'terminar',r.id,r.version,null,null,null,'Fin anticipado de fixture')->>'ok') is distinct from 'true' then
+    raise exception 'No se registró el fin anticipado';
+  end if;
+  if exists(select 1 from private.estadias where habitacion='61') then
+    raise exception 'El fin temporal creó una estadía';
+  end if;
   begin
     insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
       values ('61',1000,'ARS',2,dia,'Fixture',1000,1,1,1,dia,now());
@@ -111,7 +117,7 @@ begin
     if sqlerrm<>'inventario_ocupacion_limpieza_pendiente' then raise; end if;
   end;
   if (public.admin_inventario_ocupacion_guardar('admin-test-123',(select id from private.habitaciones_fisicas where habitacion='61'),
-    'limpiar',r.id,r.version,null,null,null,'Limpieza de fixture')->>'ok') is distinct from 'true' then
+    'limpiar',r.id,r.version+1,null,null,null,'Limpieza de fixture')->>'ok') is distinct from 'true' then
     raise exception 'No se registró la limpieza explícita';
   end if;
   insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
@@ -119,4 +125,4 @@ begin
 end;
 $fixture$;
 SQL
-echo 'OK: ingreso bloqueado durante el período y después hasta limpiar'
+echo 'OK: ingreso bloqueado durante el período y después del fin anticipado hasta limpiar'
