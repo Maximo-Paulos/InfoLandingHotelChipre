@@ -22,8 +22,10 @@ try {
     values ($1,1000,'ARS',2,$2::date,'Fixture',1000,1,2,$3,$4,$2::date-1,now()-interval '1 day',
       case when $5 then now() else null end) returning id`,[hab,hoy,canal,categoria,salio])).id;
   const activa=await crear('Q51',false),cerrada=await crear('Q52',true);
+  const antigua=(await one("select to_char(current_date-500,'YYYY-MM-DD') d")).d;
+  await b.sql('update private.estadias set fecha_cobro=$1::date where id=$2',[antigua,cerrada]);
   const args=(id,clave,monto=1000) => ({p_clave:clave,p_id:id,p_habitacion:id===activa?'Q51':'Q52',
-    p_monto:monto,p_moneda:'ARS',p_medio_pago:2,p_fecha:hoy,p_pago_hotel:1000,p_fecha_sena:null,
+    p_monto:monto,p_moneda:'ARS',p_medio_pago:2,p_fecha:id===cerrada?antigua:hoy,p_pago_hotel:1000,p_fecha_sena:null,
     p_noches:2,p_canal:canal,p_categoria:categoria,p_huespedes:1});
   await b.sql("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (87521,'{}'::jsonb,'{}'::jsonb,'Q52',$1)",[cerrada]);
   const room=(await one("insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por,creado_por,actualizado_por) values ('Q52','lista',now(),'Fixture','Fixture','Fixture') returning id")).id;
@@ -64,8 +66,9 @@ try {
   const anotada={p_titular:'Sintético',p_ingreso:hoy,p_habitacion:'Q54',p_noches:1,p_categoria:categoria,p_canal:canal,
     p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null};
   const creada=await b.llamar('recepcion_anotada_guardar',{p_clave:CLAVE_RECEPCION,p_id:null,...anotada});
-  const recepEdit=await b.llamar('recepcion_anotada_guardar',{p_clave:CLAVE_RECEPCION,p_id:creada.id,...anotada});
-  const ownerEdit=await b.llamar('recepcion_anotada_guardar',{p_clave:owner,p_id:creada.id,...anotada,p_nota:'Corregida'});
+  await b.sql('update private.reservas_anotadas set fecha_ingreso=$1::date where id=$2',[antigua,creada.id]);
+  const recepEdit=await b.llamar('recepcion_anotada_guardar',{p_clave:CLAVE_RECEPCION,p_id:creada.id,...anotada,p_ingreso:antigua});
+  const ownerEdit=await b.llamar('recepcion_anotada_guardar',{p_clave:owner,p_id:creada.id,...anotada,p_ingreso:antigua,p_nota:'Corregida'});
   ok(creada.ok && recepEdit.error==='sin_permiso' && ownerEdit.ok,
     'Recepción crea anotada y solo un Dueño corrige la existente');
 } finally { await b.cerrar(); }
