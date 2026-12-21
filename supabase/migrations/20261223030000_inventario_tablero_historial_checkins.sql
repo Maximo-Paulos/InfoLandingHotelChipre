@@ -230,4 +230,60 @@ $$;
 revoke all on function public.admin_inventario_vincular_estadia_inicial(text,uuid,bigint,text,text) from public;
 grant execute on function public.admin_inventario_vincular_estadia_inicial(text,uuid,bigint,text,text) to anon,authenticated;
 
+
+-- Validate the exact chosen check-in under the same transaction lock used by the
+-- atomic setup save. Older clients keep their previous endpoint during rollout.
+create or replace function public.admin_inventario_tablero_config_guardar_checkins(p_clave text,p_cambios jsonb)
+returns json language plpgsql security definer set search_path='' as $$
+declare auth text; actor jsonb; cfg private.inventario_config; item jsonb; cid bigint; eid bigint;
+begin
+  auth:=private.comprobar_clave(p_clave);
+  if auth<>'ok' then return json_build_object('ok',false,'error',auth); end if;
+  actor:=private.actor(p_clave);
+  if coalesce((actor->>'dueno')::boolean,false) is not true then return json_build_object('ok',false,'error','sin_permiso'); end if;
+  if p_cambios is null or jsonb_typeof(p_cambios)<>'array' then return json_build_object('ok',false,'error','inventario_config_lista_invalida'); end if;
+  select * into cfg from private.inventario_config where id=1 for update;
+  if not found then return json_build_object('ok',false,'error','config_no_disponible'); end if;
+  begin
+    lock table private.checkins in share row exclusive mode nowait;
+  exception when lock_not_available then return json_build_object('ok',false,'error','inventario_reintentar_actividad'); end;
+  for item in select value from jsonb_array_elements(p_cambios) loop
+    if item->>'estado'='ocupada' then
+      begin cid:=nullif(item->>'checkin_id','')::bigint; eid:=nullif(item->>'estadia_id','')::bigint;
+      exception when others then return json_build_object('ok',false,'error','inventario_config_checkin_obligatorio'); end;
+      if cid is null or eid is null or not exists(
+        select 1 from private.checkins c where c.id=cid and c.estadia_id=eid and c.quitado_en is null
+      ) then return json_build_object('ok',false,'error','inventario_config_checkin_no_disponible'); end if;
+    end if;
+  end loop;
+  return public.admin_inventario_tablero_config_guardar(p_clave,p_cambios);
+end;
+$$;
+revoke all on function public.admin_inventario_tablero_config_guardar_checkins(text,jsonb) from public;
+grant execute on function public.admin_inventario_tablero_config_guardar_checkins(text,jsonb) to anon,authenticated;
+
+create or replace function public.admin_inventario_vincular_checkin_inicial(
+  p_clave text,p_solicitud uuid,p_checkin_id bigint,p_estadia_id bigint,p_habitacion_destino text,p_motivo text
+) returns json language plpgsql security definer set search_path='' as $$
+declare auth text; actor jsonb; cfg private.inventario_config;
+begin
+  auth:=private.comprobar_clave(p_clave);
+  if auth<>'ok' then return json_build_object('ok',false,'error',auth); end if;
+  actor:=private.actor(p_clave);
+  if coalesce((actor->>'dueno')::boolean,false) is not true then return json_build_object('ok',false,'error','sin_permiso'); end if;
+  select * into cfg from private.inventario_config where id=1 for update;
+  if not found then return json_build_object('ok',false,'error','config_no_disponible'); end if;
+  begin
+    lock table private.checkins in share row exclusive mode nowait;
+  exception when lock_not_available then return json_build_object('ok',false,'error','inventario_reintentar_actividad'); end;
+  if not exists(select 1 from private.checkins c where c.id=p_checkin_id
+      and c.estadia_id=p_estadia_id and c.quitado_en is null) then
+    return json_build_object('ok',false,'error','inventario_config_checkin_no_disponible');
+  end if;
+  return public.admin_inventario_vincular_estadia_inicial(p_clave,p_solicitud,p_estadia_id,p_habitacion_destino,p_motivo);
+end;
+$$;
+revoke all on function public.admin_inventario_vincular_checkin_inicial(text,uuid,bigint,bigint,text,text) from public;
+grant execute on function public.admin_inventario_vincular_checkin_inicial(text,uuid,bigint,bigint,text,text) to anon,authenticated;
+
 commit;
