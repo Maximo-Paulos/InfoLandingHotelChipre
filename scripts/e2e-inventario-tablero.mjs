@@ -69,6 +69,25 @@ try {
   const histCheckin = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [hist])).id;
   for (let i=0; i<27; i++) await back.sql(
     "insert into private.checkins(grupo,datos,consentimiento,habitacion) values ($1,'{}'::jsonb,'{}'::jsonb,'777')", [96000+i]);
+  const noRoom = (await sql1(back, "insert into private.checkins(grupo,datos,consentimiento,habitacion) values (97999,'{}'::jsonb,'{}'::jsonb,null) returning id")).id;
+  const room4id = (await sql1(back, "select id from private.habitaciones_fisicas where habitacion='4'")).id;
+  const buscarHistorial = (offset, buscar = '', clave = CLAVE_ADMIN) => back.llamar('admin_inventario_tablero_historial_buscar',
+    { p_clave: clave, p_habitacion_id: room4id, p_buscar: buscar, p_offset: offset, p_limit: 25 });
+  const firstPage = await buscarHistorial(0);
+  const secondPage = await buscarHistorial(25);
+  const allCheckins = [...firstPage.rows, ...secondPage.rows];
+  const historyRow = allCheckins.find((x) => Number(x.checkin_id) === Number(histCheckin));
+  comprobar(firstPage.ok && firstPage.has_more && secondPage.ok && allCheckins.length === firstPage.total
+    && !allCheckins.some((x) => Number(x.checkin_id) === Number(noRoom)),
+    'historial recorre todas las páginas y excluye check-ins sin habitación');
+  comprobar(historyRow?.habitacion_origen === '104' && historyRow.salio_en
+    && !historyRow.puede_vincular && historyRow.motivo_no_vinculable === 'salida_real',
+    'salida histórica de otro cuarto es visible y no permite ocupar');
+  const searchByCheckin = await buscarHistorial(0, String(histCheckin));
+  comprobar(searchByCheckin.rows.some((x) => Number(x.checkin_id) === Number(histCheckin)),
+    'búsqueda por número recupera el check-in exacto');
+  const forbiddenHistory = await buscarHistorial(0, '', CLAVE_RECEPCION);
+  comprobar(!forbiddenHistory.ok, 'recepción no consulta el historial privado del dueño');
   await back.sql(`insert into private.estadia_extensiones
       (estadia_id,noches,monto,moneda,cobertura,cargado_por,nota,tipo)
     values ($1,4,15000,'ARS','cobro','Fixture','Extensión preservada','noche')`, [stay9]);
