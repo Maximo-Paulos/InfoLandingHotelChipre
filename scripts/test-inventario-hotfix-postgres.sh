@@ -84,3 +84,39 @@ wait "$writer"
 expect "$(sql -c "select $daterpc->>'ok'")" true 'ocupación de una noche guardada'
 expect "$(sql -c "select $daterpc->>'error'")" inventario_ocupacion_conflicto 'una segunda alta no duplica la noche'
 expect "$(sql -c 'select habilitado::text from private.inventario_config where id=1')" false 'el piloto permanece apagado'
+
+expect "$(sql -c "select private.inventario_ocupacion_estado($dated_date,$dated_date+1,($dated_date+1+time '09:59') at time zone 'America/Argentina/Buenos_Aires')")" ocupada 'a las 09:59 sigue ocupada'
+expect "$(sql -c "select private.inventario_ocupacion_estado($dated_date,$dated_date+1,($dated_date+1+time '10:00') at time zone 'America/Argentina/Buenos_Aires')")" falta_limpiar 'a las 10:00 requiere limpieza'
+sql -q <<'SQL'
+do $fixture$
+declare
+  dia date:=(now() at time zone 'America/Argentina/Buenos_Aires')::date;
+  r record;
+begin
+  select o.id, o.version into r from private.inventario_ocupaciones_fechadas o
+    join private.habitaciones_fisicas h on h.id=o.habitacion_id and h.habitacion='61';
+  begin
+    insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+      values ('61',1000,'ARS',2,dia,'Fixture',1000,1,1,1,dia,now());
+    raise exception using message='El ingreso cruzó una ocupación manual';
+  exception when raise_exception then
+    if sqlerrm<>'inventario_ocupada_por_fechas' then raise; end if;
+  end;
+  update private.inventario_ocupaciones_fechadas set desde=dia-2,hasta=dia-1 where id=r.id;
+  begin
+    insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+      values ('61',1000,'ARS',2,dia,'Fixture',1000,1,1,1,dia,now());
+    raise exception using message='El ingreso pasó sin limpieza';
+  exception when raise_exception then
+    if sqlerrm<>'inventario_ocupacion_limpieza_pendiente' then raise; end if;
+  end;
+  if (public.admin_inventario_ocupacion_guardar('admin-test-123',(select id from private.habitaciones_fisicas where habitacion='61'),
+    'limpiar',r.id,r.version,null,null,null,'Limpieza de fixture')->>'ok') is distinct from 'true' then
+    raise exception 'No se registró la limpieza explícita';
+  end if;
+  insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+    values ('61',1000,'ARS',2,dia,'Fixture',1000,1,1,1,dia,now());
+end;
+$fixture$;
+SQL
+echo 'OK: ingreso bloqueado durante el período y después hasta limpiar'
