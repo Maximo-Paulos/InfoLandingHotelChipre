@@ -39,7 +39,7 @@ begin
 end;
 $$;
 create or replace function private.estadia_editar(p_quien text, p_dueno boolean, p_id bigint, p_habitacion text, p_monto numeric, p_moneda text, p_medio_pago int, p_fecha date, p_pago_hotel numeric default null, p_fecha_sena date default null, p_noches int default null, p_canal int default null, p_categoria int default null, p_huespedes int default null)
-returns json language plpgsql security definer set search_path = '' as $
+returns json language plpgsql security definer set search_path = '' as $$
 declare
   cfg private.checkin_config;
   e private.estadias;
@@ -90,5 +90,5 @@ begin
   end if;
   return json_build_object('ok', true);
 end;
-$;
+$$;
 commit;
