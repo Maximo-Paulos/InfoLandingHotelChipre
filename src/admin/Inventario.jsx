@@ -7,6 +7,7 @@ import {
   adminInventarioTableroDatos,
   adminInventarioTableroEstadoGuardar,
   adminInventarioVincularCheckinInicial,
+  adminInventarioVinculoCorregir,
   textoCodigo
 } from '../checkin/checkinApi.js';
 import { useNoIndexar } from '../personal.js';
@@ -194,6 +195,25 @@ function Tablero({ clave, salir }) {
     }
   };
 
+  const revisarVinculo = async (room, stay) => {
+    const destino = window.prompt(`¿Cuál es la habitación correcta para la reserva #${stay.estadia_id}?`);
+    if (destino == null) return;
+    const motivo = window.prompt('Explicá qué verificaste para corregir el vínculo (mínimo 5 caracteres).');
+    if (motivo == null) return;
+    if (!window.confirm(`Corregir el vínculo de Hab. ${room.habitacion} a Hab. ${destino.trim()}. No se registra una salida ni se cambian fechas o cobros. ¿Confirmás?`)) return;
+    const solicitud = globalThis.crypto?.randomUUID?.();
+    if (!solicitud || motivo.trim().length < 5) { setError('Escribí un motivo de al menos 5 caracteres.'); return; }
+    setGuardando(true); setError(''); setMensaje('');
+    try {
+      const r = await adminInventarioVinculoCorregir(clave, solicitud, stay.estadia_id, room.habitacion, destino.trim(), motivo.trim());
+      if (!r?.ok) { setError(textoCodigo(r?.error) || 'No se pudo corregir el vínculo. Revisá y actualizá.'); return; }
+      await cargar();
+      setMensaje(`Vínculo corregido a Hab. ${r.habitacion}. No se registró una salida.`);
+    } catch (e) {
+      setError(e?.codigo ? textoCodigo(e.codigo) : 'No se pudo confirmar la corrección. Actualizá para revisar el vínculo.');
+    } finally { setGuardando(false); }
+  };
+
   const guardarUna = async (room, f) => {
     const b = borradorDe(room);
     if (!b || !validar()) {
@@ -311,6 +331,8 @@ function Tablero({ clave, salir }) {
                     {active && f.activos.length === 1 && <div className="inv-tablero-reserva" aria-label={`Reserva vinculada a Hab. ${room.habitacion}`}>
                       <strong>Reserva #{f.activos[0].estadia_id}</strong>
                       <span>Ingreso {fechaDia(f.activos[0].llegada)} · salida prevista {fechaDia(f.activos[0].salida_prevista)}</span>
+                      {!datos?.piloto_apagado ? null : <button type="button" className="btn mini claro" disabled={guardando}
+                        onClick={() => revisarVinculo(room, f.activos[0])}>Revisar y corregir vínculo</button>}
                     </div>}
                     {occupiedSelected && (
                       <section className="inv-tablero-occupied" aria-label={`Vincular check-in existente a Hab. ${room.habitacion}`}>
