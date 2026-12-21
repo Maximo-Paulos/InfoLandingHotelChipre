@@ -277,6 +277,7 @@ export const MENSAJES = {
   inventario_apagado: 'El piloto de inventario está apagado. No se registró ningún cambio.',
   inventario_mantenimiento_abierto: 'Hay un mantenimiento grave abierto. Resolverlo no confirma la limpieza.',
   inventario_ocupada_por_fechas: 'La habitación está ocupada por fechas en ese período. Revisá Inventario.',
+  inventario_ocupacion_ingreso_bloqueado: 'La habitación quedó bloqueada. Revisá el estado en Inventario antes de registrar el ingreso.',
   inventario_ocupacion_limpieza_pendiente: 'Confirmá la limpieza en Inventario antes de registrar el ingreso.',
   inventario_ocupacion_reserva_conflicto: 'Ese período cruza una reserva existente. Revisá sus fechas antes de continuar.',
   inventario_ocupacion_conflicto: 'La habitación tiene otra ocupación o limpieza pendiente. Revisala en Inventario.',
