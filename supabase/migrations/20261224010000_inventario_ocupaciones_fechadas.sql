@@ -110,8 +110,7 @@ begin
     if p_accion='vincular' then
       select * into c from private.checkins where id=p_checkin_id and quitado_en is null;
       select * into candidata from private.estadias where id=c.estadia_id and salio_en is null and anulada_en is null;
-      if candidata.id is null or upper(private.habitacion_normal(candidata.habitacion)) is distinct from h.habitacion_key
-        or upper(private.habitacion_normal(c.habitacion)) is distinct from h.habitacion_key
+      if candidata.id is null
         or anterior.desde>hoy or now()>=private.inventario_ocupacion_fin(anterior.hasta)
         or private.estadia_salida(candidata.id) is null or private.estadia_salida(candidata.id)<=hoy then
         return json_build_object('ok',false,'error','inventario_ocupacion_checkin_incompatible');
@@ -160,13 +159,20 @@ begin
     else
       update private.inventario_ocupaciones_fechadas set estadia_id=candidata.id,version=version+1
         where id=anterior.id returning * into nuevo;
+      if candidata.habitacion is distinct from h.habitacion then
+        update private.estadias set habitacion=h.habitacion,editado_por=alias,editado_en=now() where id=candidata.id;
+        update private.checkins set habitacion=h.habitacion,editado_por=alias,editado_en=now()
+          where estadia_id=candidata.id and quitado_en is null;
+        update private.reservas_anotadas set habitacion=h.habitacion,editado_por=alias,editado_en=now()
+          where estadia_id=candidata.id and cancelada_en is null;
+      end if;
       insert into private.inventario_vinculaciones_iniciales(solicitud,estadia_id,habitacion_id,habitacion_anterior,habitacion_nueva,actor,motivo)
         select pg_catalog.gen_random_uuid(),candidata.id,h.id,candidata.habitacion,h.habitacion,alias,motivo
         where not exists(select 1 from private.inventario_vinculaciones_iniciales v where v.estadia_id=candidata.id);
     end if;
   end if;
   perform private.auditar('admin','inventario_ocupacion_'||p_accion,p_checkin_id,
-    jsonb_build_object('por',alias,'motivo',motivo,'anterior',case when anterior.id is not null then to_jsonb(anterior) end,'nuevo',to_jsonb(nuevo)));
+    jsonb_build_object('por',alias,'motivo',motivo,'habitacion_reserva_anterior',candidata.habitacion,'anterior',case when anterior.id is not null then to_jsonb(anterior) end,'nuevo',to_jsonb(nuevo)));
   return json_build_object('ok',true,'id',nuevo.id,'version',nuevo.version);
 end;
 $guardado$;
