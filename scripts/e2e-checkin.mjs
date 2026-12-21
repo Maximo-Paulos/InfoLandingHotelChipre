@@ -1833,9 +1833,9 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   const filaRecep = rec.page.locator('.pp-card', { hasText: '107' });
   await filaRecep.waitFor();
   const corregirRecep = filaRecep.getByRole('button', { name: 'Corregir reserva' });
-  ok(await corregirRecep.isDisabled() && /Pasaron los 10 minutos para recepción/.test(await corregirRecep.getAttribute('title') ?? '')
+  ok(await corregirRecep.count() === 0
     && await filaRecep.getByRole('button', { name: 'Corregir habitación' }).count() === 0,
-    'recepción conserva su límite de 10 minutos y no ve una segunda acción');
+    'recepción no tiene acciones para corregir reservas existentes');
   ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el bloqueo de recepción no modifica la reserva');
   ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
   await rec.ctx.close();
@@ -2097,7 +2097,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
   await rec.page.getByRole('tab', { name: /Falta llegar/ }).tap();
   const cardRec = rec.page.locator('.pp-item', { hasText: 'QA-Falta-1' });
   await cardRec.waitFor();
-  ok(await cardRec.getByRole('button', { name: 'Corregir reserva' }).isVisible(), 'recepción conserva la acción dentro de su ventana autorizada');
+  ok(await cardRec.getByRole('button', { name: 'Corregir reserva' }).count() === 0, 'recepción no puede corregir reservas existentes');
   await layout(rec.page, 390, cardRec, 'Falta llegar con rol recepción');
   await rec.ctx.close();
 });

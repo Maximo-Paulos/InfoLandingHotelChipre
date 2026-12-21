@@ -101,6 +101,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
       ? 'No hay una fecha de alta confiable; solo el dueño puede corregir.'
       : `Pasaron los ${edicionMin} minutos para recepción; solo el dueño puede corregir.`;
   const botonEdicion = (x, tipo) => {
+    if (!dueno) return null;
     const habilitado = puedeEditarReserva(x);
     const motivo = motivoBloqueoReserva(x);
     const editar = tipo === 'anotada' ? onEditarAnotada : onEditarReserva;

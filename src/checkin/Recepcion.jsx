@@ -206,6 +206,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   // Anota una reserva (o corrige una llegada). Si es nueva y llega hoy (el que vino de la calle), se sigue directo con el check-in: elegir cómo paga y generar el código.
   const guardarAnotada = async (r) => {
     const nueva = anotando === 'nueva' || !!anotando?.repetir;
+    if (!nueva && rol !== 'admin') return { ok: false, mensaje: 'Solo un dueño puede corregir reservas.' };
     if (nueva) { const dup = avisoDuplicada(r.habitacion); if (dup) return { ok: false, mensaje: dup }; }
     const res = await recepcionAnotadaGuardar(clave, nueva ? null : anotando.id, r);
     if (!res.ok) {
@@ -715,6 +716,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     ? (nuevo == null ? null : Number(nuevo)) !== (anterior == null ? null : Number(anterior))
     : String(nuevo ?? '') !== String(anterior ?? ''));
   const abrirEditorReserva = (reserva) => {
+    if (rol !== 'admin') return;
     const id = Number(reserva?.id);
     const detalladas = [
       ...(estado?.huespedes ?? []).map((h) => h.estadia),
@@ -732,6 +734,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   };
 
   const guardarReserva = async (r) => {
+    if (rol !== 'admin') return { ok: false, mensaje: 'Solo un dueño puede corregir reservas.' };
     if (cambioHabitacion(r)) {
       if (cambioOtrosCampos(r)) {
         return { ok: false, mensaje: 'Cambiaste la habitación y otros datos. Para evitar un guardado parcial, primero elegí «Guardar solo habitación». Los demás cambios siguen en el formulario.' };
@@ -869,7 +872,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
                 ? `Podés corregir los datos y la reserva durante ${estado.config.edicion_min} minutos desde que el huésped envía el formulario.`
                 : 'Por ahora recepción no puede editar los datos. Si hay que corregir algo, avisale al administrador.'}
             </p>
-            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={abrirEditorReserva} reservaEditable={(e) => rol === 'admin' || (estado.config.edicion_activa && Number.isFinite(e.editable_seg) && Math.max(0, e.editable_seg - (ahora - estado.recibido) / 1000) > 0)} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
+            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={rol === 'admin' ? abrirEditorReserva : null} reservaEditable={() => rol === 'admin'} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
           </>
         )}
       </main>
@@ -914,7 +917,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
 
       {haciendoCheckin && (
         <CobroLlegada a={haciendoCheckin} venta={venta} medios={estado?.medios_pago ?? []} apagado={estado?.activo === false} dueno={rol === 'admin'}
-          onIniciar={iniciarLlegada} onEditar={(a) => { setHaciendoCheckin(null); setAviso(''); setAnotando(a); }} onUnir={(a, e) => { setHaciendoCheckin(null); setUnificando(paraUnir(a, e)); return { ok: true }; }} onCerrar={() => setHaciendoCheckin(null)} />
+          onIniciar={iniciarLlegada} onEditar={rol === 'admin' ? (a) => { setHaciendoCheckin(null); setAviso(''); setAnotando(a); } : null} onUnir={(a, e) => { setHaciendoCheckin(null); setUnificando(paraUnir(a, e)); return { ok: true }; }} onCerrar={() => setHaciendoCheckin(null)} />
       )}
 
       {cargandoMano && rol === 'admin' && (
