@@ -519,6 +519,14 @@ try {
     if (!resultadoReserva.ok) throw new Error(`La reserva preparada fue rechazada: ${resultadoReserva.error ?? resultadoReserva.code}`);
     await prepararDialog.waitFor({state:'detached'});
     const pendiente=await sql1(back,'select reserva_preparada_id,version from private.inventario_ocupaciones_fechadas where id=$1',[preparePeriod.id]);
+
+    const eventos=await back.sql(`select accion, en, detalle from private.checkin_auditoria
+      where accion in ('inventario_ocupacion_corregir','inventario_ocupacion_anular','inventario_ocupacion_terminar')
+      order by id`);
+    comprobar(eventos.length===3 && eventos.every((evento)=>evento.en && evento.detalle.por && evento.detalle.motivo
+      && evento.detalle.anterior.id===evento.detalle.nuevo.id)
+      && eventos[0].detalle.nuevo.desde===fechas.manana && !!eventos[1].detalle.nuevo.anulada_en && !!eventos[2].detalle.nuevo.terminada_en,
+      'corrección, anulación y fin anticipado conservan ID y registran actor, motivo, fecha y cambios');
     const preparadaAntes=await sql1(back,'select row_to_json(e)::text reserva from private.estadias e where id=$1',[pendiente.reserva_preparada_id]);
     const finPreparada=await ocupacion({p_habitacion_id:ids['605'],p_accion:'terminar',p_id:preparePeriod.id,p_version:pendiente.version});
     const preparadaDespues=await sql1(back,'select row_to_json(e)::text reserva from private.estadias e where id=$1',[pendiente.reserva_preparada_id]);
