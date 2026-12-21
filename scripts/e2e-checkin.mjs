@@ -1880,6 +1880,25 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   await editor.getByRole('button', { name: 'Cerrar' }).tap();
   await editor.waitFor({ state: 'detached' });
   await historialFila.getByText('Hab. 109', { exact: true }).waitFor();
+  const legacyHist=(await sql1(`insert into private.checkins(grupo,datos,consentimiento,habitacion,medio_pago_id,quitado_en)
+    select grupo+20000,datos,consentimiento,'Q71',medio_pago_id,now() from private.checkins where estadia_id=$1 limit 1 returning id`,[origen.id])).id;
+  const legacySnapshot=await sql1('select row_to_json(c)::text snapshot from private.checkins c where id=$1',[legacyHist]);
+  await dueno.page.getByRole('button',{name:'Revisar check-ins históricos'}).tap();
+  const histCheckins=dueno.page.getByRole('region',{name:'Check-ins históricos'});
+  await histCheckins.getByLabel('Buscar check-in histórico').fill(String(legacyHist));
+  const legacyRow=histCheckins.locator('li').filter({hasText:`Check-in #${legacyHist} ·`});
+  await legacyRow.getByText('Retirado').waitFor();
+  let histPrompts=0;
+  const responderHist=async (dialog)=>{ histPrompts++; await dialog.accept(histPrompts===1?'Q72':'Corrección de dato legado'); };
+  dueno.page.on('dialog',responderHist);
+  await legacyRow.getByRole('button',{name:'Corregir número del check-in'}).tap();
+  await legacyRow.getByText(/Hab[.] Q72/).waitFor();
+  dueno.page.off('dialog',responderHist);
+  const legacyAfterHist=await sql1('select row_to_json(c)::text snapshot from private.checkins c where id=$1',[legacyHist]);
+  const legacyAudit=await sql1('select habitacion_anterior,habitacion_nueva,actor,motivo from private.checkin_habitacion_historica where checkin_id=$1 order by id desc limit 1',[legacyHist]);
+  ok(histPrompts===2 && legacySnapshot.snapshot===legacyAfterHist.snapshot
+    && legacyAudit.habitacion_anterior==='Q71' && legacyAudit.habitacion_nueva==='Q72' && legacyAudit.actor==='Dueño alternativo móvil',
+    'otro Dueño corrige check-in legado retirado en móvil sin reactivarlo y con auditoría');
   await dueno.ctx.close();
 });
 
