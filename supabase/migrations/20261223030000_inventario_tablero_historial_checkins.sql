@@ -48,7 +48,7 @@ begin
   if exists(
     select 1 from private.habitaciones_mantenimiento m
     where m.habitacion_id=h.id and m.resuelto_en is null and m.bloquea_oferta
-      and (m.termina is null or m.termina>now())
+      -- A planned end does not resolve a blocking maintenance record.
   ) then return 'mantenimiento'; end if;
 
   inicio:=private.estadia_llegada(e.id);
