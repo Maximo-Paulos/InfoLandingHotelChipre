@@ -23,6 +23,9 @@ const CODIGOS_RPC_SEGUROS = new Set([
   'resolucion_obligatoria', 'solicitud_reutilizada'
 ]);
 
+// These conflicts are definitive rejections, like the same checks returned by RPCs.
+const CONFLICTOS_OCUPACION = new Set(['inventario_ocupada_por_fechas', 'inventario_ocupacion_limpieza_pendiente']);
+
 export const MENSAJES = {
   clave_incorrecta: 'Clave incorrecta.',
   demasiados_intentos: 'Demasiados intentos. Esperá un minuto.',
@@ -43,6 +46,9 @@ export async function rpc(nombre, cuerpo) {
   if (!r.ok) {
     let payload = null;
     try { payload = await r.json(); } catch { /* el cuerpo puede no ser JSON */ }
+    if (payload?.code === 'P0001' && CONFLICTOS_OCUPACION.has(payload.message)) {
+      return { ok: false, error: payload.message };
+    }
     const error = new Error(`HTTP ${r.status}`);
     error.name = 'RpcHttpError';
     error.status = r.status;
