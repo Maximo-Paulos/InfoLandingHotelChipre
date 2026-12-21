@@ -153,4 +153,66 @@ begin
                             'huespedes', p_huespedes, 'efectivo', v_ef, 'transf', v_tr, 'usd', v_us, 'sena', v_se, 'fecha_sena', v_fs, 'nota', n);
 end;
 $$;
+create or replace function private.estadia_validar(p_hab text, p_monto numeric, p_moneda text, p_medio int, p_fecha date, p_pago numeric, p_fecha_sena date, p_noches int, p_canal int, p_categoria int, p_huespedes int, p_actual private.estadias default null)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_err text[] := array[]::text[];
+  h text := private.habitacion_normal(p_hab);
+  ca private.catalogo;
+  v_cobra boolean := true;
+  v_monto numeric := p_monto;
+  v_moneda text := p_moneda;
+  v_medio int := p_medio;
+  v_pago numeric := coalesce(p_pago, p_monto);
+  v_sena_fecha date := null;
+  v_cat int := null;
+  v_hues int := coalesce(p_huespedes, p_actual.huespedes_esperados);
+begin
+  if h is null or not private.habitacion_ok(h) then v_err := array_append(v_err, 'habitacion'); end if;
+  if v_hues is null or v_hues not between 1 and 12 then v_err := array_append(v_err, 'huespedes'); end if;
+  if p_noches is null or p_noches not between 1 and 365 then v_err := array_append(v_err, 'noches'); end if;
+  select * into ca from private.catalogo where id = p_canal and tipo = 'canal' and (activo or id = p_actual.canal_id);
+  if not found then
+    v_err := array_append(v_err, 'canal');
+  else
+    v_cobra := ca.cobra;
+  end if;
+  if p_categoria is null then
+    if exists (select 1 from private.catalogo where tipo = 'categoria' and activo) and (p_actual.id is null or p_actual.categoria_id is not null) then
+      v_err := array_append(v_err, 'categoria');
+    end if;
+  elsif exists (select 1 from private.catalogo where id = p_categoria and tipo = 'categoria' and (activo or id = p_actual.categoria_id)) then
+    v_cat := p_categoria;
+  else
+    v_err := array_append(v_err, 'categoria');
+  end if;
+  if p_fecha is null or (p_fecha not between current_date - 366 and current_date + 1 and (p_actual.id is null or p_fecha is distinct from p_actual.fecha_cobro)) then v_err := array_append(v_err, 'fecha_cobro'); end if;
+  if not v_cobra then
+    v_monto := 0;
+    v_moneda := 'ARS';
+    v_pago := 0;
+    select id into v_medio from private.medios_pago where es_base;
+  else
+    if p_monto is null or p_monto < 0 or p_monto >= 1e12 then v_err := array_append(v_err, 'monto'); end if;
+    if p_moneda is null or p_moneda not in ('ARS', 'USD') then v_err := array_append(v_err, 'moneda'); end if;
+    if p_medio is null or not (exists (select 1 from private.medios_pago where id = p_medio and activo) or coalesce(p_medio = p_actual.medio_pago_id, false)) then
+      v_err := array_append(v_err, 'medio_pago');
+    end if;
+    -- Lo pagado en el hotel no puede ser más que el total (la seña es lo que falta para llegar al total).
+    if p_monto is not null and (v_pago is null or v_pago < 0 or v_pago > p_monto) then v_err := array_append(v_err, 'pago_hotel'); end if;
+    if p_fecha_sena is not null and p_monto is not null and v_pago is not null and p_monto - v_pago > 0 then
+      if (p_fecha_sena < current_date - 800 and (p_actual.id is null or p_fecha_sena is distinct from p_actual.fecha_sena)) or (p_fecha is not null and p_fecha_sena > p_fecha) then
+        v_err := array_append(v_err, 'fecha_sena');
+      else
+        v_sena_fecha := p_fecha_sena;
+      end if;
+    end if;
+  end if;
+  if array_length(v_err, 1) is not null then
+    return jsonb_build_object('ok', false, 'campos', to_jsonb(v_err));
+  end if;
+  return jsonb_build_object('ok', true, 'habitacion', h, 'monto', v_monto, 'moneda', v_moneda, 'medio', v_medio, 'pago', v_pago,
+                            'fecha_sena', v_sena_fecha, 'noches', p_noches, 'canal', p_canal, 'categoria', v_cat, 'huespedes', v_hues);
+end;
+$$;
 commit;
