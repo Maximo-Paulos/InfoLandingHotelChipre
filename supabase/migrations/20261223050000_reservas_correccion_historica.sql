@@ -3,7 +3,7 @@ begin;
 create table if not exists private.reserva_habitacion_historica (
   id bigint generated always as identity primary key,
   estadia_id bigint not null references private.estadias(id),
-  habitacion_anterior text not null,
+  habitacion_anterior text,
   habitacion_nueva text not null,
   actor text not null,
   motivo text not null,
