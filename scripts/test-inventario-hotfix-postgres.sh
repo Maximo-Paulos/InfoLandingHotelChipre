@@ -48,6 +48,18 @@ wait "$writer"
 expect "$(sql -c "select $link->>'ok'")" true 'el mismo check-in puede vincularse después de terminar la escritura'
 expect "$(sql -c "select (habitacion='5' and salio_en is null and monto=1000)::text from private.estadias where id=$eid")" true 'vincular conserva reserva, salida y monto'
 move="public.admin_inventario_vinculo_corregir('admin-test-123','9a999999-aaaa-4000-8000-000000000002',$eid,'5','11','Corrección sintética')"
+# A concurrent checkout takes the stay lock; correction must reject and must not
+# invent or reverse a checkout. The synthetic checkout is rolled back.
+PGAPPNAME=qa_hotfix_writer sql -q <<SQL &
+begin;
+update private.estadias set salio_en=now(),salio_por='Fixture' where id=$eid;
+select pg_sleep(6);
+rollback;
+SQL
+writer=$!
+wait_activity
+expect "$(sql -c "select $move->>'error'")" inventario_reintentar_actividad 'la corrección no cruza un checkout concurrente'
+wait "$writer"
 expect "$(sql -c "select $move->>'ok'")" true 'la corrección explícita del vínculo activo funciona'
 expect "$(sql -c "select $move->>'idempotente'")" true 'repetir la solicitud no duplica el movimiento'
 expect "$(sql -c "select (habitacion='11' and salio_en is null and monto=1000)::text from private.estadias where id=$eid")" true 'corregir conserva salida y monto sin checkout'
