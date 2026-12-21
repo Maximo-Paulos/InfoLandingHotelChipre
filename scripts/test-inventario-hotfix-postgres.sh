@@ -21,7 +21,8 @@ for f in \
   supabase/migrations/20261223050000_reservas_correccion_historica.sql \
   supabase/migrations/20261223030000_inventario_tablero_historial_checkins.sql \
   supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql \
-  supabase/migrations/20261223060000_inventario_corregir_vinculo_activo.sql; do
+  supabase/migrations/20261223060000_inventario_corregir_vinculo_activo.sql \
+  supabase/migrations/20261224010000_inventario_ocupaciones_fechadas.sql; do
   sql -q -f "$f"
 done
 sql -q <<'SQL'
@@ -65,3 +66,21 @@ expect "$(sql -c "select $move->>'idempotente'")" true 'repetir la solicitud no 
 expect "$(sql -c "select (habitacion='11' and salio_en is null and monto=1000)::text from private.estadias where id=$eid")" true 'corregir conserva salida y monto sin checkout'
 expect "$(sql -c "select count(*) from private.habitaciones_limpiezas where estadia_id=$eid")" 0 'no se inventó una limpieza'
 echo 'Hotfix PostgreSQL: OK'
+
+sql -c "insert into private.habitaciones_fisicas(habitacion) values ('61')"
+dated_room="$(sql -c "select id from private.habitaciones_fisicas where habitacion='61'")"
+dated_date="(now() at time zone 'America/Argentina/Buenos_Aires')::date"
+daterpc="public.admin_inventario_ocupacion_guardar('admin-test-123',$dated_room,'crear',null,null,$dated_date,$dated_date+1,null,'Ocupación sintética')"
+PGAPPNAME=qa_hotfix_writer sql -q <<SQL &
+begin;
+update private.checkins set editado_en=now() where id=$cid;
+select pg_sleep(6);
+rollback;
+SQL
+writer=$!
+wait_activity
+expect "$(sql -c "select $daterpc->>'error'")" inventario_reintentar_actividad 'ocupación fechada detecta escritura concurrente'
+wait "$writer"
+expect "$(sql -c "select $daterpc->>'ok'")" true 'ocupación de una noche guardada'
+expect "$(sql -c "select $daterpc->>'error'")" inventario_ocupacion_conflicto 'una segunda alta no duplica la noche'
+expect "$(sql -c 'select habilitado::text from private.inventario_config where id=1')" false 'el piloto permanece apagado'
