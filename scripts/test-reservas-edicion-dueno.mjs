@@ -51,6 +51,16 @@ try {
   await b.sql("update private.estadias set habitacion='Q99' where id=$1",[activa]);
   const mismatchBoard=await b.llamar('admin_inventario_tablero_datos',{p_clave:CLAVE_ADMIN});
   const mismatch=mismatchBoard.vinculadas?.find(x=>Number(x.estadia_id)===Number(activa));
+  const activeRoomSnapshot=await one('select actualizado,estado_operativo from private.habitaciones_fisicas where id=$1',[activeRoom]);
+  const blockedState=await b.llamar('admin_inventario_tablero_estado_guardar',{
+    p_clave:CLAVE_ADMIN,p_habitacion_id:activeRoom,p_estado:'lista',p_motivo:'Intento sintético'});
+  const blockedBatch=await b.llamar('admin_inventario_tablero_config_guardar_checkins',{
+    p_clave:CLAVE_ADMIN,p_cambios:[{habitacion_id:activeRoom,estado:'lista',
+      actualizado:activeRoomSnapshot.actualizado,motivo:'Intento sintético'}]});
+  ok(blockedState.error==='inventario_checkin_real_requiere_salida'
+    && blockedBatch.error==='inventario_checkin_real_requiere_salida'
+    && (await one('select estado_operativo from private.habitaciones_fisicas where id=$1',[activeRoom])).estado_operativo===activeRoomSnapshot.estado_operativo,
+    'el vínculo físico contradictorio impide marcar Libre tanto individualmente como en lote');
   const reconcile=await b.llamar('admin_inventario_vinculo_corregir',{
     p_clave:token,p_solicitud:'a56b2fb3-f0c3-4822-9a3e-000000000055',p_estadia_id:activa,
     p_habitacion_origen:'Q51',p_habitacion_registrada:'Q99',p_habitacion_destino:'Q51',p_motivo:'Corregir dato inconsistente'});
