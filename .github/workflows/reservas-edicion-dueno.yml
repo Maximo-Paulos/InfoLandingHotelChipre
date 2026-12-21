@@ -1,0 +1,21 @@
+name: Reservation owner access
+on:
+  pull_request:
+    paths:
+      - 'scripts/test-reservas-edicion-dueno.mjs'
+      - 'scripts/backend-local.mjs'
+      - 'supabase/migrations/**'
+      - '.github/workflows/reservas-edicion-dueno.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-reservas-edicion-dueno.mjs
