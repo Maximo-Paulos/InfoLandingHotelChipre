@@ -58,7 +58,7 @@ try {
   await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,creado_por,actualizado_por)
       values ('1','por_verificar','Fixture','Fixture'),('2','por_verificar','Fixture','Fixture'),
         ('3','por_verificar','Fixture','Fixture'),('4','por_verificar','Fixture','Fixture'),
-        ('5','por_verificar','Fixture','Fixture'),('9','por_verificar','Fixture','Fixture'),
+        ('5','por_verificar','Fixture','Fixture'),('6','por_verificar','Fixture','Fixture'),('9','por_verificar','Fixture','Fixture'),
         ('104','por_verificar','Fixture','Fixture');
     insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por,creado_por,actualizado_por)
       values ('11','fuera_servicio',now(),'Fixture','Fixture','Fixture');
@@ -69,6 +69,14 @@ try {
   const stay3 = await crearEstadia(back, '3', 95103, canal, categoria, hoy);
   const stay9 = await crearEstadia(back, '9', 95109, canal, categoria, hoy);
   const checkin9 = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [stay9])).id;
+  const room6=(await sql1(back,"select id from private.habitaciones_fisicas where habitacion='6'")).id;
+  await back.sql(`insert into private.habitaciones_mantenimiento(habitacion_id,inicia,termina,gravedad,bloquea_oferta,detalle,creado_por)
+    values ($1,now()-interval '2 days',now()-interval '1 day','grave',true,'Pendiente sintético','Fixture')`,[room6]);
+  const blockedSearch=await back.llamar('admin_inventario_tablero_historial_buscar',
+    {p_clave:CLAVE_ADMIN,p_habitacion_id:room6,p_buscar:String(checkin9),p_offset:0,p_limit:25});
+  comprobar(blockedSearch.rows?.some(x=>Number(x.checkin_id)===Number(checkin9) && x.motivo_no_vinculable==='mantenimiento'),
+    'mantenimiento bloqueante sin resolver no vence automáticamente');
+
   const cross = await crearEstadia(back, '104', 95111, canal, categoria, hoy);
   const crossCheckin = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [cross])).id;
   const crossBefore = await sql1(back, 'select monto,pago_hotel,fecha_cobro,noches from private.estadias where id=$1', [cross]);
