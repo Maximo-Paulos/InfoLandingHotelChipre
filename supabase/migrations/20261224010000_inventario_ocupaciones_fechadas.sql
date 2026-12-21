@@ -21,6 +21,13 @@ returns timestamptz language sql immutable set search_path='' as $fecha$
   select (p_hasta + time '10:00') at time zone 'America/Argentina/Buenos_Aires'
 $fecha$;
 
+create function private.inventario_ocupacion_estado(p_desde date,p_hasta date,p_ahora timestamptz)
+returns text language sql immutable set search_path='' as $situacion$
+  select case when p_desde>(p_ahora at time zone 'America/Argentina/Buenos_Aires')::date then 'programada'
+    when p_ahora<private.inventario_ocupacion_fin(p_hasta) then 'ocupada' else 'falta_limpiar' end
+$situacion$;
+revoke all on function private.inventario_ocupacion_estado(date,date,timestamptz) from public,anon,authenticated;
+
 -- Reservation nights are half open. Arrivals must also wait for cleaning after 10:00.
 create function private.inventario_ocupacion_impedimento(
   p_room bigint,p_desde date,p_hasta date,p_ingreso boolean,p_ahora timestamptz
@@ -49,8 +56,7 @@ begin
     'ocupaciones',(select coalesce(json_agg(json_build_object(
       'id',o.id,'habitacion_id',o.habitacion_id,'desde',o.desde,'hasta',o.hasta,'version',o.version,
       'reserva_preparada_id',(select e.id from private.estadias e where e.id=o.reserva_preparada_id and e.anulada_en is null),
-      'estado',case when o.desde>(now() at time zone 'America/Argentina/Buenos_Aires')::date then 'programada'
-        when now()<private.inventario_ocupacion_fin(o.hasta) then 'ocupada' else 'falta_limpiar' end
+      'estado',private.inventario_ocupacion_estado(o.desde,o.hasta,now())
     ) order by o.desde,o.id),'[]'::json) from private.inventario_ocupaciones_fechadas o
     where o.estadia_id is null and o.limpiada_en is null));
 end;
@@ -116,7 +122,7 @@ begin
         or (anterior.reserva_preparada_id is distinct from candidata.id and exists(select 1 from private.estadias e
           where e.id=anterior.reserva_preparada_id and e.anulada_en is null))
         or anterior.desde>hoy or now()>=private.inventario_ocupacion_fin(anterior.hasta)
-        or private.estadia_salida(candidata.id) is null or private.estadia_salida(candidata.id)<=hoy then
+        or private.estadia_salida(candidata.id) is null or private.inventario_ocupacion_fin(private.estadia_salida(candidata.id))<=now() then
         return json_build_object('ok',false,'error','inventario_ocupacion_checkin_incompatible');
       end if;
       if exists(select 1 from private.inventario_vinculaciones_iniciales v
