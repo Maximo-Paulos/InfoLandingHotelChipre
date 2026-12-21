@@ -1,6 +1,6 @@
 // Pruebas aisladas de edición de reservas por rol; no usa datos del hotel.
 import fs from 'node:fs';
-import { iniciarBackend, CLAVE_RECEPCION, SQL_RECEPCION } from './backend-local.mjs';
+import { iniciarBackend, CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION } from './backend-local.mjs';
 process.env.INVENTARIO_PREVIEW = '1';
 const b = await iniciarBackend({ puerto: 0, estadias: true });
 let failures=0;
@@ -10,6 +10,7 @@ const owner='admin-equipo-test-123';
 try {
   await b.exec(fs.readFileSync(new URL('../supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql',import.meta.url),'utf8'));
   await b.exec(fs.readFileSync(new URL('../supabase/migrations/20261223050000_reservas_correccion_historica.sql',import.meta.url),'utf8'));
+  await b.exec(fs.readFileSync(new URL('../supabase/migrations/20261223030000_inventario_tablero_historial_checkins.sql',import.meta.url),'utf8'));
   await b.exec(fs.readFileSync(new URL('../supabase/migrations/20261223060000_inventario_corregir_vinculo_activo.sql',import.meta.url),'utf8'));
   await b.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
   await b.sql("insert into private.usuarios(alias,rol,hash_clave) values('Dueño alternativo','admin',extensions.crypt($1,extensions.gen_salt('bf')))",[owner]);
@@ -91,6 +92,15 @@ try {
     'Dueño alternativo corrige y consulta etiqueta histórica; Recepción queda rechazada');
   ok(['habitacion','salio_en','pago_hotel','monto','checkin','limpieza'].every(k=>String(histBefore[k])===String(histAfter[k])),
     'corrección histórica preserva cuarto operativo, checkout, pagos, check-in y evidencia de limpieza');
+  const picker=await b.llamar('admin_inventario_tablero_historial_buscar',
+    {p_clave:CLAVE_ADMIN,p_habitacion_id:room,p_buscar:'Q59',p_offset:0,p_limit:25});
+  const pickerRow=picker.rows?.find(x=>Number(x.checkin_id)===Number(linkedCheckin));
+  const board=await b.llamar('admin_inventario_tablero_datos',{p_clave:CLAVE_ADMIN});
+  const physical=board.vinculadas?.find(x=>Number(x.estadia_id)===Number(cerrada));
+  ok(pickerRow?.habitacion_origen==='Q59' && pickerRow?.habitacion_operativa==='Q52'
+    && pickerRow?.motivo_no_vinculable==='salida_real'
+    && physical?.habitacion==='Q52' && physical?.limpiada_en,
+    'búsqueda muestra corrección histórica y cuarto operativo; tablero conserva evidencia de limpieza');
   const anotada={p_titular:'Sintético',p_ingreso:hoy,p_habitacion:'Q54',p_noches:1,p_categoria:categoria,p_canal:canal,
     p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null};
   const creada=await b.llamar('recepcion_anotada_guardar',{p_clave:CLAVE_RECEPCION,p_id:null,...anotada});
