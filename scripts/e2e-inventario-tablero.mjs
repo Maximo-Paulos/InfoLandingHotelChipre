@@ -60,7 +60,7 @@ try {
       values ('1','por_verificar','Fixture','Fixture'),('2','por_verificar','Fixture','Fixture'),
         ('3','por_verificar','Fixture','Fixture'),('4','por_verificar','Fixture','Fixture'),
         ('5','por_verificar','Fixture','Fixture'),('6','por_verificar','Fixture','Fixture'),('9','por_verificar','Fixture','Fixture'),
-        ('104','por_verificar','Fixture','Fixture');
+        ('104','por_verificar','Fixture','Fixture'),('600','por_verificar','Fixture','Fixture');
     insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por,creado_por,actualizado_por)
       values ('11','fuera_servicio',now(),'Fixture','Fixture','Fixture');
     update private.inventario_config set habilitado=false,padron_confirmado=false,
@@ -160,6 +160,20 @@ try {
   page.setDefaultTimeout(15000);
 
   await entrarInventario(page, base);
+
+  const programada = await sql1(back,`select (d+3)::text desde,(d+4)::text hasta
+    from (select (now() at time zone 'America/Argentina/Buenos_Aires')::date d) q`);
+  const inicial600=page.locator('.inv-tablero-room[aria-label="Habitación 600"]');
+  await inicial600.getByRole('button',{name:'Ocupada por fechas (sin check-in)'}).tap();
+  const inicialDialog=page.getByRole('dialog',{name:/Hab[.] 600/});
+  await inicialDialog.getByLabel('Desde',{exact:true}).fill(programada.desde);
+  await inicialDialog.getByLabel('Hasta (fecha de salida)',{exact:true}).fill(programada.hasta);
+  await inicialDialog.getByLabel('Motivo',{exact:true}).fill('Ocupación futura de planilla');
+  await inicialDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+  await inicial600.getByText('Ocupación programada · sin check-in',{exact:true}).waitFor();
+  comprobar(await page.getByRole('button',{name:'Guardar estado de habitaciones',exact:true}).isVisible()
+    && await inicial600.getByLabel('Estado Hab. 600',{exact:true}).inputValue()==='',
+    'el Dueño puede programar durante la carga inicial y la habitación sigue Por verificar hoy');
   const estado4 = page.getByLabel('Estado Hab. 4', { exact: true });
   comprobar(await estado4.locator('option[value="ocupada"]').isEnabled(),
     'Ocupada está disponible durante la configuración');
@@ -278,6 +292,7 @@ try {
   const page2 = await context2.newPage();
   page2.setDefaultTimeout(15000);
   await entrarInventario(page2, base);
+  await page2.getByText('Ocupación programada · sin check-in',{exact:true}).waitFor();
   comprobar(await page2.getByLabel('Estado Hab. 1', { exact: true }).inputValue() === 'lista'
     && await page2.getByLabel('Estado Hab. 2', { exact: true }).inputValue() === 'falta_limpiar'
     && await page2.getByLabel('Estado Hab. 3', { exact: true }).inputValue() === 'fuera_servicio'
@@ -428,6 +443,7 @@ try {
     && !(await sql1(back,'select habilitado from private.inventario_config where id=1')).habilitado,
     'la conversión explícita conserva la reserva y reemplaza la ocupación provisional con el piloto apagado');
 
+  await back.exec('update private.checkin_config set activo=true where id=1');
   const preparePeriod=await ocupacion({p_habitacion_id:ids['605']});
   await page2.reload();
   const card605=page2.locator('.inv-tablero-room[aria-label="Habitación 605"]');
