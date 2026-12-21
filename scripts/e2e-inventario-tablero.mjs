@@ -69,6 +69,19 @@ try {
   const histCheckin = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [hist])).id;
   for (let i=0; i<27; i++) await back.sql(
     "insert into private.checkins(grupo,datos,consentimiento,habitacion) values ($1,'{}'::jsonb,'{}'::jsonb,'777')", [96000+i]);
+  const staleCheckin=(await sql1(back,`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id,quitado_en)
+    values (97998,'{}'::jsonb,'{}'::jsonb,'1',$1,now()) returning id`,[stay1])).id;
+  const room4=(await sql1(back,"select id,actualizado,estado_operativo from private.habitaciones_fisicas where habitacion='4'"));
+  const staleBatch=await back.llamar('admin_inventario_tablero_config_guardar_checkins',{
+    p_clave:CLAVE_ADMIN,p_cambios:[{habitacion_id:room4.id,actualizado:room4.actualizado,estado:'ocupada',
+      estadia_id:stay1,checkin_id:staleCheckin,solicitud:'3ee03d52-0d8f-4fca-9a34-000000000004',motivo:'Check-in sintético retirado'}]});
+  const staleSingle=await back.llamar('admin_inventario_vincular_checkin_inicial',{
+    p_clave:CLAVE_ADMIN,p_solicitud:'3ee03d52-0d8f-4fca-9a34-000000000005',p_estadia_id:stay1,
+    p_checkin_id:staleCheckin,p_habitacion_destino:'4',p_motivo:'Check-in sintético retirado'});
+  comprobar(!staleBatch.ok && !staleSingle.ok
+    && (await sql1(back,"select estado_operativo from private.habitaciones_fisicas where id=$1",[room4.id])).estado_operativo==='por_verificar'
+    && !(await sql1(back,"select vinculacion_inicial_cerrada from private.inventario_config where id=1")).vinculacion_inicial_cerrada,
+    'un check-in retirado no se sustituye silenciosamente por otro de la misma reserva');
   const noRoom = (await sql1(back, "insert into private.checkins(grupo,datos,consentimiento,habitacion) values (97999,'{}'::jsonb,'{}'::jsonb,null) returning id")).id;
   const room4id = (await sql1(back, "select id from private.habitaciones_fisicas where habitacion='4'")).id;
   const buscarHistorial = (offset, buscar = '', clave = CLAVE_ADMIN) => back.llamar('admin_inventario_tablero_historial_buscar',
