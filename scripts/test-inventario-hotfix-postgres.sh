@@ -13,7 +13,7 @@ wait_activity() {
   done
   echo 'FALLA: no se observó la escritura concurrente'; exit 1
 }
-sql -c 'create role anon nologin; create role authenticated nologin; create schema extensions; create extension pgcrypto with schema extensions; grant usage on schema extensions to anon, authenticated;'
+sql -c 'create schema extensions; create extension pgcrypto with schema extensions; grant usage on schema extensions to anon, authenticated;'
 for f in supabase/schema.sql supabase/checkin.sql supabase/estadias.sql; do sql -q -f "$f"; done
 while read -r f; do sql -q -f "$f"; done < <(grep -oE "supabase/migrations/[0-9]+_[A-Za-z0-9_]+\\.sql" scripts/backend-local.mjs)
 # Apply the new migrations in the proposed release order.
@@ -46,10 +46,10 @@ wait_activity
 expect "$(sql -c "select $link->>'error'")" inventario_reintentar_actividad 'el guardado no cruza una escritura de check-in en PostgreSQL'
 wait "$writer"
 expect "$(sql -c "select $link->>'ok'")" true 'el mismo check-in puede vincularse después de terminar la escritura'
-expect "$(sql -c "select habitacion||':'||(salio_en is null)::text||':'||monto::text from private.estadias where id=$eid")" '5:true:1000' 'vincular conserva reserva, salida y monto'
+expect "$(sql -c "select (habitacion='5' and salio_en is null and monto=1000)::text from private.estadias where id=$eid")" true 'vincular conserva reserva, salida y monto'
 move="public.admin_inventario_vinculo_corregir('admin-test-123','9a999999-aaaa-4000-8000-000000000002',$eid,'5','11','Corrección sintética')"
 expect "$(sql -c "select $move->>'ok'")" true 'la corrección explícita del vínculo activo funciona'
 expect "$(sql -c "select $move->>'idempotente'")" true 'repetir la solicitud no duplica el movimiento'
-expect "$(sql -c "select habitacion||':'||(salio_en is null)::text||':'||monto::text from private.estadias where id=$eid")" '11:true:1000' 'corregir conserva salida y monto sin checkout'
+expect "$(sql -c "select (habitacion='11' and salio_en is null and monto=1000)::text from private.estadias where id=$eid")" true 'corregir conserva salida y monto sin checkout'
 expect "$(sql -c "select count(*) from private.habitaciones_limpiezas where estadia_id=$eid")" 0 'no se inventó una limpieza'
 echo 'Hotfix PostgreSQL: OK'
