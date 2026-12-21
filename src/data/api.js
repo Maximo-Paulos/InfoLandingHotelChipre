@@ -24,7 +24,7 @@ const CODIGOS_RPC_SEGUROS = new Set([
 ]);
 
 // These conflicts are definitive rejections, like the same checks returned by RPCs.
-const CONFLICTOS_OCUPACION = new Set(['inventario_ocupada_por_fechas', 'inventario_ocupacion_limpieza_pendiente']);
+const CONFLICTOS_OCUPACION = new Set(['inventario_ocupada_por_fechas', 'inventario_ocupacion_limpieza_pendiente', 'inventario_ocupacion_ingreso_bloqueado']);
 
 export const MENSAJES = {
   clave_incorrecta: 'Clave incorrecta.',
