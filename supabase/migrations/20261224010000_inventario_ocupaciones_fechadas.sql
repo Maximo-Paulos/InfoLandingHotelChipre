@@ -128,6 +128,14 @@ begin
         or private.estadia_salida(candidata.id) is null or private.inventario_ocupacion_fin(private.estadia_salida(candidata.id))<=now() then
         return json_build_object('ok',false,'error','inventario_ocupacion_checkin_incompatible');
       end if;
+      if private.estadia_salida(candidata.id)<anterior.hasta then
+        return json_build_object('ok',false,'error','inventario_ocupacion_reserva_fechas');
+      end if;
+      if exists(select 1 from private.habitaciones_fisicas origen where origen.id<>h.id
+        and origen.habitacion_key=upper(private.habitacion_normal(candidata.habitacion))
+        and origen.estado_operativo='ocupada') then
+        return json_build_object('ok',false,'error','inventario_ocupacion_conflicto');
+      end if;
       if exists(select 1 from private.inventario_vinculaciones_iniciales v
         join private.estadias e on e.id=v.estadia_id
         where (e.id=candidata.id and v.habitacion_id<>h.id)
