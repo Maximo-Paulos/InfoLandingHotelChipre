@@ -176,4 +176,60 @@ revoke all on function public.admin_inventario_ocupacion_guardar(text,bigint,tex
 grant execute on function public.admin_inventario_ocupacion_guardar(text,bigint,text,bigint,int,date,date,bigint,text) to anon,authenticated;
 revoke all on function private.inventario_ocupacion_fin(date) from public,anon,authenticated;
 revoke all on function private.inventario_ocupacion_impedimento(bigint,date,date,boolean,timestamptz) from public,anon,authenticated;
+
+create function private.inventario_ocupacion_validar_escritura()
+returns trigger language plpgsql security definer set search_path='' as $validar$
+declare room_id bigint; code text; d date; fin date; hab text; ingreso boolean:=false; e private.estadias;
+  hoy date:=(now() at time zone 'America/Argentina/Buenos_Aires')::date;
+begin
+  if tg_table_name='reservas_anotadas' then
+    if new.cancelada_en is not null or new.estadia_id is not null then return new; end if;
+    if tg_op='UPDATE' and (new.habitacion,new.fecha_ingreso,new.noches) is not distinct from (old.habitacion,old.fecha_ingreso,old.noches) then return new; end if;
+    hab:=new.habitacion; d:=new.fecha_ingreso; fin:=d+new.noches;
+  elsif tg_table_name='estadias' then
+    if new.anulada_en is not null or new.salio_en is not null then return new; end if;
+    if tg_op='UPDATE' and (new.habitacion,new.noche_operativa,new.llegada_real,new.noches,new.salida_conocida,new.salio_en,new.anulada_en)
+      is not distinct from (old.habitacion,old.noche_operativa,old.llegada_real,old.noches,old.salida_conocida,old.salio_en,old.anulada_en) then return new; end if;
+    ingreso:=new.llegada_real is not null; hab:=new.habitacion;
+    d:=coalesce(new.noche_operativa,(new.llegada_real at time zone 'America/Argentina/Buenos_Aires')::date,hoy);
+    fin:=coalesce(new.salida_conocida,d+new.noches);
+    if tg_op='UPDATE' then fin:=fin+private.estadia_noches_extra(new.id); end if;
+  elsif tg_table_name='inventario_vinculaciones_iniciales' then
+    select * into e from private.estadias where id=new.estadia_id;
+    if e.anulada_en is not null or e.salio_en is not null then return new; end if;
+    room_id:=new.habitacion_id; ingreso:=true;
+    d:=coalesce(private.estadia_llegada(e.id),hoy); fin:=private.estadia_salida(e.id);
+  else
+    if tg_table_name='checkins' then
+      if new.quitado_en is not null or new.estadia_id is null then return new; end if;
+      if tg_op='UPDATE' and (new.estadia_id,new.quitado_en) is not distinct from (old.estadia_id,old.quitado_en) then return new; end if;
+      ingreso:=true;
+    else
+      if new.anulada_en is not null then return new; end if;
+      if tg_op='UPDATE' and (new.noches,new.anulada_en) is not distinct from (old.noches,old.anulada_en) then return new; end if;
+    end if;
+    select * into e from private.estadias where id=new.estadia_id;
+    if e.id is null or e.anulada_en is not null or e.salio_en is not null then return new; end if;
+    hab:=e.habitacion;
+    if ingreso then
+      d:=coalesce(private.estadia_llegada(e.id),hoy); fin:=private.estadia_salida(e.id);
+    else
+      d:=private.estadia_salida(e.id); fin:=d+new.noches;
+    end if;
+    select v.habitacion_id into room_id from private.inventario_vinculaciones_iniciales v where v.estadia_id=e.id;
+  end if;
+  if room_id is null then
+    select id into room_id from private.habitaciones_fisicas where habitacion_key=upper(private.habitacion_normal(hab));
+  end if;
+  code:=private.inventario_ocupacion_impedimento(room_id,d,fin,ingreso,now());
+  if code is not null then raise exception using errcode='P0001',message=code; end if;
+  return new;
+end;
+$validar$;
+revoke all on function private.inventario_ocupacion_validar_escritura() from public,anon,authenticated;
+create trigger inventario_fechado_anotadas before insert or update of habitacion,fecha_ingreso,noches,cancelada_en on private.reservas_anotadas for each row execute function private.inventario_ocupacion_validar_escritura();
+create trigger inventario_fechado_estadias before insert or update of habitacion,noche_operativa,llegada_real,noches,salida_conocida,salio_en,anulada_en on private.estadias for each row execute function private.inventario_ocupacion_validar_escritura();
+create trigger inventario_fechado_checkins before insert or update of estadia_id,quitado_en on private.checkins for each row execute function private.inventario_ocupacion_validar_escritura();
+create trigger inventario_fechado_extensiones before insert or update of noches,anulada_en on private.estadia_extensiones for each row execute function private.inventario_ocupacion_validar_escritura();
+create trigger inventario_fechado_vinculacion before insert or update of habitacion_id on private.inventario_vinculaciones_iniciales for each row execute function private.inventario_ocupacion_validar_escritura();
 commit;
