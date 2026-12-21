@@ -25,15 +25,15 @@ try {
   await b.exec(`update private.salidas_recordatorios_config set habilitado=true where id=1;
     update private.push_config set url=null,secreto=null where id=1;
     insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
-      values('FX-1150',0,'ARS',1,current_date,'fixture',0,1,1,1,current_date-1,now()-interval '1 day');
+      values('FX-1150',0,'ARS',1,(now() at time zone 'America/Argentina/Buenos_Aires')::date,'fixture',0,1,1,1,(now() at time zone 'America/Argentina/Buenos_Aires')::date-1,now()-interval '1 day');
     update private.estadias set salio_en=((now() at time zone 'America/Argentina/Buenos_Aires')::date+time '10:00') at time zone 'America/Argentina/Buenos_Aires'
       where habitacion='FX-1150';
     insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
-      values('FX-AYER',0,'ARS',1,current_date-2,'fixture',0,1,1,1,current_date-2,now()-interval '2 days');
+      values('FX-AYER',0,'ARS',1,(now() at time zone 'America/Argentina/Buenos_Aires')::date-2,'fixture',0,1,1,1,(now() at time zone 'America/Argentina/Buenos_Aires')::date-2,now()-interval '2 days');
     update private.estadias set salio_en=(((now() at time zone 'America/Argentina/Buenos_Aires')::date-1)+time '10:00') at time zone 'America/Argentina/Buenos_Aires'
       where habitacion='FX-AYER';`);
   await b.exec(`update private.inventario_config set padron_confirmado=true,reservas_revisadas=true,
-      cobertura_desde=current_date-1,cobertura_hasta_exclusiva=current_date+10 where id=1;
+      cobertura_desde=(now() at time zone 'America/Argentina/Buenos_Aires')::date-1,cobertura_hasta_exclusiva=(now() at time zone 'America/Argentina/Buenos_Aires')::date+10 where id=1;
     update private.inventario_config set habilitado=true where id=1;`);
   const prev=(await scalar("select id from private.estadias where habitacion='FX-1150' order by id desc limit 1")).id;
   await b.exec(`insert into private.reservas_anotadas(cargado_por,titular,fecha_ingreso,noches,habitacion,canal_id,huespedes_esperados,precio_efectivo,sena)
@@ -53,7 +53,7 @@ try {
   await b.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por)
       values('FX-PEND','lista',now(),'fixture');
     insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
-      values('FX-PEND',0,'ARS',1,current_date,'fixture',0,1,1,1,current_date-1,now()-interval '1 day');
+      values('FX-PEND',0,'ARS',1,(now() at time zone 'America/Argentina/Buenos_Aires')::date,'fixture',0,1,1,1,(now() at time zone 'America/Argentina/Buenos_Aires')::date-1,now()-interval '1 day');
     insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
       select 1,'{}'::jsonb,'{"aceptado":true}'::jsonb,'FX-PEND',id from private.estadias where habitacion='FX-PEND';
     insert into private.salidas_responsables(estadia_id,salida_prevista,usuario_id,alias,rol)
@@ -83,7 +83,7 @@ try {
   const halfRoom=(await scalar(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por)
     values('FX-HALF','lista',now(),'fixture') returning id`)).id;
   await b.exec(`insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
-    values('FX-HALF',0,'ARS',1,current_date,'fixture',0,1,1,1,date '${hoy}'::date-1,now()-interval '1 day');
+    values('FX-HALF',0,'ARS',1,(now() at time zone 'America/Argentina/Buenos_Aires')::date,'fixture',0,1,1,1,date '${hoy}'::date-1,now()-interval '1 day');
     insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
       select 2,'{}'::jsonb,'{"aceptado":true}'::jsonb,'FX-HALF',id from private.estadias where habitacion='FX-HALF';
     insert into private.estadia_extensiones(estadia_id,noches,monto,moneda,cobertura,cargado_por,salida_anterior,tipo,salida_hora)

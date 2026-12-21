@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Disposable CI PostgreSQL only. Never point this at a hotel database.
+set -euo pipefail
+[[ "${PGHOST:-}" == 127.0.0.1 && "${PGDATABASE:-}" == chipre_inventory_hotfix_qa ]] || { echo 'Solo PostgreSQL efímero chipre_inventory_hotfix_qa'; exit 2; }
+sql() { psql -X -v ON_ERROR_STOP=1 -At "$@"; }
+expect() { if [[ "$1" != "$2" ]]; then printf 'FALLA: %s (resultado %s)\n' "$3" "$1"; exit 1; fi; printf 'OK: %s\n' "$3"; }
+wait_activity() {
+  local count
+  for _ in {1..100}; do
+    count="$(sql -c "select count(*) from pg_stat_activity where application_name='qa_hotfix_writer' and wait_event='PgSleep'")"
+    [[ "$count" == 1 ]] && return 0
+    sleep .1
+  done
+  echo 'FALLA: no se observó la escritura concurrente'; exit 1
+}
+sql -c 'create schema extensions; create extension pgcrypto with schema extensions; grant usage on schema extensions to anon, authenticated;'
+for f in supabase/schema.sql supabase/checkin.sql supabase/estadias.sql; do sql -q -f "$f"; done
+while read -r f; do sql -q -f "$f"; done < <(grep -oE "supabase/migrations/[0-9]+_[A-Za-z0-9_]+\\.sql" scripts/backend-local.mjs)
+# Apply the new migrations in the proposed release order.
+for f in \
+  supabase/migrations/20261223050000_reservas_correccion_historica.sql \
+  supabase/migrations/20261223030000_inventario_tablero_historial_checkins.sql \
+  supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql \
+  supabase/migrations/20261223060000_inventario_corregir_vinculo_activo.sql; do
+  sql -q -f "$f"
+done
+sql -q <<'SQL'
+insert into private.admin(id,hash) values(1,extensions.crypt('admin-test-123',extensions.gen_salt('bf')));
+insert into private.habitaciones_fisicas(habitacion) values('5'),('11'),('104');
+insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa,llegada_real)
+values ('104',1000,'ARS',2,current_date,'Fixture',1000,1,2,1,(now() at time zone 'America/Argentina/Buenos_Aires')::date-1,now()-interval '1 day');
+insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+select 99001,'{}'::jsonb,'{}'::jsonb,'104',id from private.estadias where habitacion='104';
+SQL
+eid="$(sql -c "select id from private.estadias where habitacion='104'")"
+cid="$(sql -c "select id from private.checkins where estadia_id=$eid")"
+link="public.admin_inventario_vincular_checkin_inicial('admin-test-123','9a999999-aaaa-4000-8000-000000000001',$cid,$eid,'5','Vínculo sintético')"
+PGAPPNAME=qa_hotfix_writer sql -q <<SQL &
+begin;
+update private.checkins set editado_en=now() where id=$cid;
+select pg_sleep(6);
+commit;
+SQL
+writer=$!
+wait_activity
+expect "$(sql -c "select $link->>'error'")" inventario_reintentar_actividad 'el guardado no cruza una escritura de check-in en PostgreSQL'
+wait "$writer"
+expect "$(sql -c "select $link->>'ok'")" true 'el mismo check-in puede vincularse después de terminar la escritura'
+expect "$(sql -c "select (habitacion='5' and salio_en is null and monto=1000)::text from private.estadias where id=$eid")" true 'vincular conserva reserva, salida y monto'
+move="public.admin_inventario_vinculo_corregir('admin-test-123','9a999999-aaaa-4000-8000-000000000002',$eid,'5','5','11','Corrección sintética')"
+# A concurrent checkout takes the stay lock; correction must reject and must not
+# invent or reverse a checkout. The synthetic checkout is rolled back.
+PGAPPNAME=qa_hotfix_writer sql -q <<SQL &
+begin;
+update private.estadias set salio_en=now(),salio_por='Fixture' where id=$eid;
+select pg_sleep(6);
+rollback;
+SQL
+writer=$!
+wait_activity
+expect "$(sql -c "select $move->>'error'")" inventario_reintentar_actividad 'la corrección no cruza un checkout concurrente'
+wait "$writer"
+expect "$(sql -c "select $move->>'ok'")" true 'la corrección explícita del vínculo activo funciona'
+expect "$(sql -c "select $move->>'idempotente'")" true 'repetir la solicitud no duplica el movimiento'
+expect "$(sql -c "select (habitacion='11' and salio_en is null and monto=1000)::text from private.estadias where id=$eid")" true 'corregir conserva salida y monto sin checkout'
+expect "$(sql -c "select count(*) from private.habitaciones_limpiezas where estadia_id=$eid")" 0 'no se inventó una limpieza'
+echo 'Hotfix PostgreSQL: OK'

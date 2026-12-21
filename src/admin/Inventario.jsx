@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
 import {
   adminInventarioHabitacionGuardar,
+  adminInventarioHistorialBuscar,
   adminInventarioTableroConfigGuardar,
   adminInventarioTableroDatos,
   adminInventarioTableroEstadoGuardar,
-  adminInventarioVincularEstadiaInicial,
+  adminInventarioVincularCheckinInicial,
+  adminInventarioVinculoCorregir,
   textoCodigo
 } from '../checkin/checkinApi.js';
 import { useNoIndexar } from '../personal.js';
@@ -72,21 +74,9 @@ function Tablero({ clave, salir }) {
     .sort((a, b) => compararHabitaciones(a.habitacion, b.habitacion)), [datos]);
   const setupAbierto = datos?.abierto === true;
   const vinculadas = datos?.vinculadas ?? [];
-  const candidatas = datos?.candidatas ?? [];
 
   const linkDe = useCallback((room) => vinculadas.filter((v) =>
     claveHabitacion(v.habitacion) === claveHabitacion(room.habitacion)), [vinculadas]);
-  const candidatasPara = useCallback((room) => {
-    const key = claveHabitacion(room.habitacion);
-    return candidatas
-      .filter((c) => c.fechas_verificables && !c.origen_ambiguo
-        && c.destinos?.some((d) => claveHabitacion(d.habitacion) === key
-          && ['por_verificar', 'lista', 'ocupada'].includes(d.estado)))
-      .sort((a, b) => Number(claveHabitacion(b.habitacion_origen) === key)
-        - Number(claveHabitacion(a.habitacion_origen) === key)
-        || String(a.llegada ?? '').localeCompare(String(b.llegada ?? ''))
-        || Number(a.estadia_id) - Number(b.estadia_id));
-  }, [candidatas]);
 
   const hechos = useCallback((room) => {
     const links = linkDe(room);
@@ -166,7 +156,7 @@ function Tablero({ clave, salir }) {
     const items = Object.values(borradores);
     return items.every((b) => ['lista', 'ocupada', 'falta_limpiar', 'fuera_servicio'].includes(b.estado)
       && String(b.motivo ?? '').trim().length >= 5 && String(b.motivo ?? '').trim().length <= 300
-      && (b.estado !== 'ocupada' || (b.estadiaId && b.solicitud)));
+      && (b.estado !== 'ocupada' || (b.estadiaId && b.checkin?.checkin_id && b.solicitud)));
   };
 
   const guardarTodo = async () => {
@@ -178,6 +168,7 @@ function Tablero({ clave, salir }) {
     const cambios = Object.entries(borradores).map(([id, b]) => ({
       habitacion_id: Number(id), estado: b.estado,
       estadia_id: b.estado === 'ocupada' ? Number(b.estadiaId) : null,
+      checkin_id: b.estado === 'ocupada' ? Number(b.checkin?.checkin_id) : null,
       solicitud: b.estado === 'ocupada' ? b.solicitud : null,
       motivo: String(b.motivo).trim(), actualizado: b.actualizado
     }));
@@ -204,6 +195,25 @@ function Tablero({ clave, salir }) {
     }
   };
 
+  const revisarVinculo = async (room, stay) => {
+    const destino = window.prompt(`¿Cuál es la habitación correcta para la reserva #${stay.estadia_id}?`);
+    if (destino == null) return;
+    const motivo = window.prompt('Explicá qué verificaste para corregir el vínculo (mínimo 5 caracteres).');
+    if (motivo == null) return;
+    if (!window.confirm(`Confirmás que la reserva ya estaba en Hab. ${destino.trim()} y que Hab. ${room.habitacion} era un dato equivocado. Esta corrección no registra traslado ni salida; revisá el estado del cuarto de origen. ¿Confirmás?`)) return;
+    const solicitud = globalThis.crypto?.randomUUID?.();
+    if (!solicitud || motivo.trim().length < 5) { setError('Escribí un motivo de al menos 5 caracteres.'); return; }
+    setGuardando(true); setError(''); setMensaje('');
+    try {
+      const r = await adminInventarioVinculoCorregir(clave, solicitud, stay.estadia_id, room.habitacion, stay.habitacion_reserva ?? null, destino.trim(), motivo.trim());
+      if (!r?.ok) { setError(textoCodigo(r?.error) || 'No se pudo corregir el vínculo. Revisá y actualizá.'); return; }
+      await cargar();
+      setMensaje(`Vínculo corregido a Hab. ${r.habitacion}. No se registró una salida.`);
+    } catch (e) {
+      setError(e?.codigo ? textoCodigo(e.codigo) : 'No se pudo confirmar la corrección. Actualizá para revisar el vínculo.');
+    } finally { setGuardando(false); }
+  };
+
   const guardarUna = async (room, f) => {
     const b = borradorDe(room);
     if (!b || !validar()) {
@@ -216,13 +226,7 @@ function Tablero({ clave, salir }) {
     try {
       let r;
       if (b.estado === 'ocupada') {
-        const stay = candidatasPara(room).find((c) => String(c.estadia_id) === String(b.estadiaId));
-        if (!stay) {
-          setError('Ese check-in ya no está disponible. Actualizá y revisá la habitación.');
-          await cargar();
-          return;
-        }
-        r = await adminInventarioVincularEstadiaInicial(clave, b.solicitud, stay.estadia_id, room.habitacion, b.motivo.trim());
+        r = await adminInventarioVincularCheckinInicial(clave, b.solicitud, Number(b.checkin.checkin_id), Number(b.estadiaId), room.habitacion, b.motivo.trim());
       } else {
         r = await adminInventarioTableroEstadoGuardar(clave, room.id, b.estado, b.motivo.trim());
       }
@@ -302,11 +306,8 @@ function Tablero({ clave, salir }) {
                 const elegido = estadoElegido(room, f);
                 const active = f.activos.length > 0;
                 const occupiedSelected = elegido === 'ocupada' && !active;
-                const choices = candidatasPara(room);
-                const stay = choices.find((c) => String(c.estadia_id) === String(draft?.estadiaId));
                 const mayLink = setupAbierto || room.estado === 'por_verificar';
                 const mayEdit = !f.conflicto && !active;
-                const setupDirty = setupAbierto && Boolean(draft);
                 return (
                   <li className="inv-tablero-room" key={room.id} aria-label={`Habitación ${room.habitacion}`}>
                     <div className="inv-tablero-room-head">
@@ -319,7 +320,7 @@ function Tablero({ clave, salir }) {
                       >
                         <option value="" disabled>{room.estado === 'por_verificar' ? 'Por verificar' : 'Elegí un estado'}</option>
                         {OPCIONES.map(([key, label]) => (
-                          <option key={key} value={key} disabled={key === 'ocupada' && (!mayLink || choices.length === 0)}>
+                          <option key={key} value={key} disabled={key === 'ocupada' && !mayLink}>
                             {label}
                           </option>
                         ))}
@@ -327,39 +328,31 @@ function Tablero({ clave, salir }) {
                     </div>
                     {f.detalle && <p className="inv-tablero-detail">{f.detalle}</p>}
                     {f.conflicto && <p className="ed-error inv-tablero-inline-error" role="alert">No se puede cambiar el estado hasta revisar el vínculo existente.</p>}
+                    {f.conflicto && datos?.piloto_apagado && f.activos.map((stay) => <div className="inv-tablero-reserva" key={stay.estadia_id}>
+                      <span>Reserva #{stay.estadia_id} · vínculo activo que requiere revisión{claveHabitacion(stay.habitacion_reserva) !== claveHabitacion(room.habitacion) ? ` · reserva: Hab. ${stay.habitacion_reserva || 'sin dato'}` : ''}</span>
+                      <button type="button" className="btn mini claro" disabled={guardando}
+                        onClick={() => revisarVinculo(room, stay)}>Revisar y corregir este vínculo</button>
+                    </div>)}
                     {active && f.activos.length === 1 && <div className="inv-tablero-reserva" aria-label={`Reserva vinculada a Hab. ${room.habitacion}`}>
                       <strong>Reserva #{f.activos[0].estadia_id}</strong>
                       <span>Ingreso {fechaDia(f.activos[0].llegada)} · salida prevista {fechaDia(f.activos[0].salida_prevista)}</span>
+                      {claveHabitacion(f.activos[0].habitacion_reserva) !== claveHabitacion(room.habitacion) && <span>La reserva registra Hab. {f.activos[0].habitacion_reserva || 'sin dato'}; revisá la diferencia con el vínculo físico.</span>}
+                      {!datos?.piloto_apagado ? null : <button type="button" className="btn mini claro" disabled={guardando}
+                        onClick={() => revisarVinculo(room, f.activos[0])}>Revisar y corregir vínculo</button>}
                     </div>}
                     {occupiedSelected && (
                       <section className="inv-tablero-occupied" aria-label={`Vincular check-in existente a Hab. ${room.habitacion}`}>
                         <h3>Check-in ya realizado</h3>
                         {!mayLink && <p className="ayuda">La configuración general está cerrada. Solo se puede configurar una habitación Por verificar.</p>}
-                        {mayLink && !choices.length && <p className="ayuda">No hay un check-in único y elegible para esta habitación. Elegí otro estado o revisá primero el registro existente.</p>}
-                        {mayLink && choices.length > 0 && <>
-                          <label className="campo">
-                            <span className="etq">Check-in existente</span>
-                            <select aria-label={`Check-in existente para Hab. ${room.habitacion}`} value={draft?.estadiaId ?? ''}
-                              onChange={(e) => actualizarBorrador(room, { estadiaId: e.target.value })} disabled={guardando}>
-                              <option value="">Elegí una reserva con check-in y sin salida</option>
-                              {choices.map((c) => <option key={c.estadia_id} value={c.estadia_id}>
-                                Hab. de origen {c.habitacion_origen} · reserva #{c.estadia_id} · {fechaDia(c.llegada)} → {fechaDia(c.salida_prevista)}
-                              </option>)}
-                            </select>
-                          </label>
-                          {stay && <div className="inv-tablero-confirm">
-                            <b>Se vincula esta misma reserva</b>
-                            <p>Hab. de origen {stay.habitacion_origen} → Hab. {room.habitacion} · reserva #{stay.estadia_id}</p>
-                            <p>Ingreso {fechaDia(stay.llegada)} · salida prevista {fechaDia(stay.salida_prevista)} (incluye extensiones).</p>
-                            <p>No se crea otro check-in ni se cambian fechas o cobros.</p>
-                          </div>}
-                          <label className="campo">
-                            <span className="etq">Motivo (para auditoría)</span>
-                            <input aria-label={`Motivo para Hab. ${room.habitacion}`} value={draft?.motivo ?? ''}
-                              onChange={(e) => actualizarBorrador(room, { motivo: e.target.value })}
-                              maxLength={300} autoComplete="off" placeholder="Qué verificaste" disabled={guardando} />
-                          </label>
-                        </>}
+                        {mayLink && <SelectorCheckins clave={clave} room={room} draft={draft}
+                          onSelect={(row) => actualizarBorrador(room, { estadiaId: row.estadia_id, checkin: row })}
+                          guardando={guardando} />}
+                        {mayLink && <label className="campo">
+                          <span className="etq">Motivo (para auditoría)</span>
+                          <input aria-label={`Motivo para Hab. ${room.habitacion}`} value={draft?.motivo ?? ''}
+                            onChange={(e) => actualizarBorrador(room, { motivo: e.target.value })}
+                            maxLength={300} autoComplete="off" placeholder="Qué verificaste" disabled={guardando} />
+                        </label>}
                       </section>
                     )}
                     {!occupiedSelected && draft && !active && !f.conflicto && (
@@ -382,8 +375,6 @@ function Tablero({ clave, salir }) {
                       <button type="button" className="btn mini claro" disabled={guardando}
                         onClick={() => setBorradores((old) => { const next = { ...old }; delete next[id]; return next; })}>Cancelar</button>
                     </div>}
-                    {setupAbierto && setupDirty && !occupiedSelected && draft.estado === 'ocupada' && mayLink && !choices.length
-                      && <p className="ayuda">No se guardará Ocupada sin elegir un check-in elegible.</p>}
                   </li>
                 );
               })}
@@ -418,4 +409,53 @@ function Tablero({ clave, salir }) {
       </div>}
     </div>
   );
+}
+
+const MOTIVOS_CHECKIN = {
+  sin_estadia: 'No tiene reserva vinculada', estadia_no_existe: 'Reserva no encontrada',
+  estadia_anulada: 'Reserva anulada', salida_real: 'Salida real registrada',
+  sin_checkin_activo: 'Sin check-in activo', checkin_quitado: 'Check-in retirado',
+  ya_vinculada: 'Reserva ya vinculada', destino_vinculado_activo: 'Habitación con vínculo activo',
+  mantenimiento: 'Mantenimiento pendiente', fechas_no_verificables: 'Fechas no verificables',
+  fechas_destino_no_verificables: 'Fechas de destino no verificables',
+  conflicto_salida_real: 'Cruce con salida real', conflicto_reserva_destino: 'Cruce con reserva',
+  inventario_cerrado: 'Configuración cerrada', destino_estado: 'Estado no disponible'
+};
+function SelectorCheckins({ clave, room, draft, onSelect, guardando }) {
+  const [buscar, setBuscar] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const secuencia = useRef(0);
+  useEffect(() => {
+    let cancelado = false;
+    const solicitud = ++secuencia.current;
+    setData(null); setError('');
+    adminInventarioHistorialBuscar(clave, room.id, buscar, offset)
+      .then((r) => { if (!cancelado && solicitud === secuencia.current) { if (r?.ok) setData(r); else setError(textoCodigo(r?.error)); } })
+      .catch(() => { if (!cancelado && solicitud === secuencia.current) setError('No se pudo cargar el historial.'); });
+    return () => { cancelado = true; };
+  }, [clave, room.id, buscar, offset]);
+  return <>
+    <label className="campo"><span className="etq">Buscar check-in, reserva o habitación</span>
+      <input aria-label={`Buscar check-in para Hab. ${room.habitacion}`} value={buscar}
+        onChange={(e) => { secuencia.current++; setData(null); setBuscar(e.target.value); setOffset(0); }} /></label>
+    {error && <p role="alert">{error}</p>}
+    {!data && !error && <p>Cargando check-ins…</p>}
+    {data && <>
+      <p>{data.total} check-ins · {data.total ? data.offset + 1 : 0}–{Math.min(data.offset + data.limit, data.total)}</p>
+      {data.rows.length === 0 && <p>No hay check-ins con número de habitación para esta búsqueda.</p>}
+      <ul>{data.rows.map((row) => <li key={row.checkin_id}>
+        <button type="button" className="btn mini claro" disabled={guardando || !row.puede_vincular}
+          onClick={() => onSelect(row)}>
+          Check-in #{row.checkin_id} · reserva #{row.numero || row.estadia_id || 'sin reserva'} · Hab. {row.habitacion_origen}
+        </button>
+        {!row.puede_vincular && <span> · {MOTIVOS_CHECKIN[row.motivo_no_vinculable] || 'Requiere revisión'}</span>}
+        {row.salio_en && row.habitacion_operativa !== row.habitacion_origen && <span> · Registro operativo de salida: {row.habitacion_operativa ? `Hab. ${row.habitacion_operativa}` : 'sin dato'}</span>}
+      </li>)}</ul>
+      <button type="button" disabled={offset === 0} onClick={() => { secuencia.current++; setData(null); setOffset(Math.max(0, offset - 25)); }}>Anterior</button>
+      <button type="button" disabled={!data.has_more} onClick={() => { secuencia.current++; setData(null); setOffset(offset + 25); }}>Siguiente</button>
+    </>}
+    {draft?.checkin && <p>Seleccionado: check-in #{draft.checkin.checkin_id} · reserva #{draft.checkin.numero || draft.checkin.estadia_id} · Hab. {draft.checkin.habitacion_origen}. Se conserva la reserva y sus cobros.</p>}
+  </>;
 }

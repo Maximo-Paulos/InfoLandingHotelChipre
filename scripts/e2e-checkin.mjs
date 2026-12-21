@@ -373,6 +373,21 @@ await seccion('6. Edición del huésped: recepción respeta el plazo y el dueño
   await guestBrowser.page.getByLabel(/Acepto que el hotel/).check(); await guestBrowser.page.getByRole('button',{name:'Enviar formulario'}).click();
   await guestBrowser.page.getByRole('heading',{name:'¡Check-in realizado!'}).waitFor(); await guestBrowser.ctx.close();
   const guest=(await sql1('select id from private.checkins where estadia_id=$1 order by id desc limit 1',[alta.id])).id;
+  const legacy=(await sql1(`insert into private.checkins(grupo,datos,consentimiento,habitacion,medio_pago_id)
+    select grupo+10000,jsonb_set(datos,'{nombre}','"Legado"'::jsonb),consentimiento,habitacion,medio_pago_id
+    from private.checkins where id=$1 returning id`,[guest])).id;
+  await verPlanilla(rec.page);
+  await rec.page.getByRole('button',{name:'Editar a Legado Sintético'}).click();
+  const legacyEditor=rec.page.getByRole('dialog').filter({hasText:'Editar a Legado'});
+  await legacyEditor.waitFor();
+  ok(await legacyEditor.getByLabel('Habitación',{exact:true}).count()===0
+    && await legacyEditor.getByLabel('Medio de pago',{exact:true}).count()===0,
+    'en móvil recepción corrige datos del huésped legado sin controles de habitación ni medio');
+  await legacyEditor.getByLabel('Localidad',{exact:true}).fill('Ciudad de prueba');
+  await legacyEditor.getByRole('button',{name:'Guardar cambios'}).click();
+  await legacyEditor.waitFor({state:'detached'});
+  ok((await sql1("select datos->>'localidad' ciudad from private.checkins where id=$1",[legacy])).ciudad==='Ciudad de prueba',
+    'recepción puede guardar la corrección de datos de un huésped legado');
   await back.sql("update private.checkins set creado=now()-interval '11 minutes' where id=$1",[guest]);
   const estadoRecepcion=await back.llamar('recepcion_estado',{p_clave:CLAVE_RECEPCION});
   const checkinRecepcion=estadoRecepcion.huespedes?.find((h)=>Number(h.id)===Number(guest));
@@ -1724,8 +1739,11 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
       (select array_agg(c.id order by c.id)::text from private.checkins c where c.estadia_id=e.id) as checkins
     from private.estadias e where e.id=$1`, [origen.id]);
 
+  await back.sql("insert into private.usuarios(alias,rol,hash_clave) values('Dueño alternativo móvil','admin',extensions.crypt($1,extensions.gen_salt('bf')))", ['owner-mobile-test-123']);
   const dueno = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await entrarAdmin(dueno.page, '#/recepcion');
+  await dueno.page.goto(BASE + '#/recepcion');
+  await dueno.page.locator('input[name=clave]').fill('owner-mobile-test-123');
+  await dueno.page.getByRole('button', { name: 'Entrar' }).click();
   await dueno.page.getByRole('heading', { name: 'Reservas' }).waitFor();
   await dueno.page.getByRole('tab', { name: /En estadía/ }).tap();
   const fila = dueno.page.locator('.pp-card', { hasText: '105' });
@@ -1824,7 +1842,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   ok(despues.auditoria >= 2, 'los cambios quedan auditados sin crear otra reserva');
   ok(dueno.errores.length === 0, 'las rutas sintéticas no generan errores de interfaz');
   await sinDesborde(dueno.page, 'editor unificado en celular');
-  await dueno.ctx.close();
+
 
   await back.sql(`update private.estadias set creado=now()-interval '11 minutes' where id=$1`, [origen.id]);
   const rec = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -1833,12 +1851,58 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   const filaRecep = rec.page.locator('.pp-card', { hasText: '107' });
   await filaRecep.waitFor();
   const corregirRecep = filaRecep.getByRole('button', { name: 'Corregir reserva' });
-  ok(await corregirRecep.isDisabled() && /Pasaron los 10 minutos para recepción/.test(await corregirRecep.getAttribute('title') ?? '')
+  ok(await corregirRecep.count() === 0
     && await filaRecep.getByRole('button', { name: 'Corregir habitación' }).count() === 0,
-    'recepción conserva su límite de 10 minutos y no ve una segunda acción');
+    'recepción no tiene acciones para corregir reservas existentes');
   ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el bloqueo de recepción no modifica la reserva');
+  ok(await rec.page.getByRole('tab',{name:/Historial/}).count()===0
+    && await rec.page.getByRole('button',{name:'Revisar check-ins históricos'}).count()===0,
+    'Recepción no ve el historial ni el control de corrección histórica');
   ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
   await rec.ctx.close();
+
+  await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql'), 'utf8'));
+  await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223050000_reservas_correccion_historica.sql'), 'utf8'));
+  await back.sql('update private.estadias set salio_en=now() where id=$1', [origen.id]);
+  const antesHistorico = await sql1('select habitacion,salio_en,monto,pago_hotel from private.estadias where id=$1',[origen.id]);
+  await dueno.page.goto(BASE + '#/recepcion');
+  await dueno.page.getByRole('tab', { name: /Historial/ }).tap();
+  const historialFila = dueno.page.locator('.hist-fila', { hasText: `N.º ${numeroOrigen}` });
+  await historialFila.waitFor();
+  await historialFila.getByRole('button', { name: 'Corregir reserva' }).tap();
+  editor = dueno.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
+  await editor.waitFor();
+  await editor.getByLabel('Habitación', { exact: true }).fill('109');
+  dueno.page.once('dialog', (dialog) => dialog.accept('Corrección histórica sintética'));
+  await editor.getByRole('button', { name: 'Guardar solo habitación' }).tap();
+  await editor.getByRole('alert').filter({ hasText: 'Los demás cambios siguen sin guardar' }).waitFor();
+  const despuesHistorico = await sql1('select habitacion,salio_en,monto,pago_hotel from private.estadias where id=$1',[origen.id]);
+  const correccion = await sql1('select habitacion_nueva from private.reserva_habitacion_historica where estadia_id=$1 order by id desc limit 1',[origen.id]);
+  ok(correccion?.habitacion_nueva === '109' && ['habitacion','salio_en','monto','pago_hotel'].every(k=>String(antesHistorico[k])===String(despuesHistorico[k])),
+    'en móvil el dueño corrige la etiqueta histórica sin alterar salida, pagos ni cuarto operativo');
+  await editor.getByRole('button', { name: 'Cerrar' }).tap();
+  await editor.waitFor({ state: 'detached' });
+  await historialFila.getByText('Hab. 109', { exact: true }).waitFor();
+  const legacyHist=(await sql1(`insert into private.checkins(grupo,datos,consentimiento,habitacion,medio_pago_id,quitado_en)
+    select grupo+20000,datos,consentimiento,'Q71',medio_pago_id,now() from private.checkins where estadia_id=$1 limit 1 returning id`,[origen.id])).id;
+  const legacySnapshot=await sql1('select row_to_json(c)::text snapshot from private.checkins c where id=$1',[legacyHist]);
+  await dueno.page.getByRole('button',{name:'Revisar check-ins históricos'}).tap();
+  const histCheckins=dueno.page.getByRole('region',{name:'Check-ins históricos'});
+  await histCheckins.getByLabel('Buscar check-in histórico').fill(String(legacyHist));
+  const legacyRow=histCheckins.locator('li').filter({hasText:`Check-in #${legacyHist} ·`});
+  await legacyRow.getByText('Retirado').waitFor();
+  let histPrompts=0;
+  const responderHist=async (dialog)=>{ histPrompts++; await dialog.accept(histPrompts===1?'Q72':'Corrección de dato legado'); };
+  dueno.page.on('dialog',responderHist);
+  await legacyRow.getByRole('button',{name:'Corregir número del check-in'}).tap();
+  await legacyRow.getByText(/Hab[.] Q72/).waitFor();
+  dueno.page.off('dialog',responderHist);
+  const legacyAfterHist=await sql1('select row_to_json(c)::text snapshot from private.checkins c where id=$1',[legacyHist]);
+  const legacyAudit=await sql1('select habitacion_anterior,habitacion_nueva,actor,motivo from private.checkin_habitacion_historica where checkin_id=$1 order by id desc limit 1',[legacyHist]);
+  ok(histPrompts===2 && legacySnapshot.snapshot===legacyAfterHist.snapshot
+    && legacyAudit.habitacion_anterior==='Q71' && legacyAudit.habitacion_nueva==='Q72' && legacyAudit.actor==='Dueño alternativo móvil',
+    'otro Dueño corrige check-in legado retirado en móvil sin reactivarlo y con auditoría');
+  await dueno.ctx.close();
 });
 
 await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creación (solo fixtures)', async () => {
@@ -2097,7 +2161,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
   await rec.page.getByRole('tab', { name: /Falta llegar/ }).tap();
   const cardRec = rec.page.locator('.pp-item', { hasText: 'QA-Falta-1' });
   await cardRec.waitFor();
-  ok(await cardRec.getByRole('button', { name: 'Corregir reserva' }).isVisible(), 'recepción conserva la acción dentro de su ventana autorizada');
+  ok(await cardRec.getByRole('button', { name: 'Corregir reserva' }).count() === 0, 'recepción no puede corregir reservas existentes');
   await layout(rec.page, 390, cardRec, 'Falta llegar con rol recepción');
   await rec.ctx.close();
 });

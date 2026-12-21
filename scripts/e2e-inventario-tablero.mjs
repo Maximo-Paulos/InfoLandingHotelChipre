@@ -44,6 +44,9 @@ async function entrarInventario(page, base) {
   await page.getByRole('heading', { name: 'Habitaciones', exact: true }).waitFor();
 }
 const back = await iniciarBackend({ puerto: 0, estadias: true });
+await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223030000_inventario_tablero_historial_checkins.sql'), 'utf8'));
+await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223050000_reservas_correccion_historica.sql'), 'utf8'));
+await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223060000_inventario_corregir_vinculo_activo.sql'), 'utf8'));
 let web;
 let browser;
 let trabajo;
@@ -55,13 +58,65 @@ try {
   await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,creado_por,actualizado_por)
       values ('1','por_verificar','Fixture','Fixture'),('2','por_verificar','Fixture','Fixture'),
         ('3','por_verificar','Fixture','Fixture'),('4','por_verificar','Fixture','Fixture'),
-        ('9','por_verificar','Fixture','Fixture');
+        ('5','por_verificar','Fixture','Fixture'),('6','por_verificar','Fixture','Fixture'),('9','por_verificar','Fixture','Fixture'),
+        ('104','por_verificar','Fixture','Fixture');
+    insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por,creado_por,actualizado_por)
+      values ('11','fuera_servicio',now(),'Fixture','Fixture','Fixture');
     update private.inventario_config set habilitado=false,padron_confirmado=false,
       reservas_revisadas=false,vinculacion_inicial_cerrada=false where id=1;`);
   const stay1 = await crearEstadia(back, '1', 95101, canal, categoria, hoy);
   const stay2 = await crearEstadia(back, '2', 95102, canal, categoria, hoy);
   const stay3 = await crearEstadia(back, '3', 95103, canal, categoria, hoy);
   const stay9 = await crearEstadia(back, '9', 95109, canal, categoria, hoy);
+  const checkin9 = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [stay9])).id;
+  const room6=(await sql1(back,"select id from private.habitaciones_fisicas where habitacion='6'")).id;
+  await back.sql(`insert into private.habitaciones_mantenimiento(habitacion_id,inicia,termina,gravedad,bloquea_oferta,detalle,creado_por)
+    values ($1,now()-interval '2 days',now()-interval '1 day','grave',true,'Pendiente sintético','Fixture')`,[room6]);
+  const blockedSearch=await back.llamar('admin_inventario_tablero_historial_buscar',
+    {p_clave:CLAVE_ADMIN,p_habitacion_id:room6,p_buscar:String(checkin9),p_offset:0,p_limit:25});
+  comprobar(blockedSearch.rows?.some(x=>Number(x.checkin_id)===Number(checkin9) && x.motivo_no_vinculable==='mantenimiento'),
+    'mantenimiento bloqueante sin resolver no vence automáticamente');
+
+  const cross = await crearEstadia(back, '104', 95111, canal, categoria, hoy);
+  const crossCheckin = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [cross])).id;
+  const crossBefore = await sql1(back, 'select monto,pago_hotel,fecha_cobro,noches from private.estadias where id=$1', [cross]);
+  const hist = await crearEstadia(back, '104', 95110, canal, categoria, hoy);
+  await back.sql("update private.estadias set salio_en=now() where id=$1", [hist]);
+  const histCheckin = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [hist])).id;
+  for (let i=0; i<27; i++) await back.sql(
+    "insert into private.checkins(grupo,datos,consentimiento,habitacion) values ($1,'{}'::jsonb,'{}'::jsonb,'777')", [96000+i]);
+  const staleCheckin=(await sql1(back,`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id,quitado_en)
+    values (97998,'{}'::jsonb,'{}'::jsonb,'1',$1,now()) returning id`,[stay1])).id;
+  const room4=(await sql1(back,"select id,actualizado,estado_operativo from private.habitaciones_fisicas where habitacion='4'"));
+  const staleBatch=await back.llamar('admin_inventario_tablero_config_guardar_checkins',{
+    p_clave:CLAVE_ADMIN,p_cambios:[{habitacion_id:room4.id,actualizado:room4.actualizado,estado:'ocupada',
+      estadia_id:stay1,checkin_id:staleCheckin,solicitud:'3ee03d52-0d8f-4fca-9a34-000000000004',motivo:'Check-in sintético retirado'}]});
+  const staleSingle=await back.llamar('admin_inventario_vincular_checkin_inicial',{
+    p_clave:CLAVE_ADMIN,p_solicitud:'3ee03d52-0d8f-4fca-9a34-000000000005',p_estadia_id:stay1,
+    p_checkin_id:staleCheckin,p_habitacion_destino:'4',p_motivo:'Check-in sintético retirado'});
+  comprobar(!staleBatch.ok && !staleSingle.ok
+    && (await sql1(back,"select estado_operativo from private.habitaciones_fisicas where id=$1",[room4.id])).estado_operativo==='por_verificar'
+    && !(await sql1(back,"select vinculacion_inicial_cerrada from private.inventario_config where id=1")).vinculacion_inicial_cerrada,
+    'un check-in retirado no se sustituye silenciosamente por otro de la misma reserva');
+  const noRoom = (await sql1(back, "insert into private.checkins(grupo,datos,consentimiento,habitacion) values (97999,'{}'::jsonb,'{}'::jsonb,null) returning id")).id;
+  const room4id = (await sql1(back, "select id from private.habitaciones_fisicas where habitacion='4'")).id;
+  const buscarHistorial = (offset, buscar = '', clave = CLAVE_ADMIN) => back.llamar('admin_inventario_tablero_historial_buscar',
+    { p_clave: clave, p_habitacion_id: room4id, p_buscar: buscar, p_offset: offset, p_limit: 25 });
+  const firstPage = await buscarHistorial(0);
+  const secondPage = await buscarHistorial(25);
+  const allCheckins = [...firstPage.rows, ...secondPage.rows];
+  const historyRow = allCheckins.find((x) => Number(x.checkin_id) === Number(histCheckin));
+  comprobar(firstPage.ok && firstPage.has_more && secondPage.ok && allCheckins.length === firstPage.total
+    && !allCheckins.some((x) => Number(x.checkin_id) === Number(noRoom)),
+    'historial recorre todas las páginas y excluye check-ins sin habitación');
+  comprobar(historyRow?.habitacion_origen === '104' && historyRow.salio_en
+    && !historyRow.puede_vincular && historyRow.motivo_no_vinculable === 'salida_real',
+    'salida histórica de otro cuarto es visible y no permite ocupar');
+  const searchByCheckin = await buscarHistorial(0, String(histCheckin));
+  comprobar(searchByCheckin.rows.some((x) => Number(x.checkin_id) === Number(histCheckin)),
+    'búsqueda por número recupera el check-in exacto');
+  const forbiddenHistory = await buscarHistorial(0, '', CLAVE_RECEPCION);
+  comprobar(!forbiddenHistory.ok, 'recepción no consulta el historial privado del dueño');
   await back.sql(`insert into private.estadia_extensiones
       (estadia_id,noches,monto,moneda,cobertura,cargado_por,nota,tipo)
     values ($1,4,15000,'ARS','cobro','Fixture','Extensión preservada','noche')`, [stay9]);
@@ -104,11 +159,79 @@ try {
   page.setDefaultTimeout(15000);
 
   await entrarInventario(page, base);
+  const estado4 = page.getByLabel('Estado Hab. 4', { exact: true });
+  comprobar(await estado4.locator('option[value="ocupada"]').isEnabled(),
+    'Ocupada está disponible durante la configuración');
+  await estado4.selectOption('ocupada');
+  const seccion4 = page.getByRole('region', { name: 'Vincular check-in existente a Hab. 4' });
+  await seccion4.getByRole('button', { name: /Check-in #/ }).first().waitFor();
+  comprobar(await seccion4.getByRole('button', { name: new RegExp('Check-in #' + histCheckin + ' ') }).isDisabled(),
+    'el historial incluye una salida real y no permite marcarla ocupada');
+  const firstId = firstPage.rows[0].checkin_id;
+  const secondId = secondPage.rows[0].checkin_id;
+  const pageTwoResponse = page.waitForResponse((response) => {
+    if (!response.url().includes('/rpc/admin_inventario_tablero_historial_buscar')) return false;
+    return response.request().postDataJSON()?.p_offset === 25;
+  });
+  await seccion4.getByRole('button', { name: 'Siguiente', exact: true }).click();
+  const pageTwo = await pageTwoResponse;
+  const pageTwoBody = await pageTwo.json();
+  const secondRow = seccion4.getByRole('button', { name: new RegExp('Check-in #' + secondId + ' ') });
+  await secondRow.waitFor();
+  comprobar(pageTwo.ok() && pageTwoBody.offset === 25
+    && pageTwoBody.rows.some((row) => Number(row.checkin_id) === Number(secondId))
+    && await secondRow.isVisible()
+    && await seccion4.getByRole('button', { name: new RegExp('Check-in #' + firstId + ' ') }).count() === 0
+    && await seccion4.getByText(new RegExp('26–' + Math.min(50, firstPage.total))).isVisible(),
+    'la página siguiente carga sus propios check-ins y retira los de la anterior');
+
+  let liberarAnterior;
+  let avisarAnteriorListo;
+  const anteriorListo = new Promise((resolve) => { avisarAnteriorListo = resolve; });
+  const esperaAnterior = new Promise((resolve) => { liberarAnterior = resolve; });
+  const demorarBusqueda = async (route) => {
+    const body = route.request().postDataJSON();
+    if (body?.p_buscar !== '777') { await route.continue(); return; }
+    const respuesta = await route.fetch();
+    avisarAnteriorListo();
+    await esperaAnterior;
+    await route.fulfill({ response: respuesta });
+  };
+  await page.route('**/rpc/admin_inventario_tablero_historial_buscar', demorarBusqueda);
+  const campoBusqueda = seccion4.getByLabel('Buscar check-in para Hab. 4');
+  await campoBusqueda.fill('777');
+  await anteriorListo;
+  await campoBusqueda.fill('104');
+  const resultadoNuevo = seccion4.getByRole('button', { name: new RegExp('Check-in #' + histCheckin + ' ') });
+  await resultadoNuevo.waitFor();
+  const respuestaAnterior = page.waitForResponse((response) =>
+    response.url().includes('/rpc/admin_inventario_tablero_historial_buscar')
+      && response.request().postDataJSON()?.p_buscar === '777');
+  liberarAnterior();
+  await respuestaAnterior;
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  comprobar(await resultadoNuevo.isVisible()
+    && await seccion4.getByRole('button', { name: /Hab[.] 777/ }).count() === 0,
+    'una búsqueda anterior que responde tarde no reemplaza los resultados nuevos');
+  await page.unroute('**/rpc/admin_inventario_tablero_historial_buscar', demorarBusqueda);
+  await page.reload();
+  await page.getByRole('heading', { name: 'Habitaciones', exact: true }).waitFor();
+  const estado11 = page.getByLabel('Estado Hab. 11', { exact: true });
+  comprobar(await estado11.locator('option[value="ocupada"]').isEnabled(),
+    'Hab. 11 previamente bloqueada permite elegir Ocupada durante la configuración');
+  await estado11.selectOption('ocupada');
+  await estado11.selectOption('fuera_servicio');
+  await page.getByLabel('Motivo para Hab. 11', { exact: true }).fill('Bloqueo confirmado');
+  await page.getByLabel('Estado Hab. 5', { exact: true }).selectOption('ocupada');
+  const seccion5 = page.getByRole('region', { name: 'Vincular check-in existente a Hab. 5' });
+  await seccion5.getByLabel('Buscar check-in para Hab. 5').fill(String(crossCheckin));
+  await seccion5.getByRole('button', { name: new RegExp('Check-in #' + crossCheckin + ' ') }).click();
+  await page.getByLabel('Motivo para Hab. 5', { exact: true }).fill('Vínculo cruzado verificado');
   await page.getByLabel('Estado Hab. 9', { exact: true }).selectOption('ocupada');
-  await page.getByLabel('Check-in existente para Hab. 9', { exact: true }).selectOption(String(stay9));
-  const confirmacion = await page.locator('.inv-tablero-confirm').innerText();
-  comprobar(confirmacion.includes('Hab. de origen 9') && confirmacion.includes('reserva #' + stay9)
-    && confirmacion.includes('salida prevista') && !confirmacion.includes('Fixture'),
+  await page.getByRole('region', { name: 'Vincular check-in existente a Hab. 9' })
+    .getByRole('button', { name: new RegExp('Check-in #' + checkin9 + ' ') }).click();
+  const confirmacion = await page.getByRole('region', { name: 'Vincular check-in existente a Hab. 9' }).innerText();
+  comprobar(confirmacion.includes('Hab. 9') && confirmacion.includes('reserva #') && !confirmacion.includes('Fixture'),
     'Ocupada muestra el check-in por reserva y habitación de origen, sin datos del huésped');
   await page.getByLabel('Estado Hab. 1', { exact: true }).selectOption('lista');
   await page.getByLabel('Motivo para Hab. 1', { exact: true }).fill('Libre verificada');
@@ -132,6 +255,9 @@ try {
       (select count(*)::int from private.estadia_extensiones x where x.estadia_id=e.id) extensiones,
       (select count(*)::int from private.inventario_vinculaciones_iniciales v where v.estadia_id=e.id) vinculos
     from private.estadias e where e.id=$1`, [stay9]);
+  const crossAfter=await sql1(back,'select habitacion,monto,pago_hotel,fecha_cobro,noches from private.estadias where id=$1',[cross]);
+  comprobar(crossAfter.habitacion==='5' && ['monto','pago_hotel','fecha_cobro','noches'].every(k=>String(crossBefore[k])===String(crossAfter[k])),
+    'Hab. 5 vincula explícitamente check-in abierto de 104 y conserva fechas y pagos');
   comprobar(estados['1'] === 'lista' && estados['2'] === 'falta_limpiar'
     && estados['3'] === 'fuera_servicio' && estados['4'] === 'por_verificar'
     && estados['9'] === 'por_verificar' && cfg.vinculacion_inicial_cerrada && !cfg.habilitado,
@@ -165,6 +291,24 @@ try {
     && textoTarjeta9.includes('salida prevista'),
     'el inventario diario presenta la tarjeta de la reserva vinculada con sus fechas');
 
+  const linked5=page2.locator('.inv-tablero-room[aria-label="Habitación 5"]');
+  let dialogs=0;
+  const responderVinculo = async (dialog) => {
+    dialogs++;
+    if (dialogs===1) await dialog.accept('104');
+    else if (dialogs===2) await dialog.accept('Corrección verificada en persona');
+    else await dialog.accept();
+  };
+  page2.on('dialog', responderVinculo);
+  await linked5.getByRole('button', { name: 'Revisar y corregir vínculo' }).tap();
+  await page2.getByText('Vínculo corregido a Hab. 104. No se registró una salida.', { exact: true }).waitFor();
+  page2.off('dialog', responderVinculo);
+  const correctedCross=await sql1(back,'select habitacion,salio_en,monto,pago_hotel,noches from private.estadias where id=$1',[cross]);
+  const cleanedCross=await sql1(back,'select count(*)::int n from private.habitaciones_limpiezas where estadia_id=$1',[cross]);
+  comprobar(dialogs===3 && correctedCross.habitacion==='104' && correctedCross.salio_en===null && cleanedCross.n===0
+    && ['monto','pago_hotel','noches'].every(k=>String(crossBefore[k])===String(correctedCross[k])),
+    'móvil revisa y corrige vínculo activo explícitamente sin inventar checkout ni cambiar pagos');
+
   await page2.getByRole('button', { name: 'Agregar habitación', exact: true }).tap();
   await page2.getByLabel('Número o código de habitación', { exact: true }).fill('999');
   await page2.getByRole('button', { name: 'Agregar Por verificar', exact: true }).tap();
@@ -172,7 +316,10 @@ try {
   const stay999 = await crearEstadia(back, 'LEGACY-X', 95999, canal, categoria, hoy);
   await page2.getByRole('button', { name: 'Actualizar', exact: true }).click();
   await page2.getByLabel('Estado Hab. 999', { exact: true }).selectOption('ocupada');
-  await page2.getByLabel('Check-in existente para Hab. 999', { exact: true }).selectOption(String(stay999));
+  const checkin999 = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [stay999])).id;
+  const region999 = page2.getByRole('region', { name: 'Vincular check-in existente a Hab. 999' });
+  await region999.getByLabel('Buscar check-in para Hab. 999').fill(String(checkin999));
+  await region999.getByRole('button', { name: new RegExp('Check-in #' + checkin999 + ' ') }).click();
   await page2.getByLabel('Motivo para Hab. 999', { exact: true }).fill('Vínculo de cuarto nuevo');
   await page2.getByRole('button', { name: 'Guardar Ocupada', exact: true }).click();
   await page2.getByText('Hab. 999: check-in existente vinculado, sin crear otra reserva.', { exact: true }).waitFor();

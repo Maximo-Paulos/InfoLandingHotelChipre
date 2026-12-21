@@ -101,6 +101,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
       ? 'No hay una fecha de alta confiable; solo el dueño puede corregir.'
       : `Pasaron los ${edicionMin} minutos para recepción; solo el dueño puede corregir.`;
   const botonEdicion = (x, tipo) => {
+    if (!dueno) return null;
     const habilitado = puedeEditarReserva(x);
     const motivo = motivoBloqueoReserva(x);
     const editar = tipo === 'anotada' ? onEditarAnotada : onEditarReserva;
@@ -328,7 +329,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
                 ))}
               </div>
             )}
-            {historialCompleto && <Historial clave={clave} version={version} salir={salir} onCronologia={onCronologia} onEliminar={(f) => onEliminar({ tipo: f.tipo, ...f })} trabajando={trabajando} />}
+            {historialCompleto && <Historial clave={clave} version={version} salir={salir} onEditar={dueno ? (f) => f.tipo === 'anotada' ? onEditarAnotada?.(f) : onEditarReserva?.(f) : null} onCronologia={onCronologia} onEliminar={(f) => onEliminar({ tipo: f.tipo, ...f })} trabajando={trabajando} />}
             {enHistorial && vistaHistorial === 'repetidas' && (
               <>
                 <p className="sec-ayuda">Parecen la misma reserva cargada dos veces: la misma habitación usada el mismo día y, si se puede comparar, el mismo nombre. Mirá las dos y, si son la misma, tocá «Unificar»: queda una sola y no se pierde nada. Si no lo son, tocá «No son la misma».</p>

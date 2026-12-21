@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/inventario-tablero-estados-limpio": false,
-      "codex/inventario-estados-simple-qa": false
+      "codex/inventario-estados-simple-qa": false,
+      "codex/inventario-historial-checkins-hotfix": false
     }
   }
 }

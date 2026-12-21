@@ -201,7 +201,7 @@ export const adminInventarioTableroEstadoGuardar = (clave, id, estado, motivo) =
   rpc('admin_inventario_tablero_estado_guardar', { p_clave: clave, p_habitacion_id: id, p_estado: estado, p_motivo: motivo });
 export const adminInventarioTableroDatos = (clave) => rpc('admin_inventario_tablero_datos', { p_clave: clave });
 export const adminInventarioTableroConfigGuardar = (clave, cambios) =>
-  rpc('admin_inventario_tablero_config_guardar', { p_clave: clave, p_cambios: cambios });
+  rpc('admin_inventario_tablero_config_guardar_checkins', { p_clave: clave, p_cambios: cambios });
 export const operacionesHabitaciones = (clave) => rpc('operaciones_habitaciones', { p_clave: clave });
 export const operacionLimpiezaConfirmar = (clave, estadia, nota = null) =>
   rpc('operacion_habitacion_limpieza_confirmar', { p_clave: clave, p_estadia_id: estadia, p_nota: nota });
@@ -252,6 +252,19 @@ export const MENSAJES = {
   inventario_limpieza_pendiente: 'La habitación todavía requiere una salida confirmada y limpieza posterior. Recepción debe verificarla antes de continuar.',
   inventario_pendientes_sin_confirmar: 'Antes de activar, revisá y reconocé las habitaciones que seguirán “Por verificar”; no se podrán asignar ni entregar.',
   inventario_mantenimiento: 'La habitación tiene un bloqueo de mantenimiento para esas fechas.',
+  inventario_config_checkin_no_disponible: 'El check-in elegido cambió o ya no está activo. Actualizá y elegilo de nuevo.',
+  destino_estado: 'La habitación de destino no está disponible. Revisá su estado.',
+  destino_vinculado_activo: 'La habitación de destino ya tiene un vínculo físico activo.',
+  fechas_no_verificables: 'Faltan fechas verificables de la reserva.',
+  fechas_destino_no_verificables: 'Hay una reserva del destino con fechas incompletas.',
+  conflicto_salida_real: 'La estadía se cruza con una salida real registrada en el destino.',
+  conflicto_reserva_destino: 'Las fechas se cruzan con una reserva del destino.',
+  salida_real: 'Esta reserva tiene una salida real registrada y no puede ocupar hoy.',
+  sin_checkin_activo: 'La reserva ya no tiene un check-in activo.',
+  ya_vinculada: 'La reserva ya tiene un vínculo físico. Revisalo antes de cambiarlo.',
+  estadia_anulada: 'La reserva está anulada y no puede vincularse.',
+  mantenimiento: 'Hay un bloqueo de mantenimiento sin resolver en el destino.',
+  inventario_vinculo_activo_revisar: 'Esta reserva tiene un vínculo físico activo. Revisá el vínculo antes de corregir la habitación; no se cambió ni se registró una salida.',
   inventario_movimiento_requiere_operacion_owner: 'Con el inventario activo, el cambio de habitación se hace con «Mover habitación» desde Salidas. No se guardó ningún cambio.',
   inventario_cobertura_desconocida: 'No se puede verificar la disponibilidad fuera del período conciliado.',
   inventario_estado_desconocido: 'El estado de la habitación todavía no está confirmado.',
@@ -346,3 +359,20 @@ export const MENSAJES = {
 
 export const textoError = (e) => (e?.codigo ? MENSAJES[e.codigo] ?? e.codigo : 'No se pudo conectar. Revisá tu conexión e intentá de nuevo.');
 export const textoCodigo = (codigo) => MENSAJES[codigo] ?? 'No se pudo completar. Intentá de nuevo.';
+
+export const adminInventarioHistorialBuscar = (clave, habitacionId, buscar = '', offset = 0) =>
+  rpc('admin_inventario_tablero_historial_buscar', { p_clave: clave, p_habitacion_id: habitacionId, p_buscar: buscar, p_offset: offset, p_limit: 25 });
+
+export const adminReservaHabitacionHistoricaCorregir = (clave, id, habitacion, motivo) =>
+  rpc('admin_reserva_habitacion_historica_corregir', { p_clave: clave, p_id: id, p_habitacion: habitacion, p_motivo: motivo });
+
+export const adminInventarioVincularCheckinInicial = (clave, solicitud, checkin, estadia, destino, motivo) =>
+  rpc('admin_inventario_vincular_checkin_inicial', { p_clave: clave, p_solicitud: solicitud, p_checkin_id: checkin, p_estadia_id: estadia, p_habitacion_destino: destino, p_motivo: motivo });
+
+export const adminInventarioVinculoCorregir = (clave, solicitud, estadia, origen, registrada, destino, motivo) =>
+  rpc('admin_inventario_vinculo_corregir', { p_clave: clave, p_solicitud: solicitud, p_estadia_id: estadia, p_habitacion_origen: origen, p_habitacion_registrada: registrada, p_habitacion_destino: destino, p_motivo: motivo });
+
+export const adminCheckinsHistoricosBuscar = (clave, buscar, offset = 0) =>
+  rpc('admin_checkins_historicos_buscar', { p_clave: clave, p_buscar: buscar, p_offset: offset, p_limit: 25 });
+export const adminCheckinHabitacionHistoricaCorregir = (clave, checkinId, anterior, habitacion, motivo) =>
+  rpc('admin_checkin_habitacion_historica_corregir', { p_clave: clave, p_checkin_id: checkinId, p_anterior: anterior, p_habitacion: habitacion, p_motivo: motivo });

@@ -8,9 +8,13 @@ permissions:
 jobs:
   concurrency:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '17']
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: synthetic_fixture_password
@@ -31,3 +35,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/test-inventario-concurrencia-postgres.sh
+      - run: createdb chipre_inventory_hotfix_qa
+      - run: PGDATABASE=chipre_inventory_hotfix_qa bash scripts/test-inventario-hotfix-postgres.sh
