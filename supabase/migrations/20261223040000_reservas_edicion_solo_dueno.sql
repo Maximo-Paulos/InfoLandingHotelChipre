@@ -84,7 +84,8 @@ begin
            noches = (v ->> 'noches')::int, canal_id = (v ->> 'canal')::int, categoria_id = (v ->> 'categoria')::int,
            huespedes_esperados = (v ->> 'huespedes')::int,
            editado_en = now(), editado_por = p_quien where id = p_id;
-    update private.checkins set habitacion = v ->> 'habitacion', medio_pago_id = (v ->> 'medio')::int where estadia_id = p_id;
+    -- La edición genérica no corrige habitaciones: preservar la evidencia de cada check-in.
+    update private.checkins set medio_pago_id = (v ->> 'medio')::int where estadia_id = p_id;
     if e.salio_en is null and (v ->> 'huespedes')::int > e.huespedes_esperados and private.estadia_abierta(p_id) then
       -- El dueño sube la cantidad de huéspedes de una reserva ya completa: vuelve a estar abierta y recepción la ve de nuevo.
       update private.estadias set reabierta_en = now() where id = p_id;
