@@ -369,5 +369,5 @@ export const adminReservaHabitacionHistoricaCorregir = (clave, id, habitacion, m
 export const adminInventarioVincularCheckinInicial = (clave, solicitud, checkin, estadia, destino, motivo) =>
   rpc('admin_inventario_vincular_checkin_inicial', { p_clave: clave, p_solicitud: solicitud, p_checkin_id: checkin, p_estadia_id: estadia, p_habitacion_destino: destino, p_motivo: motivo });
 
-export const adminInventarioVinculoCorregir = (clave, solicitud, estadia, origen, destino, motivo) =>
-  rpc('admin_inventario_vinculo_corregir', { p_clave: clave, p_solicitud: solicitud, p_estadia_id: estadia, p_habitacion_origen: origen, p_habitacion_destino: destino, p_motivo: motivo });
+export const adminInventarioVinculoCorregir = (clave, solicitud, estadia, origen, registrada, destino, motivo) =>
+  rpc('admin_inventario_vinculo_corregir', { p_clave: clave, p_solicitud: solicitud, p_estadia_id: estadia, p_habitacion_origen: origen, p_habitacion_registrada: registrada, p_habitacion_destino: destino, p_motivo: motivo });

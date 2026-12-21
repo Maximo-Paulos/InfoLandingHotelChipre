@@ -48,8 +48,17 @@ try {
     'la corrección ordinaria no cambia silenciosamente un vínculo físico activo');
   await b.sql("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (87522,'{}'::jsonb,'{}'::jsonb,'Q51',$1)",[activa]);
   await b.exec("insert into private.habitaciones_fisicas(habitacion,estado_operativo,creado_por,actualizado_por) values ('Q53','por_verificar','Fixture','Fixture')");
+  await b.sql("update private.estadias set habitacion='Q99' where id=$1",[activa]);
+  const mismatchBoard=await b.llamar('admin_inventario_tablero_datos',{p_clave:CLAVE_ADMIN});
+  const mismatch=mismatchBoard.vinculadas?.find(x=>Number(x.estadia_id)===Number(activa));
+  const reconcile=await b.llamar('admin_inventario_vinculo_corregir',{
+    p_clave:token,p_solicitud:'a56b2fb3-f0c3-4822-9a3e-000000000055',p_estadia_id:activa,
+    p_habitacion_origen:'Q51',p_habitacion_registrada:'Q99',p_habitacion_destino:'Q51',p_motivo:'Corregir dato inconsistente'});
+  ok(mismatch?.habitacion==='Q51' && mismatch?.habitacion_reserva==='Q99' && reconcile.ok
+    && (await one('select habitacion from private.estadias where id=$1',[activa])).habitacion==='Q51',
+    'el tablero muestra el vínculo físico y permite corregir explícitamente un texto contradictorio');
   const moveArgs={p_clave:token,p_solicitud:'a56b2fb3-f0c3-4822-9a3e-000000000053',
-    p_estadia_id:activa,p_habitacion_origen:'Q51',p_habitacion_destino:'Q53',p_motivo:'Corregir vínculo verificado'};
+    p_estadia_id:activa,p_habitacion_origen:'Q51',p_habitacion_registrada:'Q51',p_habitacion_destino:'Q53',p_motivo:'Corregir vínculo verificado'};
   const deniedMove=await b.llamar('admin_inventario_vinculo_corregir',{...moveArgs,p_clave:CLAVE_RECEPCION});
   const beforeMove=await one('select monto,pago_hotel,salio_en,noches from private.estadias where id=$1',[activa]);
   const moved=await b.llamar('admin_inventario_vinculo_corregir',moveArgs);

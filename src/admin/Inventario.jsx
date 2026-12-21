@@ -205,7 +205,7 @@ function Tablero({ clave, salir }) {
     if (!solicitud || motivo.trim().length < 5) { setError('Escribí un motivo de al menos 5 caracteres.'); return; }
     setGuardando(true); setError(''); setMensaje('');
     try {
-      const r = await adminInventarioVinculoCorregir(clave, solicitud, stay.estadia_id, room.habitacion, destino.trim(), motivo.trim());
+      const r = await adminInventarioVinculoCorregir(clave, solicitud, stay.estadia_id, room.habitacion, stay.habitacion_reserva ?? null, destino.trim(), motivo.trim());
       if (!r?.ok) { setError(textoCodigo(r?.error) || 'No se pudo corregir el vínculo. Revisá y actualizá.'); return; }
       await cargar();
       setMensaje(`Vínculo corregido a Hab. ${r.habitacion}. No se registró una salida.`);
@@ -329,13 +329,14 @@ function Tablero({ clave, salir }) {
                     {f.detalle && <p className="inv-tablero-detail">{f.detalle}</p>}
                     {f.conflicto && <p className="ed-error inv-tablero-inline-error" role="alert">No se puede cambiar el estado hasta revisar el vínculo existente.</p>}
                     {f.conflicto && datos?.piloto_apagado && f.activos.map((stay) => <div className="inv-tablero-reserva" key={stay.estadia_id}>
-                      <span>Reserva #{stay.estadia_id} · vínculo activo que requiere revisión</span>
+                      <span>Reserva #{stay.estadia_id} · vínculo activo que requiere revisión{claveHabitacion(stay.habitacion_reserva) !== claveHabitacion(room.habitacion) ? ` · reserva: Hab. ${stay.habitacion_reserva || 'sin dato'}` : ''}</span>
                       <button type="button" className="btn mini claro" disabled={guardando}
                         onClick={() => revisarVinculo(room, stay)}>Revisar y corregir este vínculo</button>
                     </div>)}
                     {active && f.activos.length === 1 && <div className="inv-tablero-reserva" aria-label={`Reserva vinculada a Hab. ${room.habitacion}`}>
                       <strong>Reserva #{f.activos[0].estadia_id}</strong>
                       <span>Ingreso {fechaDia(f.activos[0].llegada)} · salida prevista {fechaDia(f.activos[0].salida_prevista)}</span>
+                      {claveHabitacion(f.activos[0].habitacion_reserva) !== claveHabitacion(room.habitacion) && <span>La reserva registra Hab. {f.activos[0].habitacion_reserva || 'sin dato'}; revisá la diferencia con el vínculo físico.</span>}
                       {!datos?.piloto_apagado ? null : <button type="button" className="btn mini claro" disabled={guardando}
                         onClick={() => revisarVinculo(room, f.activos[0])}>Revisar y corregir vínculo</button>}
                     </div>}
