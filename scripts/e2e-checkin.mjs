@@ -1724,8 +1724,11 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
       (select array_agg(c.id order by c.id)::text from private.checkins c where c.estadia_id=e.id) as checkins
     from private.estadias e where e.id=$1`, [origen.id]);
 
+  await back.sql("insert into private.usuarios(alias,rol,hash_clave) values('Dueño alternativo móvil','admin',extensions.crypt($1,extensions.gen_salt('bf')))", ['owner-mobile-test-123']);
   const dueno = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await entrarAdmin(dueno.page, '#/recepcion');
+  await dueno.page.goto(BASE + '#/recepcion');
+  await dueno.page.locator('input[name=clave]').fill('owner-mobile-test-123');
+  await dueno.page.getByRole('button', { name: 'Entrar' }).click();
   await dueno.page.getByRole('heading', { name: 'Reservas' }).waitFor();
   await dueno.page.getByRole('tab', { name: /En estadía/ }).tap();
   const fila = dueno.page.locator('.pp-card', { hasText: '105' });
