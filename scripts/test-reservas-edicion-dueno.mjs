@@ -9,8 +9,11 @@ const one=async(q,p=[]) => (await b.sql(q,p))[0];
 const owner='admin-equipo-test-123';
 try {
   await b.exec(fs.readFileSync(new URL('../supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql',import.meta.url),'utf8'));
+  await b.exec(fs.readFileSync(new URL('../supabase/migrations/20261223050000_reservas_correccion_historica.sql',import.meta.url),'utf8'));
   await b.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
   await b.sql("insert into private.usuarios(alias,rol,hash_clave) values('Dueño alternativo','admin',extensions.crypt($1,extensions.gen_salt('bf')))",[owner]);
+  const token='sd_'+'a'.repeat(64);
+  await b.sql("insert into private.sesiones(token_hash,rol,usuario_id,vence) select encode(extensions.digest($1,'sha256'),'hex'),'admin',id,now()+interval '1 day' from private.usuarios where alias='Dueño alternativo'",[token]);
   const hoy=(await one("select to_char((now() at time zone 'America/Argentina/Buenos_Aires')::date,'YYYY-MM-DD') d")).d;
   const canal=(await one("select id from private.catalogo where tipo='canal' and nombre='Directo' limit 1")).id;
   const categoria=(await one("select id from private.catalogo where tipo='categoria' and nombre='Doble' limit 1")).id;
@@ -22,18 +25,42 @@ try {
   const args=(id,clave,monto=1000) => ({p_clave:clave,p_id:id,p_habitacion:id===activa?'Q51':'Q52',
     p_monto:monto,p_moneda:'ARS',p_medio_pago:2,p_fecha:hoy,p_pago_hotel:1000,p_fecha_sena:null,
     p_noches:2,p_canal:canal,p_categoria:categoria,p_huespedes:1});
+  await b.sql("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (87521,'{}'::jsonb,'{}'::jsonb,'Q52',$1)",[cerrada]);
+  const room=(await one("insert into private.habitaciones_fisicas(habitacion,estado_operativo,creado_por,actualizado_por) values ('Q52','lista','Fixture','Fixture') returning id")).id;
+  await b.sql(`insert into private.inventario_vinculaciones_iniciales(solicitud,estadia_id,habitacion_id,habitacion_anterior,habitacion_nueva,actor,motivo)
+    values ('a56b2fb3-f0c3-4822-9a3e-000000000052',$1,$2,'Q52','Q52','Fixture','Vínculo sintético')`,[cerrada,room]);
+  await b.sql(`insert into private.habitaciones_limpiezas(habitacion_id,estadia_id,salida_verificada_en,limpiada_en,limpiada_por)
+    select $1,id,salio_en,now(),'Fixture' from private.estadias where id=$2`,[room,cerrada]);
   const denied=await b.llamar('recepcion_estadia_editar',args(activa,CLAVE_RECEPCION,1100));
   const roomDenied=await b.llamar('recepcion_estadia_habitacion_corregir',{p_clave:CLAVE_RECEPCION,p_id:activa,p_habitacion:'Q53'});
   ok(denied.error==='sin_permiso' && roomDenied.error==='sin_permiso',
     'Recepción no edita ni corrige cuarto de reserva existente por RPC');
   const openEdit=await b.llamar('recepcion_estadia_editar',args(activa,owner,1100));
   const before=await one('select salio_en,reabierta_en,habitacion from private.estadias where id=$1',[cerrada]);
-  const closedEdit=await b.llamar('recepcion_estadia_editar',args(cerrada,owner,1100));
+  const closedEdit=await b.llamar('recepcion_estadia_editar',{...args(cerrada,owner,1100),p_huespedes:2});
   const after=await one('select salio_en,reabierta_en,habitacion,monto from private.estadias where id=$1',[cerrada]);
   ok(openEdit.ok && closedEdit.ok && Number(after.monto)===1100,
     'otro usuario con rol Dueño edita reservas abierta y con salida');
   ok(String(before.salio_en)===String(after.salio_en) && String(before.reabierta_en)===String(after.reabierta_en)
     && before.habitacion===after.habitacion,'editar reserva histórica conserva salida y no reabre');
+  const histDenied=await b.llamar('admin_reserva_habitacion_historica_corregir',
+    {p_clave:CLAVE_RECEPCION,p_id:cerrada,p_habitacion:'Q59',p_motivo:'Corrección sintética'});
+  const histBefore=await one(`select e.habitacion,e.salio_en,e.pago_hotel,e.monto,
+    (select habitacion from private.checkins where estadia_id=e.id limit 1) checkin,
+    (select habitacion_id from private.habitaciones_limpiezas where estadia_id=e.id limit 1) limpieza
+    from private.estadias e where e.id=$1`,[cerrada]);
+  const corrected=await b.llamar('admin_reserva_habitacion_historica_corregir',
+    {p_clave:token,p_id:cerrada,p_habitacion:'Q59',p_motivo:'Corrección sintética'});
+  const histAfter=await one(`select e.habitacion,e.salio_en,e.pago_hotel,e.monto,
+    (select habitacion from private.checkins where estadia_id=e.id limit 1) checkin,
+    (select habitacion_id from private.habitaciones_limpiezas where estadia_id=e.id limit 1) limpieza
+    from private.estadias e where e.id=$1`,[cerrada]);
+  const history=await b.llamar('admin_reservas_historial',{p_clave:token,p_buscar:'Q59'});
+  const row=history.reservas?.find(x=>Number(x.id)===Number(cerrada) && x.tipo==='estadia');
+  ok(!histDenied.ok && corrected.ok && row?.habitacion==='Q59' && row?.habitacion_operativa==='Q52',
+    'Dueño alternativo corrige y consulta etiqueta histórica; Recepción queda rechazada');
+  ok(['habitacion','salio_en','pago_hotel','monto','checkin','limpieza'].every(k=>String(histBefore[k])===String(histAfter[k])),
+    'corrección histórica preserva cuarto operativo, checkout, pagos, check-in y evidencia de limpieza');
   const anotada={p_titular:'Sintético',p_ingreso:hoy,p_habitacion:'Q54',p_noches:1,p_categoria:categoria,p_canal:canal,
     p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null};
   const creada=await b.llamar('recepcion_anotada_guardar',{p_clave:CLAVE_RECEPCION,p_id:null,...anotada});
