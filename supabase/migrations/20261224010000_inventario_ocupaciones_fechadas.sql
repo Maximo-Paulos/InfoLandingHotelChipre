@@ -8,9 +8,13 @@ create table private.inventario_ocupaciones_fechadas (
   hasta date not null check (hasta > desde),
   version integer not null default 1,
   limpiada_en timestamptz,
+  anulada_en timestamptz,
+  terminada_en timestamptz,
   estadia_id bigint unique references private.estadias(id),
   reserva_preparada_id bigint unique references private.estadias(id),
-  check (limpiada_en is null or estadia_id is null)
+  check (limpiada_en is null or estadia_id is null),
+  check (anulada_en is null or (terminada_en is null and limpiada_en is null and estadia_id is null)),
+  check (terminada_en is null or estadia_id is null)
 );
 create index inventario_ocupaciones_fechadas_room on private.inventario_ocupaciones_fechadas(habitacion_id,desde);
 alter table private.inventario_ocupaciones_fechadas enable row level security;
@@ -35,11 +39,12 @@ create function private.inventario_ocupacion_impedimento(
   select case
     when exists(select 1 from private.inventario_ocupaciones_fechadas o
       where o.habitacion_id=p_room and o.estadia_id is null
+        and o.terminada_en is null
         and (p_desde is null or p_desde<o.hasta) and (p_hasta is null or o.desde<p_hasta)
-        and o.limpiada_en is null)
+        and o.limpiada_en is null and o.anulada_en is null)
       then 'inventario_ocupada_por_fechas'
     when p_ingreso and exists(select 1 from private.inventario_ocupaciones_fechadas o
-      where o.habitacion_id=p_room and o.estadia_id is null and o.limpiada_en is null
+      where o.habitacion_id=p_room and o.estadia_id is null and o.limpiada_en is null and o.anulada_en is null
         and o.desde<=(p_ahora at time zone 'America/Argentina/Buenos_Aires')::date)
       then 'inventario_ocupacion_limpieza_pendiente'
   end
@@ -56,9 +61,13 @@ begin
     'ocupaciones',(select coalesce(json_agg(json_build_object(
       'id',o.id,'habitacion_id',o.habitacion_id,'desde',o.desde,'hasta',o.hasta,'version',o.version,
       'reserva_preparada_id',(select e.id from private.estadias e where e.id=o.reserva_preparada_id and e.anulada_en is null),
-      'estado',private.inventario_ocupacion_estado(o.desde,o.hasta,now())
+      'terminada_en',o.terminada_en,
+      'reserva_preparada_abierta',exists(select 1 from private.estadias e
+        where e.id=o.reserva_preparada_id and e.anulada_en is null and e.salio_en is null),
+      'estado',case when o.terminada_en is not null then 'falta_limpiar'
+        else private.inventario_ocupacion_estado(o.desde,o.hasta,now()) end
     ) order by o.desde,o.id),'[]'::json) from private.inventario_ocupaciones_fechadas o
-    where o.estadia_id is null and o.limpiada_en is null));
+    where o.estadia_id is null and o.limpiada_en is null and o.anulada_en is null));
 end;
 $lectura$;
 
@@ -78,7 +87,7 @@ begin
   actor:=private.actor(p_clave);
   if coalesce(actor->>'rol','')<>'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
   alias:=coalesce(nullif(actor->>'alias',''),'Dueño');
-  if p_accion is null or p_accion not in ('crear','extender','limpiar','vincular')
+  if p_accion is null or p_accion not in ('crear','extender','limpiar','vincular','corregir','anular','terminar')
     or length(motivo) not between 5 and 300 or motivo ~ '[[:cntrl:]]' then
     return json_build_object('ok',false,'error','datos_invalidos');
   end if;
@@ -94,13 +103,34 @@ begin
   if not found then return json_build_object('ok',false,'error','habitacion_no_existe'); end if;
   if p_accion<>'crear' then
     select * into anterior from private.inventario_ocupaciones_fechadas where id=p_id and habitacion_id=h.id for update;
-    if not found or anterior.version is distinct from p_version or anterior.limpiada_en is not null or anterior.estadia_id is not null then
+    if not found or anterior.version is distinct from p_version or anterior.limpiada_en is not null or anterior.estadia_id is not null or anterior.anulada_en is not null then
       return json_build_object('ok',false,'error','inventario_config_cambio_concurrente');
     end if;
   end if;
 
-  if p_accion='limpiar' then
-    if now()<private.inventario_ocupacion_fin(anterior.hasta) then
+  if p_accion in ('corregir','anular') and anterior.desde<=hoy then
+    return json_build_object('ok',false,'error','inventario_ocupacion_ya_empezo');
+  end if;
+  if p_accion in ('corregir','anular','terminar') and exists(select 1 from private.estadias e
+    where e.id=anterior.reserva_preparada_id and e.anulada_en is null
+      and (p_accion<>'terminar' or e.salio_en is null)) then
+    return json_build_object('ok',false,'error','inventario_ocupacion_reserva_conservar');
+  end if;
+  if anterior.terminada_en is not null and p_accion<>'limpiar' then
+    return json_build_object('ok',false,'error','inventario_ocupacion_ya_terminada');
+  end if;
+
+  if p_accion='anular' then
+    update private.inventario_ocupaciones_fechadas set anulada_en=now(),version=version+1
+      where id=anterior.id returning * into nuevo;
+  elsif p_accion='terminar' then
+    if anterior.desde>hoy or now()>=private.inventario_ocupacion_fin(anterior.hasta) then
+      return json_build_object('ok',false,'error','inventario_ocupacion_no_en_curso');
+    end if;
+    update private.inventario_ocupaciones_fechadas set terminada_en=now(),version=version+1
+      where id=anterior.id returning * into nuevo;
+  elsif p_accion='limpiar' then
+    if anterior.terminada_en is null and now()<private.inventario_ocupacion_fin(anterior.hasta) then
       return json_build_object('ok',false,'error','inventario_ocupacion_no_vencida');
     end if;
     update private.inventario_ocupaciones_fechadas set limpiada_en=now(),version=version+1
@@ -108,7 +138,7 @@ begin
     -- An explicitly cleaned Por verificar room is ready. Preserve any other block.
     if h.estado_operativo='por_verificar' and not exists(
       select 1 from private.inventario_ocupaciones_fechadas o where o.habitacion_id=h.id
-        and o.limpiada_en is null and o.estadia_id is null and o.desde<=hoy
+        and o.limpiada_en is null and o.anulada_en is null and o.estadia_id is null and o.desde<=hoy
     ) then
       update private.habitaciones_fisicas set estado_operativo='lista',estado_desde=now(),estado_por=alias,
         actualizado=now(),actualizado_por=alias where id=h.id;
@@ -145,21 +175,22 @@ begin
       d:=least(anterior.desde,coalesce(private.estadia_llegada(candidata.id),anterior.desde));
       fin:=greatest(anterior.hasta,private.estadia_salida(candidata.id));
     else
-      d:=case when p_accion='crear' then p_desde else anterior.desde end;
+      d:=case when p_accion in ('crear','corregir') then p_desde else anterior.desde end;
       fin:=p_hasta;
       if d is null or fin is null or not isfinite(d) or not isfinite(fin) then
         return json_build_object('ok',false,'error','inventario_ocupacion_fechas_invalidas');
       end if;
       if fin<=d or fin-d>730
-        or (p_accion='crear' and (d<hoy or h.estado_operativo in ('falta_limpiar','ocupada')))
+        or (p_accion in ('crear','corregir') and (d<hoy or h.estado_operativo in ('falta_limpiar','ocupada')))
         or (p_accion='extender' and (fin<=anterior.hasta or fin<=hoy)) then
         return json_build_object('ok',false,'error','inventario_ocupacion_fechas_invalidas');
       end if;
     end if;
 
     if exists(select 1 from private.inventario_ocupaciones_fechadas o
-      where o.habitacion_id=h.id and o.id is distinct from anterior.id and o.estadia_id is null and o.limpiada_en is null
-        and (o.desde<fin and d<o.hasta or o.desde<=hoy and private.inventario_ocupacion_fin(o.hasta)<=now())) then
+      where o.habitacion_id=h.id and o.id is distinct from anterior.id and o.estadia_id is null and o.limpiada_en is null and o.anulada_en is null
+        and (o.terminada_en is null and o.desde<fin and d<o.hasta
+          or o.desde<=hoy and (o.terminada_en is not null or private.inventario_ocupacion_fin(o.hasta)<=now()))) then
       return json_build_object('ok',false,'error','inventario_ocupacion_conflicto');
     end if;
     if exists(select 1 from private.reservas_anotadas a
@@ -178,8 +209,8 @@ begin
     if p_accion='crear' then
       insert into private.inventario_ocupaciones_fechadas(habitacion_id,desde,hasta)
         values(h.id,d,fin) returning * into nuevo;
-    elsif p_accion='extender' then
-      update private.inventario_ocupaciones_fechadas set hasta=fin,version=version+1 where id=anterior.id returning * into nuevo;
+    elsif p_accion in ('extender','corregir') then
+      update private.inventario_ocupaciones_fechadas set desde=d,hasta=fin,version=version+1 where id=anterior.id returning * into nuevo;
     else
       update private.inventario_ocupaciones_fechadas set estadia_id=candidata.id,version=version+1
         where id=anterior.id returning * into nuevo;
@@ -262,12 +293,12 @@ begin
   end if;
   if preparada is not null and exists(
     select 1 from private.inventario_ocupaciones_fechadas o where o.reserva_preparada_id=preparada
-      and o.habitacion_id=room_id and o.estadia_id is null and o.limpiada_en is null
-      and o.desde<=hoy and now()<private.inventario_ocupacion_fin(o.hasta)
+      and o.habitacion_id=room_id and o.estadia_id is null and o.limpiada_en is null and o.anulada_en is null
+      and o.terminada_en is null and o.desde<=hoy and now()<private.inventario_ocupacion_fin(o.hasta)
       and d>=o.desde and fin<=o.hasta and not exists(
         select 1 from private.inventario_ocupaciones_fechadas otra
-        where otra.habitacion_id=o.habitacion_id and otra.id<>o.id and otra.estadia_id is null and otra.limpiada_en is null
-          and otra.desde<=hoy and private.inventario_ocupacion_fin(otra.hasta)<=now()
+        where otra.habitacion_id=o.habitacion_id and otra.id<>o.id and otra.estadia_id is null and otra.limpiada_en is null and otra.anulada_en is null
+          and otra.desde<=hoy and (otra.terminada_en is not null or private.inventario_ocupacion_fin(otra.hasta)<=now())
       )
   ) then
     -- The exception is for this range only. Honor blocks added after preparation.
@@ -297,7 +328,7 @@ begin
   if new.estado_operativo is distinct from old.estado_operativo
     and new.estado_operativo in ('lista','ocupada','falta_limpiar')
     and exists(select 1 from private.inventario_ocupaciones_fechadas o
-      where o.habitacion_id=new.id and o.estadia_id is null and o.limpiada_en is null
+      where o.habitacion_id=new.id and o.estadia_id is null and o.limpiada_en is null and o.anulada_en is null
         and o.desde<=(now() at time zone 'America/Argentina/Buenos_Aires')::date) then
     raise exception using errcode='P0001',message='inventario_ocupada_por_fechas';
   end if;
@@ -335,7 +366,7 @@ begin
     return json_build_object('ok',false,'error','inventario_reintentar_actividad');
   end;
   select * into o from private.inventario_ocupaciones_fechadas where id=p_id for update;
-  if not found or o.version is distinct from p_version or o.estadia_id is not null or o.limpiada_en is not null then
+  if not found or o.version is distinct from p_version or o.estadia_id is not null or o.limpiada_en is not null or o.anulada_en is not null or o.terminada_en is not null then
     return json_build_object('ok',false,'error','inventario_config_cambio_concurrente');
   end if;
   if o.desde>hoy or now()>=private.inventario_ocupacion_fin(o.hasta) then
@@ -350,8 +381,8 @@ begin
     return json_build_object('ok',false,'error','inventario_mantenimiento_abierto');
   end if;
   if exists(select 1 from private.inventario_ocupaciones_fechadas otra
-    where otra.habitacion_id=h.id and otra.id<>o.id and otra.estadia_id is null and otra.limpiada_en is null
-      and otra.desde<=hoy and private.inventario_ocupacion_fin(otra.hasta)<=now()) then
+    where otra.habitacion_id=h.id and otra.id<>o.id and otra.estadia_id is null and otra.limpiada_en is null and otra.anulada_en is null
+      and otra.desde<=hoy and (otra.terminada_en is not null or private.inventario_ocupacion_fin(otra.hasta)<=now())) then
     return json_build_object('ok',false,'error','inventario_ocupacion_limpieza_pendiente');
   end if;
   noches:=(p_formulario->>'noches')::int;
