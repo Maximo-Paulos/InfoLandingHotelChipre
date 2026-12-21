@@ -92,12 +92,14 @@ try {
     'Dueño alternativo corrige y consulta etiqueta histórica; Recepción queda rechazada');
   ok(['habitacion','salio_en','pago_hotel','monto','checkin','limpieza'].every(k=>String(histBefore[k])===String(histAfter[k])),
     'corrección histórica preserva cuarto operativo, checkout, pagos, check-in y evidencia de limpieza');
+  const correctedBlank=(await one("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (87523,'{}'::jsonb,'{}'::jsonb,null,$1) returning id",[cerrada])).id;
   const picker=await b.llamar('admin_inventario_tablero_historial_buscar',
     {p_clave:CLAVE_ADMIN,p_habitacion_id:room,p_buscar:'Q59',p_offset:0,p_limit:25});
   const pickerRow=picker.rows?.find(x=>Number(x.checkin_id)===Number(linkedCheckin));
   const board=await b.llamar('admin_inventario_tablero_datos',{p_clave:CLAVE_ADMIN});
   const physical=board.vinculadas?.find(x=>Number(x.estadia_id)===Number(cerrada));
-  ok(pickerRow?.habitacion_origen==='Q59' && pickerRow?.habitacion_operativa==='Q52'
+  ok(picker.rows?.some(x=>Number(x.checkin_id)===Number(correctedBlank) && x.habitacion_origen==='Q59' && x.habitacion_operativa==null)
+    && pickerRow?.habitacion_origen==='Q59' && pickerRow?.habitacion_operativa==='Q52'
     && pickerRow?.motivo_no_vinculable==='salida_real'
     && physical?.habitacion==='Q52' && physical?.limpiada_en,
     'búsqueda muestra corrección histórica y cuarto operativo; tablero conserva evidencia de limpieza');
