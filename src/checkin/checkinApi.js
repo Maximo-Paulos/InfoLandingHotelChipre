@@ -346,3 +346,6 @@ export const MENSAJES = {
 
 export const textoError = (e) => (e?.codigo ? MENSAJES[e.codigo] ?? e.codigo : 'No se pudo conectar. Revisá tu conexión e intentá de nuevo.');
 export const textoCodigo = (codigo) => MENSAJES[codigo] ?? 'No se pudo completar. Intentá de nuevo.';
+
+export const adminInventarioHistorialBuscar = (clave, habitacionId, buscar = '', offset = 0) =>
+  rpc('admin_inventario_tablero_historial_buscar', { p_clave: clave, p_habitacion_id: habitacionId, p_buscar: buscar, p_offset: offset, p_limit: 25 });

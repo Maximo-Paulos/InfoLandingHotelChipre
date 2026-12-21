@@ -1,4 +1,4 @@
--- Owner-only, paginated inventory check-in search and explicit historical room correction.
+-- Owner-only, paginated inventory check-in search and explicit initial room linking.
 -- This migration only creates/replaces RPCs; it does not update room, reservation, check-in or flag rows.
 begin;
 
@@ -35,7 +35,7 @@ begin
   if cfg.vinculacion_inicial_cerrada and h.estado_operativo<>'por_verificar' then
     return 'inventario_cerrado';
   end if;
-  if h.estado_operativo not in ('por_verificar','lista') then return 'destino_estado'; end if;
+  if cfg.vinculacion_inicial_cerrada and h.estado_operativo<>'por_verificar' then return 'destino_estado'; end if;
 
   -- Only an explicit, active physical link is proof that the target room is occupied.
   -- Legacy room text on another check-in is not treated as a physical link.
@@ -105,80 +105,34 @@ begin
   if coalesce((actor->>'dueno')::boolean,false) is not true then
     return json_build_object('ok',false,'error','sin_permiso');
   end if;
-  if p_offset is null or p_offset<0 or p_offset>1000000 or p_limit is null or p_limit<1 or p_limit>50 then
+  if p_offset is null or p_offset<0 or p_limit is null or p_limit<1 or p_limit>50 then
     return json_build_object('ok',false,'error','paginacion_invalida');
   end if;
   if not exists(select 1 from private.habitaciones_fisicas h where h.id=p_habitacion_id) then
     return json_build_object('ok',false,'error','habitacion_no_existe');
   end if;
 
-  with stay_rows as (
-    select
-      e.id as estadia_id,
-      e.numero::text as numero,
-      coalesce(nullif(btrim(e.habitacion),''),min(nullif(btrim(c.habitacion),''))) as habitacion_origen,
-      e.salio_en,
-      e.anulada_en,
-      private.estadia_llegada(e.id) as llegada,
-      private.estadia_salida(e.id) as salida_prevista,
-      array_agg(c.id order by c.id) as checkin_ids,
-      count(c.id)::int as checkins_total,
-      count(c.id) filter(where c.quitado_en is null)::int as checkins_activos
-    from private.estadias e
-    join private.checkins c on c.estadia_id=e.id
-    group by e.id,e.numero,e.habitacion,e.salio_en,e.anulada_en
-  ), orphan_rows as (
-    select
-      null::bigint as estadia_id,
-      null::text as numero,
-      nullif(btrim(c.habitacion),'') as habitacion_origen,
-      null::timestamptz as salio_en,
-      null::timestamptz as anulada_en,
-      null::date as llegada,
-      null::date as salida_prevista,
-      array[c.id]::bigint[] as checkin_ids,
-      1::int as checkins_total,
-      case when c.quitado_en is null then 1 else 0 end::int as checkins_activos
+  with filtered as (
+    select c.id as checkin_id, c.estadia_id, c.habitacion as habitacion_origen,
+      c.quitado_en, e.numero::text as numero, e.salio_en, e.anulada_en,
+      private.estadia_llegada(e.id) as llegada, private.estadia_salida(e.id) as salida_prevista
     from private.checkins c
-    where c.estadia_id is null and nullif(btrim(c.habitacion),'') is not null
-  ), all_rows as (
-    select * from stay_rows
-    union all
-    select * from orphan_rows
-  ), filtered as (
-    select *
-    from all_rows r
-    where r.habitacion_origen is not null and btrim(r.habitacion_origen)<>''
+    left join private.estadias e on e.id=c.estadia_id
+    where nullif(btrim(c.habitacion),'') is not null
       and (q='' or position(lower(q) in lower(concat_ws(' ',
-        r.estadia_id::text,r.numero,r.habitacion_origen,array_to_string(r.checkin_ids,' ')
-      )))>0)
-  ), total as (
-    select count(*)::int as n from filtered
-  ), page as (
-    select r.*,
-      (select count(*)::int from private.inventario_vinculaciones_iniciales v where v.estadia_id=r.estadia_id) as vinculos,
-      (select h.habitacion from private.inventario_vinculaciones_iniciales v
-       join private.habitaciones_fisicas h on h.id=v.habitacion_id
-       where v.estadia_id=r.estadia_id order by v.vinculado_en desc limit 1) as habitacion_vinculada
-    from filtered r
-    order by r.estadia_id nulls last,r.checkin_ids[1]
-    limit p_limit offset p_offset
-  )
-  select total.n,
-    coalesce((select json_agg(json_build_object(
-      'estadia_id',page.estadia_id,'numero',page.numero,
-      'habitacion_origen',page.habitacion_origen,'checkin_ids',page.checkin_ids,
-      'checkins_total',page.checkins_total,'checkins_activos',page.checkins_activos,
-      'llegada',page.llegada,'salida_prevista',page.salida_prevista,'salio_en',page.salio_en,
-      'anulada',page.anulada_en is not null,
-      'vinculada',page.vinculos>0,'habitacion_vinculada',page.habitacion_vinculada,
-      'puede_vincular',page.estadia_id is not null
-        and private.inventario_tablero_checkin_elegibilidad(page.estadia_id,p_habitacion_id) is null,
-      'motivo_no_vinculable',case when page.estadia_id is null then 'sin_estadia'
-        else private.inventario_tablero_checkin_elegibilidad(page.estadia_id,p_habitacion_id) end
-    ) order by page.estadia_id nulls last,page.checkin_ids[1]) from page),'[]'::json)
-  into v_total,v_rows
-  from total;
+        c.id::text,c.estadia_id::text,e.numero::text,c.habitacion)))>0)
+  ), total as (select count(*)::int as n from filtered),
+  page as (select * from filtered order by checkin_id limit p_limit offset p_offset)
+  select total.n,coalesce((select json_agg(json_build_object(
+    'checkin_id',p.checkin_id,'estadia_id',p.estadia_id,'numero',p.numero,
+    'habitacion_origen',p.habitacion_origen,'llegada',p.llegada,
+    'salida_prevista',p.salida_prevista,'salio_en',p.salio_en,
+    'motivo_no_vinculable',case when p.quitado_en is not null then 'checkin_quitado'
+      else private.inventario_tablero_checkin_elegibilidad(p.estadia_id,p_habitacion_id) end,
+    'puede_vincular',p.quitado_en is null
+      and private.inventario_tablero_checkin_elegibilidad(p.estadia_id,p_habitacion_id) is null
+  ) order by p.checkin_id) from page p),'[]'::json)
+  into v_total,v_rows from total;
   return json_build_object('ok',true,'total',v_total,'offset',p_offset,'limit',p_limit,
     'has_more',p_offset+p_limit<v_total,'rows',v_rows);
 end;
@@ -275,55 +229,5 @@ end;
 $$;
 revoke all on function public.admin_inventario_vincular_estadia_inicial(text,uuid,bigint,text,text) from public;
 grant execute on function public.admin_inventario_vincular_estadia_inicial(text,uuid,bigint,text,text) to anon,authenticated;
-
-create or replace function public.admin_inventario_tablero_historico_habitacion_corregir(
-  p_clave text,p_estadia_id bigint,p_habitacion text,p_motivo text
-) returns json language plpgsql security definer set search_path = '' as $$
-declare
-  auth text;
-  actor jsonb;
-  e private.estadias;
-  alias text;
-  destino text:=private.habitacion_normal(p_habitacion);
-  motivo text:=btrim(coalesce(p_motivo,''));
-  n_checkins int;
-begin
-  auth:=private.comprobar_clave(p_clave);
-  if auth<>'ok' then return json_build_object('ok',false,'error',auth); end if;
-  actor:=private.actor(p_clave);
-  if coalesce((actor->>'dueno')::boolean,false) is not true then
-    return json_build_object('ok',false,'error','sin_permiso');
-  end if;
-  if p_estadia_id is null or destino is null or not private.habitacion_ok(destino)
-    or length(motivo) not between 5 and 300 or motivo ~ '[[:cntrl:]]' then
-    return json_build_object('ok',false,'error','datos_invalidos');
-  end if;
-  select * into e from private.estadias where id=p_estadia_id for update;
-  if not found then return json_build_object('ok',false,'error','estadia_no_existe'); end if;
-  if e.anulada_en is not null then return json_build_object('ok',false,'error','estadia_anulada'); end if;
-  if e.salio_en is null then return json_build_object('ok',false,'error','salida_real_requerida'); end if;
-  select count(*)::int into n_checkins from private.checkins c where c.estadia_id=e.id;
-  if n_checkins=0 then return json_build_object('ok',false,'error','sin_checkin'); end if;
-  if e.habitacion is not distinct from destino then
-    return json_build_object('ok',true,'sin_cambios',true,'salida_real_preservada',true);
-  end if;
-  perform set_config('app.inventario_actor',coalesce(nullif(actor->>'alias',''),'Dueño'),true);
-  perform set_config('app.inventario_rol','admin',true);
-  perform set_config('app.inventario_motivo',motivo,true);
-  alias:=coalesce(nullif(actor->>'alias',''),'Dueño');
-  update private.estadias set habitacion=destino,editado_en=now(),editado_por=alias where id=e.id;
-  update private.checkins set habitacion=destino,editado_en=now(),editado_por=alias where estadia_id=e.id;
-  update private.reservas_anotadas set habitacion=destino,editado_en=now(),editado_por=alias
-    where estadia_id=e.id and cancelada_en is null;
-  perform private.auditar('admin','inventario_historico_habitacion_corregir',e.id,
-    jsonb_build_object('actor',alias,'habitacion_anterior',e.habitacion,
-      'habitacion_nueva',destino,'salio_en_preservado',e.salio_en,
-      'motivo',left(motivo,300)));
-  return json_build_object('ok',true,'habitacion_anterior',e.habitacion,
-    'habitacion',destino,'salida_real_preservada',true,'checkins_preservados',n_checkins);
-end;
-$$;
-revoke all on function public.admin_inventario_tablero_historico_habitacion_corregir(text,bigint,text,text) from public;
-grant execute on function public.admin_inventario_tablero_historico_habitacion_corregir(text,bigint,text,text) to anon,authenticated;
 
 commit;
