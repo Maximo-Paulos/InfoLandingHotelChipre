@@ -28,7 +28,10 @@ begin
   select * into h from private.habitaciones_fisicas where id=p_habitacion_id;
   if not found then return 'habitacion_no_existe'; end if;
   if cfg.habilitado then return 'inventario_activo'; end if;
-  if h.estado_operativo not in ('por_verificar','lista') then return 'destino_estado'; end if;
+  if h.estado_operativo not in ('por_verificar','lista') and not (h.estado_operativo='ocupada'
+      and exists(select 1 from private.inventario_vinculaciones_iniciales v where v.estadia_id=e.id and v.habitacion_id=h.id)) then
+    return 'destino_estado';
+  end if;
 
   -- Only an explicit, active physical link is proof that the target room is occupied.
   -- Legacy room text on another check-in is not treated as a physical link.
@@ -77,7 +80,7 @@ $$;
 revoke all on function private.inventario_tablero_correccion_elegibilidad(bigint,bigint) from public,anon,authenticated;
 
 create or replace function public.admin_inventario_vinculo_corregir(
-  p_clave text,p_solicitud uuid,p_estadia_id bigint,p_habitacion_origen text,p_habitacion_destino text,p_motivo text
+  p_clave text,p_solicitud uuid,p_estadia_id bigint,p_habitacion_origen text,p_habitacion_registrada text,p_habitacion_destino text,p_motivo text
 ) returns json language plpgsql security definer set search_path='' as $$
 declare
   auth text; actor jsonb; cfg private.inventario_config; e private.estadias;
@@ -109,6 +112,7 @@ begin
   if found then
     if previo.nuevo->>'estadia_id'=p_estadia_id::text
       and previo.nuevo->>'origen'=private.habitacion_normal(p_habitacion_origen)
+      and previo.nuevo->>'registro_anterior' is not distinct from p_habitacion_registrada
       and previo.nuevo->>'destino'=private.habitacion_normal(p_habitacion_destino)
       and previo.nuevo->>'motivo'=motivo then
       return json_build_object('ok',true,'idempotente',true,'habitacion',previo.nuevo->>'destino');
@@ -121,14 +125,16 @@ begin
   if n<>1 then return json_build_object('ok',false,'error','inventario_vinculo_activo_revisar'); end if;
   select * into v from private.inventario_vinculaciones_iniciales where estadia_id=e.id for update;
   select * into origen from private.habitaciones_fisicas where id=v.habitacion_id for update;
-  if not found or upper(private.habitacion_normal(e.habitacion)) is distinct from origen.habitacion_key
-    or upper(private.habitacion_normal(p_habitacion_origen)) is distinct from origen.habitacion_key then
+  if not found or upper(private.habitacion_normal(p_habitacion_origen)) is distinct from origen.habitacion_key
+    or private.habitacion_normal(e.habitacion) is distinct from private.habitacion_normal(p_habitacion_registrada) then
     return json_build_object('ok',false,'error','inventario_config_cambio_concurrente');
   end if;
   select * into destino from private.habitaciones_fisicas
     where habitacion_key=upper(private.habitacion_normal(p_habitacion_destino)) for update;
   if not found then return json_build_object('ok',false,'error','inventario_habitacion_desconocida'); end if;
-  if destino.id=origen.id then return json_build_object('ok',false,'error','datos_invalidos'); end if;
+  if destino.id=origen.id and upper(private.habitacion_normal(e.habitacion)) is not distinct from destino.habitacion_key then
+    return json_build_object('ok',false,'error','datos_invalidos');
+  end if;
   error_code:=private.inventario_tablero_correccion_elegibilidad(e.id,destino.id);
   if error_code is not null then return json_build_object('ok',false,'error',error_code); end if;
   anterior:=e.habitacion; alias:=coalesce(nullif(actor->>'alias',''),'Dueño');
@@ -144,13 +150,79 @@ begin
     values(origen.id,'reserva',alias,'admin',motivo,
       jsonb_build_object('estadia_id',e.id,'habitacion',anterior),
       jsonb_build_object('correccion_solicitud',p_solicitud,'estadia_id',e.id,'origen',origen.habitacion,
-        'destino',destino.habitacion,'motivo',motivo,'sin_checkout',true));
+        'destino',destino.habitacion,'registro_anterior',p_habitacion_registrada,'motivo',motivo,'sin_checkout',true));
   perform private.auditar('admin','inventario_vinculo_corregir',null,
     jsonb_build_object('solicitud',p_solicitud,'estadia',e.id,'habitacion_anterior',anterior,
       'habitacion_nueva',destino.habitacion,'por',alias,'motivo',motivo,'sin_checkout',true));
   return json_build_object('ok',true,'idempotente',false,'habitacion',destino.habitacion);
 end;
 $$;
-revoke all on function public.admin_inventario_vinculo_corregir(text,uuid,bigint,text,text,text) from public;
-grant execute on function public.admin_inventario_vinculo_corregir(text,uuid,bigint,text,text,text) to anon,authenticated;
+revoke all on function public.admin_inventario_vinculo_corregir(text,uuid,bigint,text,text,text,text) from public;
+grant execute on function public.admin_inventario_vinculo_corregir(text,uuid,bigint,text,text,text,text) to anon,authenticated;
+
+create or replace function public.admin_inventario_tablero_datos(p_clave text)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  auth text;
+  actor jsonb;
+  cfg private.inventario_config;
+begin
+  auth := private.comprobar_clave(p_clave);
+  if auth <> 'ok' then return json_build_object('ok',false,'error',auth); end if;
+  actor := private.actor(p_clave);
+  if coalesce((actor->>'dueno')::boolean,false) is not true then
+    return json_build_object('ok',false,'error','sin_permiso');
+  end if;
+  select * into cfg from private.inventario_config where id=1;
+  if not found then return json_build_object('ok',false,'error','config_no_disponible'); end if;
+
+  return json_build_object(
+    'ok',true,
+    'abierto',not cfg.habilitado and not cfg.reservas_revisadas and not cfg.vinculacion_inicial_cerrada,
+    'piloto_apagado',not cfg.habilitado,
+    'habitaciones',(select coalesce(json_agg(json_build_object(
+      'id',h.id,'habitacion',h.habitacion,'estado',h.estado_operativo,
+      'estado_desde',h.estado_desde,'estado_por',h.estado_por,'actualizado',h.actualizado
+    ) order by h.habitacion_key),'[]'::json) from private.habitaciones_fisicas h),
+    'vinculadas',(select coalesce(json_agg(json_build_object(
+      'estadia_id',e.id,'habitacion',h.habitacion,'habitacion_reserva',e.habitacion,'habitacion_anterior',v.habitacion_anterior,
+      'llegada',private.estadia_llegada(e.id),'llegada_real',e.llegada_real,
+      'salida_prevista',private.estadia_salida(e.id),'salio_en',e.salio_en,
+      'checkins',(select count(*)::int from private.checkins_activos c where c.estadia_id=e.id),
+      'limpiada_en',(select max(l.limpiada_en) from private.habitaciones_limpiezas l
+        where l.estadia_id=e.id and l.habitacion_id=v.habitacion_id
+          and e.salio_en is not null and l.salida_verificada_en=e.salio_en and l.limpiada_en>=e.salio_en),
+      'vinculado_en',v.vinculado_en
+    ) order by v.vinculado_en desc),'[]'::json)
+      from private.inventario_vinculaciones_iniciales v
+      join private.estadias e on e.id=v.estadia_id
+      join private.habitaciones_fisicas h on h.id=v.habitacion_id
+      where e.anulada_en is null),
+    -- Candidates are private, owner-only metadata: reservation id, source room and dates only.
+    -- Once initial setup is closed, only Por verificar rooms are returned as individual targets.
+    'candidatas',(select coalesce(json_agg(json_build_object(
+      'estadia_id',e.id,'habitacion_origen',e.habitacion,
+      'llegada',private.estadia_llegada(e.id),'llegada_real',e.llegada_real,
+      'salida_prevista',private.estadia_salida(e.id),
+      'checkins',(select count(*)::int from private.checkins_activos c where c.estadia_id=e.id),
+      'origen_ambiguo',(select count(*) from private.estadias x
+        where x.anulada_en is null and x.salio_en is null
+          and upper(private.habitacion_normal(x.habitacion))=upper(private.habitacion_normal(e.habitacion))
+          and exists(select 1 from private.checkins_activos c where c.estadia_id=x.id))>1,
+      'fechas_verificables',private.estadia_llegada(e.id) is not null
+        and private.estadia_salida(e.id)>private.estadia_llegada(e.id),
+      'destinos',coalesce((select json_agg(json_build_object(
+        'id',h.id,'habitacion',h.habitacion,'estado',h.estado_operativo
+      ) order by (h.estado_operativo='lista') desc,h.habitacion_key)
+        from private.habitaciones_fisicas h
+        where (not cfg.vinculacion_inicial_cerrada or h.estado_operativo='por_verificar')
+          and private.inventario_vinculacion_inicial_destino_valido(e.id,h.id)),'[]'::json)
+    ) order by e.id),'[]'::json)
+      from private.estadias e
+      where e.anulada_en is null and e.salio_en is null
+        and exists(select 1 from private.checkins_activos c where c.estadia_id=e.id)
+        and not exists(select 1 from private.inventario_vinculaciones_iniciales v where v.estadia_id=e.id))
+  );
+end;
+$$;
 commit;
