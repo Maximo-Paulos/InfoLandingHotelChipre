@@ -130,7 +130,10 @@ begin
     else
       d:=case when p_accion='crear' then p_desde else anterior.desde end;
       fin:=p_hasta;
-      if d is null or fin is null or fin<=d or not isfinite(d) or not isfinite(fin) or fin-d>730
+      if d is null or fin is null or not isfinite(d) or not isfinite(fin) then
+        return json_build_object('ok',false,'error','inventario_ocupacion_fechas_invalidas');
+      end if;
+      if fin<=d or fin-d>730
         or (p_accion='crear' and (d<hoy or h.estado_operativo in ('falta_limpiar','ocupada')))
         or (p_accion='extender' and (fin<=anterior.hasta or fin<=hoy)) then
         return json_build_object('ok',false,'error','inventario_ocupacion_fechas_invalidas');
@@ -241,12 +244,20 @@ begin
     if exists(select 1 from private.inventario_ocupaciones_fechadas o where o.reserva_preparada_id=new.id
       and o.habitacion_id=room_id and o.estadia_id is null and o.limpiada_en is null
       and o.desde<=hoy and now()<private.inventario_ocupacion_fin(o.hasta)
-      and d>=o.desde and fin<=o.hasta) then return new; end if;
+      and d>=o.desde and fin<=o.hasta and not exists(
+        select 1 from private.inventario_ocupaciones_fechadas otra
+        where otra.habitacion_id=o.habitacion_id and otra.id<>o.id and otra.estadia_id is null and otra.limpiada_en is null
+          and otra.desde<=hoy and private.inventario_ocupacion_fin(otra.hasta)<=now()
+      )) then return new; end if;
   elsif tg_table_name='checkins' then
     if exists(select 1 from private.inventario_ocupaciones_fechadas o where o.reserva_preparada_id=e.id
       and o.habitacion_id=room_id and o.estadia_id is null and o.limpiada_en is null
       and o.desde<=hoy and now()<private.inventario_ocupacion_fin(o.hasta)
-      and d>=o.desde and fin<=o.hasta) then return new; end if;
+      and d>=o.desde and fin<=o.hasta and not exists(
+        select 1 from private.inventario_ocupaciones_fechadas otra
+        where otra.habitacion_id=o.habitacion_id and otra.id<>o.id and otra.estadia_id is null and otra.limpiada_en is null
+          and otra.desde<=hoy and private.inventario_ocupacion_fin(otra.hasta)<=now()
+      )) then return new; end if;
   end if;
   code:=private.inventario_ocupacion_impedimento(room_id,d,fin,ingreso,now());
   if code is not null then raise exception using errcode='P0001',message=code; end if;
@@ -317,6 +328,11 @@ begin
   if h.estado_operativo='fuera_servicio' or exists(select 1 from private.habitaciones_mantenimiento m
       where m.habitacion_id=h.id and m.resuelto_en is null and m.bloquea_oferta) then
     return json_build_object('ok',false,'error','inventario_mantenimiento_abierto');
+  end if;
+  if exists(select 1 from private.inventario_ocupaciones_fechadas otra
+    where otra.habitacion_id=h.id and otra.id<>o.id and otra.estadia_id is null and otra.limpiada_en is null
+      and otra.desde<=hoy and private.inventario_ocupacion_fin(otra.hasta)<=now()) then
+    return json_build_object('ok',false,'error','inventario_ocupacion_limpieza_pendiente');
   end if;
   noches:=(p_formulario->>'noches')::int;
   if noches is null or o.desde+noches<>o.hasta or upper(private.habitacion_normal(p_formulario->>'habitacion')) is distinct from h.habitacion_key then
