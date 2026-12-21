@@ -9,6 +9,7 @@ create table private.inventario_ocupaciones_fechadas (
   version integer not null default 1,
   limpiada_en timestamptz,
   estadia_id bigint unique references private.estadias(id),
+  reserva_preparada_id bigint unique references private.estadias(id),
   check (limpiada_en is null or estadia_id is null)
 );
 create index inventario_ocupaciones_fechadas_room on private.inventario_ocupaciones_fechadas(habitacion_id,desde);
@@ -47,6 +48,7 @@ begin
   return json_build_object('ok',true,'hoy',(now() at time zone 'America/Argentina/Buenos_Aires')::date,
     'ocupaciones',(select coalesce(json_agg(json_build_object(
       'id',o.id,'habitacion_id',o.habitacion_id,'desde',o.desde,'hasta',o.hasta,'version',o.version,
+      'reserva_preparada_id',(select e.id from private.estadias e where e.id=o.reserva_preparada_id and e.anulada_en is null),
       'estado',case when o.desde>(now() at time zone 'America/Argentina/Buenos_Aires')::date then 'programada'
         when now()<private.inventario_ocupacion_fin(o.hasta) then 'ocupada' else 'falta_limpiar' end
     ) order by o.desde,o.id),'[]'::json) from private.inventario_ocupaciones_fechadas o
@@ -111,6 +113,8 @@ begin
       select * into c from private.checkins where id=p_checkin_id and quitado_en is null;
       select * into candidata from private.estadias where id=c.estadia_id and salio_en is null and anulada_en is null;
       if candidata.id is null
+        or (anterior.reserva_preparada_id is distinct from candidata.id and exists(select 1 from private.estadias e
+          where e.id=anterior.reserva_preparada_id and e.anulada_en is null))
         or anterior.desde>hoy or now()>=private.inventario_ocupacion_fin(anterior.hasta)
         or private.estadia_salida(candidata.id) is null or private.estadia_salida(candidata.id)<=hoy then
         return json_build_object('ok',false,'error','inventario_ocupacion_checkin_incompatible');
@@ -143,7 +147,7 @@ begin
         and (a.fecha_ingreso is null or (a.fecha_ingreso<fin and (a.noches is null or a.fecha_ingreso+a.noches>d))))
       or exists(select 1 from private.estadias e
         left join private.inventario_vinculaciones_iniciales v on v.estadia_id=e.id
-        where e.id is distinct from candidata.id and e.anulada_en is null
+        where e.id is distinct from candidata.id and e.id is distinct from anterior.reserva_preparada_id and e.anulada_en is null
           and (v.habitacion_id=h.id or (v.estadia_id is null and upper(private.habitacion_normal(e.habitacion))=h.habitacion_key))
           and ((e.salio_en is null and (v.estadia_id is not null or private.estadia_llegada(e.id) is null
               or private.estadia_llegada(e.id)<fin and (private.estadia_salida(e.id) is null or private.estadia_salida(e.id)>d
@@ -227,6 +231,23 @@ begin
   if room_id is null then
     select id into room_id from private.habitaciones_fisicas where habitacion_key=upper(private.habitacion_normal(hab));
   end if;
+  -- Only the explicitly prepared reservation may complete its normal check-in
+  -- while this entry is still valid. All other reservations see the guard.
+  if (tg_table_name='estadias' and tg_op='INSERT') and exists(
+    select 1 from private.inventario_ocupaciones_fechadas o where o.habitacion_id=room_id
+      and o.id::text=current_setting('app.inventario_preparar_ocupacion',true)
+  ) then return new; end if;
+  if tg_table_name='estadias' then
+    if exists(select 1 from private.inventario_ocupaciones_fechadas o where o.reserva_preparada_id=new.id
+      and o.habitacion_id=room_id and o.estadia_id is null and o.limpiada_en is null
+      and o.desde<=hoy and now()<private.inventario_ocupacion_fin(o.hasta)
+      and d>=o.desde and fin<=o.hasta) then return new; end if;
+  elsif tg_table_name='checkins' then
+    if exists(select 1 from private.inventario_ocupaciones_fechadas o where o.reserva_preparada_id=e.id
+      and o.habitacion_id=room_id and o.estadia_id is null and o.limpiada_en is null
+      and o.desde<=hoy and now()<private.inventario_ocupacion_fin(o.hasta)
+      and d>=o.desde and fin<=o.hasta) then return new; end if;
+  end if;
   code:=private.inventario_ocupacion_impedimento(room_id,d,fin,ingreso,now());
   if code is not null then raise exception using errcode='P0001',message=code; end if;
   return new;
@@ -255,4 +276,69 @@ $estado$;
 revoke all on function private.inventario_ocupacion_validar_estado() from public,anon,authenticated;
 create trigger inventario_fechado_estado before update of estado_operativo on private.habitaciones_fisicas
   for each row execute function private.inventario_ocupacion_validar_estado();
+
+-- The owner can explicitly enter an actual reservation after recording the
+-- occupancy. This is a separate action that uses the normal quick reservation.
+create function public.admin_inventario_ocupacion_preparar_reserva(
+  p_clave text,p_id bigint,p_version int,p_formulario jsonb
+) returns json language plpgsql security definer set search_path='' as $preparar$
+declare
+  auth text; actor jsonb; h private.habitaciones_fisicas; o private.inventario_ocupaciones_fechadas;
+  r json; id_reserva bigint; noches int; hoy date:=(now() at time zone 'America/Argentina/Buenos_Aires')::date;
+begin
+  auth:=private.comprobar_clave(p_clave);
+  if auth<>'ok' then return json_build_object('ok',false,'error',auth); end if;
+  actor:=private.actor(p_clave);
+  if coalesce(actor->>'rol','')<>'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
+  if not exists(select 1 from private.checkin_config where id=1 and activo) then
+    return json_build_object('ok',false,'error','no_disponible');
+  end if;
+  if exists(select 1 from private.inventario_config where id=1 and habilitado) then
+    return json_build_object('ok',false,'error','inventario_ocupacion_preparar_piloto');
+  end if;
+  begin
+    lock table private.estadias,private.checkins,private.reservas_anotadas,private.estadia_extensiones,
+      private.inventario_vinculaciones_iniciales,private.habitaciones_fisicas,private.habitaciones_limpiezas,
+      private.habitaciones_mantenimiento,private.inventario_ocupaciones_fechadas in share row exclusive mode nowait;
+  exception when lock_not_available then
+    return json_build_object('ok',false,'error','inventario_reintentar_actividad');
+  end;
+  select * into o from private.inventario_ocupaciones_fechadas where id=p_id for update;
+  if not found or o.version is distinct from p_version or o.estadia_id is not null or o.limpiada_en is not null then
+    return json_build_object('ok',false,'error','inventario_config_cambio_concurrente');
+  end if;
+  if o.desde>hoy or now()>=private.inventario_ocupacion_fin(o.hasta) then
+    return json_build_object('ok',false,'error','inventario_ocupacion_checkin_incompatible');
+  end if;
+  if exists(select 1 from private.estadias where id=o.reserva_preparada_id and anulada_en is null) then
+    return json_build_object('ok',false,'error','inventario_ocupacion_reserva_preparada');
+  end if;
+  select * into h from private.habitaciones_fisicas where id=o.habitacion_id;
+  if h.estado_operativo='fuera_servicio' or exists(select 1 from private.habitaciones_mantenimiento m
+      where m.habitacion_id=h.id and m.resuelto_en is null and m.bloquea_oferta) then
+    return json_build_object('ok',false,'error','inventario_mantenimiento_abierto');
+  end if;
+  noches:=(p_formulario->>'noches')::int;
+  if noches is null or o.desde+noches<>o.hasta or upper(private.habitacion_normal(p_formulario->>'habitacion')) is distinct from h.habitacion_key then
+    return json_build_object('ok',false,'error','inventario_ocupacion_reserva_fechas');
+  end if;
+  perform set_config('app.inventario_preparar_ocupacion',o.id::text,true);
+  r:=private.estadia_crear(actor,h.habitacion,(p_formulario->>'monto')::numeric,p_formulario->>'moneda',
+      (p_formulario->>'medioPago')::int,(p_formulario->>'fecha')::date,(p_formulario->>'pagoHotel')::numeric,
+      (p_formulario->>'fechaSena')::date,noches,(p_formulario->>'canal')::int,(p_formulario->>'categoria')::int,
+      (p_formulario->>'huespedes')::int);
+  perform set_config('app.inventario_preparar_ocupacion','',true);
+  if r->>'ok' is distinct from 'true' then return r; end if;
+  id_reserva:=(r->>'id')::bigint;
+  update private.inventario_ocupaciones_fechadas set reserva_preparada_id=id_reserva,version=version+1 where id=o.id;
+  update private.estadias set noche_operativa=o.desde where id=id_reserva;
+  perform private.auditar('admin','inventario_ocupacion_preparar_reserva',null,
+    jsonb_build_object('por',actor->>'alias','ocupacion',o.id,'estadia',id_reserva));
+  return r;
+exception when invalid_text_representation or datetime_field_overflow or numeric_value_out_of_range then
+  return json_build_object('ok',false,'error','datos_invalidos');
+end;
+$preparar$;
+revoke all on function public.admin_inventario_ocupacion_preparar_reserva(text,bigint,int,jsonb) from public;
+grant execute on function public.admin_inventario_ocupacion_preparar_reserva(text,bigint,int,jsonb) to anon,authenticated;
 commit;
