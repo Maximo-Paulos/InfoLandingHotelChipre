@@ -139,6 +139,7 @@ try {
   comprobar(await seccion4.getByRole('button', { name: new RegExp('Check-in #' + histCheckin + ' ') }).isDisabled(),
     'el historial incluye una salida real y no permite marcarla ocupada');
   await seccion4.getByRole('button', { name: 'Siguiente', exact: true }).click();
+  await seccion4.getByText(/26–/).waitFor();
   comprobar(await seccion4.getByText(/26–/).isVisible(), 'se puede acceder a la página siguiente del historial');
   await page.reload();
   await page.getByRole('heading', { name: 'Habitaciones', exact: true }).waitFor();
