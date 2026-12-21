@@ -384,11 +384,19 @@ function Tablero({ clave, salir }) {
                     {periodos.map((o) => <div className="inv-tablero-reserva" key={o.id}>
                       <strong>{o.estado === 'programada' ? 'Ocupación programada' : ETIQUETAS[o.estado]} · sin check-in</strong>
                       <span>{fechaDia(o.desde)} a {fechaDia(o.hasta)} · salida prevista a las 10:00</span>
+                      {o.terminada_en && <span>Fin de la ocupación temporal confirmado {fechaHora(o.terminada_en)}</span>}
+                      {o.estado === 'ocupada' && o.reserva_preparada_abierta && <span>Revisá la reserva desde Reservas. Si ya hicieron check-in, vinculalo primero y usá Salidas para registrar la salida real.</span>}
                       {o.reserva_preparada_id && <span>Reserva #{o.reserva_preparada_id} cargada · Falta vincular el check-in</span>}
                       <div className="inv-tablero-actions">
                         {o.estado === 'ocupada' && !o.reserva_preparada_id && datos.piloto_apagado && <button type="button" className="btn mini claro"
                           onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'preparar' })}>Cargar reserva de esta ocupación</button>}
-                        <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'extender' })}>Extender fecha</button>
+                        {!o.terminada_en && <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'extender' })}>Extender fecha</button>}
+                        {o.estado === 'programada' && !o.reserva_preparada_id && <>
+                          <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'corregir' })}>Corregir fechas</button>
+                          <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'anular' })}>Anular ocupación programada</button>
+                        </>}
+                        {o.estado === 'ocupada' && !o.reserva_preparada_abierta &&
+                          <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'terminar' })}>Confirmar fin de ocupación temporal</button>}
                         {o.estado === 'ocupada' && <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'vincular' })}>Vincular check-in real</button>}
                         {o.estado === 'falta_limpiar' && <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'limpiar' })}>Confirmar limpieza</button>}
                       </div>
@@ -533,7 +541,8 @@ function SelectorCheckins({ clave, room, draft, onSelect, guardando, paraConvers
 
 const TITULOS_FECHADA = {
   crear: 'Ocupada por fechas (sin check-in)', extender: 'Extender ocupación',
-  limpiar: 'Confirmar limpieza', vincular: 'Vincular check-in real'
+  limpiar: 'Confirmar limpieza', vincular: 'Vincular check-in real',
+  corregir: 'Corregir fechas', anular: 'Anular ocupación programada', terminar: 'Confirmar fin de ocupación temporal'
 };
 
 function OcupacionFechadaForm({ contexto, hoy, onGuardar, onCerrar }) {
@@ -556,15 +565,17 @@ function OcupacionFechadaForm({ contexto, hoy, onGuardar, onCerrar }) {
     <section className="modal inv-tablero-alta" role="dialog" aria-modal="true" aria-labelledby="inv-fechada-titulo">
       <h2 id="inv-fechada-titulo">{TITULOS_FECHADA[accion]} · Hab. {room.habitacion}</h2>
       <form onSubmit={guardar}>
-        {accion === 'crear' && <label className="campo">Desde
+        {['crear', 'corregir'].includes(accion) && <label className="campo">Desde
           <input type="date" value={desde} min={hoy} required onChange={(e) => setDesde(e.target.value)} />
         </label>}
-        {['crear','extender'].includes(accion) && <>
+        {['crear', 'extender', 'corregir'].includes(accion) && <>
           <label className="campo">Hasta (fecha de salida)
             <input type="date" value={hasta} min={desde} required onChange={(e) => setHasta(e.target.value)} />
           </label>
           <p>La habitación pasa a En limpieza a las 10:00 del día de salida (hora argentina).</p>
         </>}
+        {accion === 'anular' && <p>Se retira este rango programado de Inventario.</p>}
+        {accion === 'terminar' && <p>Confirmá que la habitación se desocupó. Pasará a En limpieza y habrá que confirmar la limpieza por separado.</p>}
         {accion === 'vincular' && <>
           <p>Elegí un check-in ya registrado. Al confirmar, la reserva pasa a respaldar la ocupación de esta habitación.</p>
           <SelectorCheckins clave={contexto.clave} room={room} draft={null} onSelect={(fila) => setCheckin(String(fila.checkin_id))}
