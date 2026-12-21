@@ -26,7 +26,7 @@ try {
     p_monto:monto,p_moneda:'ARS',p_medio_pago:2,p_fecha:hoy,p_pago_hotel:1000,p_fecha_sena:null,
     p_noches:2,p_canal:canal,p_categoria:categoria,p_huespedes:1});
   await b.sql("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (87521,'{}'::jsonb,'{}'::jsonb,'Q52',$1)",[cerrada]);
-  const room=(await one("insert into private.habitaciones_fisicas(habitacion,estado_operativo,creado_por,actualizado_por) values ('Q52','lista','Fixture','Fixture') returning id")).id;
+  const room=(await one("insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por,creado_por,actualizado_por) values ('Q52','lista',now(),'Fixture','Fixture','Fixture') returning id")).id;
   await b.sql(`insert into private.inventario_vinculaciones_iniciales(solicitud,estadia_id,habitacion_id,habitacion_anterior,habitacion_nueva,actor,motivo)
     values ('a56b2fb3-f0c3-4822-9a3e-000000000052',$1,$2,'Q52','Q52','Fixture','Vínculo sintético')`,[cerrada,room]);
   await b.sql(`insert into private.habitaciones_limpiezas(habitacion_id,estadia_id,salida_verificada_en,limpiada_en,limpiada_por)
