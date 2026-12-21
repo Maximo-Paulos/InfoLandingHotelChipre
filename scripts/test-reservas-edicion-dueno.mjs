@@ -34,6 +34,21 @@ try {
   const guestRoomDenied=await b.llamar('recepcion_editar',{p_clave:CLAVE_RECEPCION,p_id:linkedCheckin,p_datos:{},p_habitacion:'Q59'});
   ok(guestRoomDenied.error==='sin_permiso' && (await one('select habitacion from private.checkins where id=$1',[linkedCheckin])).habitacion==='Q52',
     'Recepción no cambia el cuarto de una reserva mediante edición de huésped');
+  const otherMedium=(await one('select id from private.medios_pago where id<>2 and activo order by id limit 1')).id;
+  const guest={nombre:'Prueba',apellido:'Sintetica',email:'prueba@example.test',telefono:'+5491112345678',
+    nacionalidad:'Argentina',localidad:'Buenos Aires',domicilio:'Calle 123',doc_tipo:'DNI',doc_numero:'12345678'};
+  const legacy=(await one("insert into private.checkins(grupo,datos,consentimiento,habitacion,medio_pago_id) values (87525,'{}'::jsonb,'{}'::jsonb,'Q60',2) returning id")).id;
+  const legacyRoomDenied=await b.llamar('recepcion_editar',{p_clave:CLAVE_RECEPCION,p_id:legacy,p_datos:guest,p_habitacion:'Q61'});
+  const legacyPaymentDenied=await b.llamar('recepcion_editar',{p_clave:CLAVE_RECEPCION,p_id:legacy,p_datos:{...guest,medio_pago:otherMedium},p_habitacion:'Q60'});
+  const linkedPaymentDenied=await b.llamar('recepcion_editar',{p_clave:CLAVE_RECEPCION,p_id:linkedCheckin,p_datos:{...guest,medio_pago:otherMedium},p_habitacion:'Q52'});
+  const guestEdit=await b.llamar('recepcion_editar',{p_clave:CLAVE_RECEPCION,p_id:legacy,p_datos:guest,p_habitacion:'Q60'});
+  const legacyAfter=await one('select habitacion,medio_pago_id,datos from private.checkins where id=$1',[legacy]);
+  ok(legacyRoomDenied.error==='sin_permiso' && legacyPaymentDenied.error==='sin_permiso' && linkedPaymentDenied.error==='sin_permiso'
+    && guestEdit.ok && legacyAfter.habitacion==='Q60' && Number(legacyAfter.medio_pago_id)===2 && legacyAfter.datos.nombre==='Prueba',
+    'Recepción no cambia cuarto o medio de check-in legado ni vinculado, pero corrige datos de huésped');
+  const ownerLegacy=await b.llamar('admin_huesped_editar',{p_clave:token,p_id:legacy,p_datos:guest,p_habitacion:'Q61'});
+  ok(ownerLegacy.ok && (await one('select habitacion from private.checkins where id=$1',[legacy])).habitacion==='Q61',
+    'otro Dueño corrige la habitación del check-in legado por admin_huesped_editar');
   const room=(await one("insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por,creado_por,actualizado_por) values ('Q52','lista',now(),'Fixture','Fixture','Fixture') returning id")).id;
   await b.sql(`insert into private.inventario_vinculaciones_iniciales(solicitud,estadia_id,habitacion_id,habitacion_anterior,habitacion_nueva,actor,motivo)
     values ('a56b2fb3-f0c3-4822-9a3e-000000000052',$1,$2,'Q52','Q52','Fixture','Vínculo sintético')`,[cerrada,room]);
@@ -86,7 +101,6 @@ try {
   ok(denied.error==='sin_permiso' && roomDenied.error==='sin_permiso',
     'Recepción no edita ni corrige cuarto de reserva existente por RPC');
   const historicalDifferent=(await one("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (87524,'{}'::jsonb,'{}'::jsonb,'Q58',$1) returning id",[cerrada])).id;
-  const otherMedium=(await one('select id from private.medios_pago where id<>2 order by id limit 1')).id;
   await b.sql('update private.checkins set medio_pago_id=$1 where id=$2',[otherMedium,historicalDifferent]);
   const openEdit=await b.llamar('recepcion_estadia_editar',args(activa,owner,1100));
   const before=await one('select salio_en,reabierta_en,habitacion from private.estadias where id=$1',[cerrada]);
