@@ -1825,6 +1825,21 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   ok(dueno.errores.length === 0, 'las rutas sintéticas no generan errores de interfaz');
   await sinDesborde(dueno.page, 'editor unificado en celular');
 
+
+  await back.sql(`update private.estadias set creado=now()-interval '11 minutes' where id=$1`, [origen.id]);
+  const rec = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await recepcionLogin(rec.page);
+  await rec.page.getByRole('tab', { name: /En estadía/ }).tap();
+  const filaRecep = rec.page.locator('.pp-card', { hasText: '107' });
+  await filaRecep.waitFor();
+  const corregirRecep = filaRecep.getByRole('button', { name: 'Corregir reserva' });
+  ok(await corregirRecep.count() === 0
+    && await filaRecep.getByRole('button', { name: 'Corregir habitación' }).count() === 0,
+    'recepción no tiene acciones para corregir reservas existentes');
+  ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el bloqueo de recepción no modifica la reserva');
+  ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
+  await rec.ctx.close();
+
   await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql'), 'utf8'));
   await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223050000_reservas_correccion_historica.sql'), 'utf8'));
   await back.sql('update private.estadias set salio_en=now() where id=$1', [origen.id]);
@@ -1848,20 +1863,6 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   await editor.waitFor({ state: 'detached' });
   await historialFila.getByText('Hab. 109', { exact: true }).waitFor();
   await dueno.ctx.close();
-
-  await back.sql(`update private.estadias set creado=now()-interval '11 minutes' where id=$1`, [origen.id]);
-  const rec = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await recepcionLogin(rec.page);
-  await rec.page.getByRole('tab', { name: /En estadía/ }).tap();
-  const filaRecep = rec.page.locator('.pp-card', { hasText: '107' });
-  await filaRecep.waitFor();
-  const corregirRecep = filaRecep.getByRole('button', { name: 'Corregir reserva' });
-  ok(await corregirRecep.count() === 0
-    && await filaRecep.getByRole('button', { name: 'Corregir habitación' }).count() === 0,
-    'recepción no tiene acciones para corregir reservas existentes');
-  ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el bloqueo de recepción no modifica la reserva');
-  ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
-  await rec.ctx.close();
 });
 
 await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creación (solo fixtures)', async () => {
