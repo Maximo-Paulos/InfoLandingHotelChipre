@@ -9,7 +9,7 @@ begin
     return json_build_object('ok', false, 'error', r);
   end if;
   if coalesce(private.actor(p_clave)->>'rol','') <> 'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
-  return private.estadia_editar(private.actor(p_clave) ->> 'alias', coalesce((private.actor(p_clave) ->> 'dueno')::boolean, false),
+  return private.estadia_editar(private.actor(p_clave) ->> 'alias', (private.actor(p_clave) ->> 'rol' = 'admin'),
                                 p_id, p_habitacion, p_monto, p_moneda, p_medio_pago, p_fecha, p_pago_hotel, p_fecha_sena, p_noches, p_canal, p_categoria, p_huespedes);
 end;
 $$;
@@ -23,7 +23,7 @@ begin
     return json_build_object('ok', false, 'error', r);
   end if;
   if p_id is not null and coalesce(private.actor(p_clave)->>'rol','') <> 'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
-  return private.anotada_guardar(private.actor(p_clave) ->> 'alias', coalesce((private.actor(p_clave) ->> 'dueno')::boolean, false), p_id, p_titular, p_ingreso, p_habitacion, p_noches, p_categoria, p_canal, p_huespedes,
+  return private.anotada_guardar(private.actor(p_clave) ->> 'alias', (private.actor(p_clave) ->> 'rol' = 'admin'), p_id, p_titular, p_ingreso, p_habitacion, p_noches, p_categoria, p_canal, p_huespedes,
                                  p_efectivo, p_transferencia, p_usd, p_sena, p_fecha_sena, p_nota);
 end;
 $$;
@@ -35,7 +35,7 @@ begin
   if r <> 'ok' then return json_build_object('ok', false, 'error', r); end if;
   v_actor := private.actor(p_clave);
   if coalesce(v_actor->>'rol','') <> 'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
-  return private.estadia_habitacion_corregir(v_actor ->> 'alias', coalesce((v_actor ->> 'dueno')::boolean, false), p_id, p_habitacion);
+  return private.estadia_habitacion_corregir(v_actor ->> 'alias', (v_actor ->> 'rol' = 'admin'), p_id, p_habitacion);
 end;
 $$;
 commit;
