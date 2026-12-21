@@ -1855,6 +1855,9 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
     && await filaRecep.getByRole('button', { name: 'Corregir habitación' }).count() === 0,
     'recepción no tiene acciones para corregir reservas existentes');
   ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el bloqueo de recepción no modifica la reserva');
+  ok(await rec.page.getByRole('tab',{name:/Historial/}).count()===0
+    && await rec.page.getByRole('button',{name:'Revisar check-ins históricos'}).count()===0,
+    'Recepción no ve el historial ni el control de corrección histórica');
   ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
   await rec.ctx.close();
 
