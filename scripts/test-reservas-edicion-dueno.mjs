@@ -161,13 +161,13 @@ try {
     (select row_to_json(c)::text from private.checkins c where c.id=$2) checkin,
     (select row_to_json(l)::text from private.habitaciones_limpiezas l where l.estadia_id=e.id limit 1) limpieza
     from private.estadias e where e.id=$1`,[cerrada,linkedCheckin]);
+  const beforePhysical=await one('select row_to_json(h)::text habitacion from private.habitaciones_fisicas h where id=$1',[room]);
   const alternateClosed=await b.llamar('admin_huesped_editar',{p_clave:token,p_id:linkedCheckin,p_datos:guest,p_habitacion:'Q64'});
   const afterAlternate=await one(`select row_to_json(e)::text stay,
     (select row_to_json(c)::text from private.checkins c where c.id=$2) checkin,
     (select row_to_json(l)::text from private.habitaciones_limpiezas l where l.estadia_id=e.id limit 1) limpieza,
     (select row_to_json(h)::text from private.habitaciones_fisicas h where h.id=$3) habitacion
     from private.estadias e where e.id=$1`,[cerrada,linkedCheckin,room]);
-  const beforePhysical=await one('select row_to_json(h)::text habitacion from private.habitaciones_fisicas h where id=$1',[room]);
   ok(alternateClosed.error==='usar_corregir_habitacion' && ['stay','checkin','limpieza'].every(k=>closedBeforeLabel[k]===afterAlternate[k])
     && afterAlternate.habitacion===beforePhysical.habitacion,
     'la vía genérica no cambia cuarto histórico, salida, pagos, fechas, limpieza u ocupación');
