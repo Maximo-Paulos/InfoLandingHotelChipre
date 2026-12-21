@@ -1,5 +1,83 @@
 -- Historical room labels are independent of the operational room/cleaning evidence.
 begin;
+
+-- Correcciones descriptivas de check-ins; nunca alteran el cuarto operativo ni el estado.
+create table if not exists private.checkin_habitacion_historica (
+  id bigint generated always as identity primary key,
+  checkin_id bigint not null references private.checkins(id),
+  habitacion_anterior text not null,
+  habitacion_nueva text not null,
+  actor text not null,
+  motivo text not null,
+  corregido_en timestamptz not null default now()
+);
+alter table private.checkin_habitacion_historica enable row level security;
+revoke all on private.checkin_habitacion_historica from public,anon,authenticated;
+
+create or replace function public.admin_checkins_historicos_buscar(
+  p_clave text,p_buscar text default '',p_offset integer default 0,p_limit integer default 25
+) returns json language plpgsql security definer set search_path='' as $
+declare auth text; actor jsonb; q text:=btrim(coalesce(p_buscar,'')); v_total int; v_rows json;
+begin
+  auth:=private.comprobar_clave(p_clave);
+  if auth<>'ok' then return json_build_object('ok',false,'error',auth); end if;
+  actor:=private.actor(p_clave);
+  if coalesce(actor->>'rol','')<>'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
+  if p_offset is null or p_offset<0 or p_limit is null or p_limit<1 or p_limit>50 then
+    return json_build_object('ok',false,'error','paginacion_invalida');
+  end if;
+  with filtered as (
+    select c.id,c.estadia_id,c.habitacion as operativa,c.quitado_en,e.salio_en,e.anulada_en,e.numero,
+      coalesce((select h.habitacion_nueva from private.checkin_habitacion_historica h where h.checkin_id=c.id order by h.id desc limit 1),c.habitacion) as habitacion
+    from private.checkins c left join private.estadias e on e.id=c.estadia_id
+    where nullif(btrim(coalesce(c.habitacion,'')),'') is not null
+      and (c.estadia_id is null or c.quitado_en is not null or e.salio_en is not null or e.anulada_en is not null)
+      and (q='' or position(lower(q) in lower(concat_ws(' ',c.id::text,c.estadia_id::text,e.numero::text,c.habitacion,
+        (select h.habitacion_nueva from private.checkin_habitacion_historica h where h.checkin_id=c.id order by h.id desc limit 1))))>0)
+  ), total as (select count(*)::int n from filtered), page as (select * from filtered order by id desc limit p_limit offset p_offset)
+  select total.n,coalesce((select json_agg(json_build_object('checkin_id',id,'estadia_id',estadia_id,'numero',numero,
+    'habitacion',habitacion,'habitacion_operativa',operativa,'quitado_en',quitado_en,'salio_en',salio_en,'anulada_en',anulada_en)
+    order by id desc) from page),'[]'::json) into v_total,v_rows from total;
+  return json_build_object('ok',true,'total',v_total,'offset',p_offset,'limit',p_limit,'has_more',p_offset+p_limit<v_total,'rows',v_rows);
+end;
+$;
+revoke all on function public.admin_checkins_historicos_buscar(text,text,integer,integer) from public;
+grant execute on function public.admin_checkins_historicos_buscar(text,text,integer,integer) to anon,authenticated;
+
+create or replace function public.admin_checkin_habitacion_historica_corregir(
+  p_clave text,p_checkin_id bigint,p_anterior text,p_habitacion text,p_motivo text
+) returns json language plpgsql security definer set search_path='' as $
+declare auth text; actor jsonb; c private.checkins; e private.estadias; previo text;
+  destino text:=private.habitacion_normal(p_habitacion); motivo text:=btrim(coalesce(p_motivo,''));
+begin
+  auth:=private.comprobar_clave(p_clave);
+  if auth<>'ok' then return json_build_object('ok',false,'error',auth); end if;
+  actor:=private.actor(p_clave);
+  if coalesce(actor->>'rol','')<>'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
+  if destino is null or not private.habitacion_ok(destino) or length(motivo) not between 5 and 300 or motivo ~ '[[:cntrl:]]'
+    then return json_build_object('ok',false,'error','datos_invalidos'); end if;
+  select * into c from private.checkins where id=p_checkin_id for update;
+  if not found then return json_build_object('ok',false,'error','no_existe'); end if;
+  if nullif(btrim(coalesce(c.habitacion,'')),'') is null then return json_build_object('ok',false,'error','sin_habitacion'); end if;
+  if c.estadia_id is not null then
+    select * into e from private.estadias where id=c.estadia_id for share;
+    if not found then return json_build_object('ok',false,'error','no_existe'); end if;
+    if c.quitado_en is null and e.salio_en is null and e.anulada_en is null then
+      return json_build_object('ok',false,'error','estadia_activa'); end if;
+  end if;
+  select coalesce((select h.habitacion_nueva from private.checkin_habitacion_historica h
+    where h.checkin_id=c.id order by h.id desc limit 1),c.habitacion) into previo;
+  if previo is distinct from p_anterior then return json_build_object('ok',false,'error','revision_obsoleta'); end if;
+  if previo is not distinct from destino then return json_build_object('ok',true,'sin_cambios',true); end if;
+  insert into private.checkin_habitacion_historica(checkin_id,habitacion_anterior,habitacion_nueva,actor,motivo)
+    values(c.id,previo,destino,coalesce(nullif(actor->>'alias',''),'Dueño'),motivo);
+  perform private.auditar('admin','checkin_habitacion_historica_corregir',c.id,
+    jsonb_build_object('habitacion_anterior',previo,'habitacion_nueva',destino,'por',actor->>'alias','motivo',motivo));
+  return json_build_object('ok',true,'habitacion',destino);
+end;
+$;
+revoke all on function public.admin_checkin_habitacion_historica_corregir(text,bigint,text,text,text) from public;
+grant execute on function public.admin_checkin_habitacion_historica_corregir(text,bigint,text,text,text) to anon,authenticated;
 create table if not exists private.reserva_habitacion_historica (
   id bigint generated always as identity primary key,
   estadia_id bigint not null references private.estadias(id),
