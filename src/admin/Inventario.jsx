@@ -200,7 +200,7 @@ function Tablero({ clave, salir }) {
     if (destino == null) return;
     const motivo = window.prompt('Explicá qué verificaste para corregir el vínculo (mínimo 5 caracteres).');
     if (motivo == null) return;
-    if (!window.confirm(`Corregir el vínculo de Hab. ${room.habitacion} a Hab. ${destino.trim()}. No se registra una salida ni se cambian fechas o cobros. ¿Confirmás?`)) return;
+    if (!window.confirm(`Confirmás que la reserva ya estaba en Hab. ${destino.trim()} y que Hab. ${room.habitacion} era un dato equivocado. Esta corrección no registra traslado ni salida; revisá el estado del cuarto de origen. ¿Confirmás?`)) return;
     const solicitud = globalThis.crypto?.randomUUID?.();
     if (!solicitud || motivo.trim().length < 5) { setError('Escribí un motivo de al menos 5 caracteres.'); return; }
     setGuardando(true); setError(''); setMensaje('');
@@ -328,6 +328,11 @@ function Tablero({ clave, salir }) {
                     </div>
                     {f.detalle && <p className="inv-tablero-detail">{f.detalle}</p>}
                     {f.conflicto && <p className="ed-error inv-tablero-inline-error" role="alert">No se puede cambiar el estado hasta revisar el vínculo existente.</p>}
+                    {f.conflicto && datos?.piloto_apagado && f.activos.map((stay) => <div className="inv-tablero-reserva" key={stay.estadia_id}>
+                      <span>Reserva #{stay.estadia_id} · vínculo activo que requiere revisión</span>
+                      <button type="button" className="btn mini claro" disabled={guardando}
+                        onClick={() => revisarVinculo(room, stay)}>Revisar y corregir este vínculo</button>
+                    </div>)}
                     {active && f.activos.length === 1 && <div className="inv-tablero-reserva" aria-label={`Reserva vinculada a Hab. ${room.habitacion}`}>
                       <strong>Reserva #{f.activos[0].estadia_id}</strong>
                       <span>Ingreso {fechaDia(f.activos[0].llegada)} · salida prevista {fechaDia(f.activos[0].salida_prevista)}</span>
