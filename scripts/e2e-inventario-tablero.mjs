@@ -496,13 +496,14 @@ try {
     const digitalCid=(await sql1(back,'select id from private.checkins where estadia_id=$1',[digital])).id;
     const antesConversion=await sql1(back,'select monto,pago_hotel,fecha_cobro,noches,salio_en from private.estadias where id=$1',[digital]);
     const vinculo=await ocupacion({p_habitacion_id:ids['604'],p_accion:'vincular',p_id:manual.id,p_version:manual.version,p_checkin_id:digitalCid});
+    const finVinculada=await ocupacion({p_habitacion_id:ids['604'],p_accion:'terminar',p_id:manual.id,p_version:vinculo.version});
     const despuesConversion=await sql1(back,'select monto,pago_hotel,fecha_cobro,noches,salio_en from private.estadias where id=$1',[digital]);
     const replace=await sql1(back,`select
       (select count(*)::int from private.inventario_ocupaciones_fechadas where habitacion_id=$1 and estadia_id is null) provisoria,
       (select count(*)::int from private.inventario_vinculaciones_iniciales where habitacion_id=$1 and estadia_id=$2) real`,[ids['604'],digital]);
-    comprobar(vinculo.ok && replace.provisoria===0 && replace.real===1 && JSON.stringify(antesConversion)===JSON.stringify(despuesConversion)
+    comprobar(vinculo.ok && !finVinculada.ok && replace.provisoria===0 && replace.real===1 && JSON.stringify(antesConversion)===JSON.stringify(despuesConversion)
       && !(await sql1(back,'select habilitado from private.inventario_config where id=1')).habilitado,
-      'la conversión explícita conserva la reserva y reemplaza la ocupación provisional con el piloto apagado');
+      'la conversión conserva una sola ocupación y el fin temporal no puede alterar una reserva ya vinculada');
 
     await back.exec('update private.checkin_config set activo=true where id=1');
     const preparePeriod=await ocupacion({p_habitacion_id:ids['605']});
