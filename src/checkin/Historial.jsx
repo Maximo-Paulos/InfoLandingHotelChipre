@@ -14,7 +14,7 @@ const ESTADOS_FILTRO = [
 ];
 const FECHAS = [['alta', 'Alta en la app'], ['llegada', 'Llegada prevista'], ['ingreso', 'Ingreso real'], ['salida', 'Salida']];
 
-export default function Historial({ clave, version = 0, salir, onCronologia, onRepetir, onEliminar, trabajando = null }) {
+export default function Historial({ clave, version = 0, salir, onCronologia, onRepetir, onEliminar, onEditar, trabajando = null }) {
   const [estados, setEstados] = useState([]); // vacío = todos
   const [fechaTipo, setFechaTipo] = useState('alta');
   const [desde, setDesde] = useState('');
@@ -115,6 +115,7 @@ export default function Historial({ clave, version = 0, salir, onCronologia, onR
                 {fechas.map((t) => <span key={t} className="pp-det hist-fecha">{t}</span>)}
               </button>
               <div className="pp-acciones">
+                {onEditar && !['eliminada', 'cancelada'].includes(f.estado) && <button type="button" className="btn mini claro" onClick={() => onEditar(f)} disabled={ocupado}>Corregir reserva</button>}
                 {onRepetir && <button type="button" className="btn mini claro" onClick={() => onRepetir(f)} disabled={ocupado}>Repetir</button>}
                 {f.estado !== 'eliminada' && f.estado !== 'cancelada' && <button type="button" className="btn mini claro" onClick={() => onEliminar(f)} disabled={ocupado}>{ocupado ? 'Un momento…' : 'Eliminar'}</button>}
               </div>

@@ -89,7 +89,10 @@ begin
                  concat_ws(' ', e.titular, e.habitacion, (select h.habitacion_nueva from private.reserva_habitacion_historica h where h.estadia_id=e.id order by h.id desc limit 1), e.numero::text, (select string_agg(concat_ws(' ', c.datos ->> 'nombre', c.datos ->> 'apellido'), ' ') from private.checkins_activos c where c.estadia_id = e.id)) as texto
             from private.estadias e
           union all
-          select private.reserva_fila_json('a', a.id)::jsonb, a.id,
+          select (private.reserva_fila_json('a', a.id)::jsonb || jsonb_build_object(
+                   'fecha_ingreso',a.fecha_ingreso,'categoria_id',a.categoria_id,'canal_id',a.canal_id,
+                   'precio_efectivo',a.precio_efectivo,'precio_transferencia',a.precio_transferencia,
+                   'precio_usd',a.precio_usd,'sena',a.sena,'fecha_sena',a.fecha_sena,'nota',a.nota)) as fila, a.id,
                  case p_fecha_tipo when 'alta' then (a.creado at time zone 'America/Argentina/Buenos_Aires')::date when 'llegada' then a.fecha_ingreso when 'ingreso' then null::date else a.fecha_ingreso + a.noches end,
                  concat_ws(' ', a.titular, a.habitacion, a.numero::text)
             from private.reservas_anotadas a where a.estadia_id is null

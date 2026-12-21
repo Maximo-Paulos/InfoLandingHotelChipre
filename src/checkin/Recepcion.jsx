@@ -759,6 +759,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       editandoReserva.salio_en ? { ...r, habitacion: editandoReserva.habitacion_operativa ?? editandoReserva.habitacion } : r);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     setEditandoReserva(null);
+    setVersion((v) => v + 1);
     await refrescar();
     return { ok: true };
   };
