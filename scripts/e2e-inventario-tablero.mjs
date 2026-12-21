@@ -57,7 +57,10 @@ try {
   await back.exec(`insert into private.habitaciones_fisicas(habitacion,estado_operativo,creado_por,actualizado_por)
       values ('1','por_verificar','Fixture','Fixture'),('2','por_verificar','Fixture','Fixture'),
         ('3','por_verificar','Fixture','Fixture'),('4','por_verificar','Fixture','Fixture'),
-        ('9','por_verificar','Fixture','Fixture');
+        ('5','por_verificar','Fixture','Fixture'),('9','por_verificar','Fixture','Fixture'),
+        ('104','por_verificar','Fixture','Fixture');
+    insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por,creado_por,actualizado_por)
+      values ('11','fuera_servicio',now(),'Fixture','Fixture','Fixture');
     update private.inventario_config set habilitado=false,padron_confirmado=false,
       reservas_revisadas=false,vinculacion_inicial_cerrada=false where id=1;`);
   const stay1 = await crearEstadia(back, '1', 95101, canal, categoria, hoy);
@@ -65,6 +68,9 @@ try {
   const stay3 = await crearEstadia(back, '3', 95103, canal, categoria, hoy);
   const stay9 = await crearEstadia(back, '9', 95109, canal, categoria, hoy);
   const checkin9 = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [stay9])).id;
+  const cross = await crearEstadia(back, '104', 95111, canal, categoria, hoy);
+  const crossCheckin = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [cross])).id;
+  const crossBefore = await sql1(back, 'select monto,pago_hotel,fecha_cobro,noches from private.estadias where id=$1', [cross]);
   const hist = await crearEstadia(back, '104', 95110, canal, categoria, hoy);
   await back.sql("update private.estadias set salio_en=now() where id=$1", [hist]);
   const histCheckin = (await sql1(back, 'select id from private.checkins where estadia_id=$1', [hist])).id;
@@ -157,6 +163,17 @@ try {
   comprobar(await seccion4.getByText(/26–/).isVisible(), 'se puede acceder a la página siguiente del historial');
   await page.reload();
   await page.getByRole('heading', { name: 'Habitaciones', exact: true }).waitFor();
+  const estado11 = page.getByLabel('Estado Hab. 11', { exact: true });
+  comprobar(await estado11.locator('option[value="ocupada"]').isEnabled(),
+    'Hab. 11 previamente bloqueada permite elegir Ocupada durante la configuración');
+  await estado11.selectOption('ocupada');
+  await estado11.selectOption('fuera_servicio');
+  await page.getByLabel('Motivo para Hab. 11', { exact: true }).fill('Bloqueo confirmado');
+  await page.getByLabel('Estado Hab. 5', { exact: true }).selectOption('ocupada');
+  const seccion5 = page.getByRole('region', { name: 'Vincular check-in existente a Hab. 5' });
+  await seccion5.getByLabel('Buscar check-in para Hab. 5').fill(String(crossCheckin));
+  await seccion5.getByRole('button', { name: new RegExp('Check-in #' + crossCheckin + ' ') }).click();
+  await page.getByLabel('Motivo para Hab. 5', { exact: true }).fill('Vínculo cruzado verificado');
   await page.getByLabel('Estado Hab. 9', { exact: true }).selectOption('ocupada');
   await page.getByRole('region', { name: 'Vincular check-in existente a Hab. 9' })
     .getByRole('button', { name: new RegExp('Check-in #' + checkin9 + ' ') }).click();
@@ -185,6 +202,9 @@ try {
       (select count(*)::int from private.estadia_extensiones x where x.estadia_id=e.id) extensiones,
       (select count(*)::int from private.inventario_vinculaciones_iniciales v where v.estadia_id=e.id) vinculos
     from private.estadias e where e.id=$1`, [stay9]);
+  const crossAfter=await sql1(back,'select habitacion,monto,pago_hotel,fecha_cobro,noches from private.estadias where id=$1',[cross]);
+  comprobar(crossAfter.habitacion==='5' && ['monto','pago_hotel','fecha_cobro','noches'].every(k=>String(crossBefore[k])===String(crossAfter[k])),
+    'Hab. 5 vincula explícitamente check-in abierto de 104 y conserva fechas y pagos');
   comprobar(estados['1'] === 'lista' && estados['2'] === 'falta_limpiar'
     && estados['3'] === 'fuera_servicio' && estados['4'] === 'por_verificar'
     && estados['9'] === 'por_verificar' && cfg.vinculacion_inicial_cerrada && !cfg.habilitado,
