@@ -458,8 +458,25 @@ try {
   if (!resultadoReserva.ok) throw new Error(`La reserva preparada fue rechazada: ${resultadoReserva.error ?? resultadoReserva.code}`);
   await prepararDialog.waitFor({state:'detached'});
   const pendiente=await sql1(back,'select reserva_preparada_id,version from private.inventario_ocupaciones_fechadas where id=$1',[preparePeriod.id]);
-  const checkinPreparado=await sql1(back,`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
-    values (98002,'{}'::jsonb,'{}'::jsonb,'605',$1) returning id`,[pendiente.reserva_preparada_id]);
+  const codigoFixture=await sql1(back,'select codigo from private.codigos_usuario where estadia_id=$1',[pendiente.reserva_preparada_id]);
+  const sesionFixture=await back.llamar('checkin_canjear',{p_codigo:codigoFixture.codigo});
+  if (!sesionFixture.ok) throw new Error(`No se pudo canjear el código de la reserva sintética: ${sesionFixture.error}`);
+  const registroFixture={
+    p_token:sesionFixture.token,p_idioma:'es',p_acepta:true,
+    p_datos:{nombre:'Huesped',apellido:'Sintetico',email:'qa-ocupacion@example.test',telefono:'+541155551234',
+      nacionalidad:'Argentina',localidad:'Ciudad de prueba',domicilio:'Dirección de prueba',
+      doc_tipo:'DNI',doc_numero:'30123456',anio_nac:1990}
+  };
+  await back.sql("update private.habitaciones_fisicas set estado_operativo='fuera_servicio',estado_desde=now(),estado_por='Fixture' where id=$1",[ids['605']]);
+  let rechazoIngreso;
+  try { await back.llamar('checkin_enviar',registroFixture); } catch (e) { rechazoIngreso=e.message; }
+  const rechazados=await sql1(back,'select count(*)::int total from private.checkins where estadia_id=$1',[pendiente.reserva_preparada_id]);
+  comprobar(rechazoIngreso==='inventario_ocupacion_ingreso_bloqueado' && rechazados.total===0,
+    'una reserva preparada no puede hacer check-in si después se bloquea su habitación');
+  await back.sql("update private.habitaciones_fisicas set estado_operativo='por_verificar',estado_desde=null,estado_por=null where id=$1",[ids['605']]);
+  const ingresoPreparado=await back.llamar('checkin_enviar',registroFixture);
+  if (!ingresoPreparado.ok) throw new Error(`No se registró el check-in sintético: ${ingresoPreparado.error}`);
+  const checkinPreparado=await sql1(back,'select id from private.checkins where estadia_id=$1',[pendiente.reserva_preparada_id]);
   await card605.getByRole('button',{name:'Vincular check-in real',exact:true}).tap();
   const vincularDialog=page2.getByRole('dialog',{name:/Hab[.] 605/});
   await vincularDialog.getByLabel('Buscar check-in para Hab. 605').fill(String(checkinPreparado.id));
