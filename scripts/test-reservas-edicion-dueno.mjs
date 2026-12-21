@@ -37,6 +37,13 @@ try {
     values ('a56b2fb3-f0c3-4822-9a3e-000000000052',$1,$2,'Q52','Q52','Fixture','Vínculo sintético')`,[cerrada,room]);
   await b.sql(`insert into private.habitaciones_limpiezas(habitacion_id,estadia_id,salida_verificada_en,limpiada_en,limpiada_por)
     select $1,id,salio_en,now(),'Fixture' from private.estadias where id=$2`,[room,cerrada]);
+  const activeRoom=(await one("insert into private.habitaciones_fisicas(habitacion,estado_operativo,creado_por,actualizado_por) values ('Q51','por_verificar','Fixture','Fixture') returning id")).id;
+  await b.sql(`insert into private.inventario_vinculaciones_iniciales(solicitud,estadia_id,habitacion_id,habitacion_anterior,habitacion_nueva,actor,motivo)
+    values ('a56b2fb3-f0c3-4822-9a3e-000000000051',$1,$2,'Q51','Q51','Fixture','Vínculo sintético')`,[activa,activeRoom]);
+  const linkedMove=await b.llamar('recepcion_estadia_habitacion_corregir',{p_clave:owner,p_id:activa,p_habitacion:'Q53'});
+  ok(linkedMove.error==='inventario_vinculo_activo_revisar'
+    && (await one('select habitacion from private.estadias where id=$1',[activa])).habitacion==='Q51',
+    'la corrección ordinaria no cambia silenciosamente un vínculo físico activo');
   const denied=await b.llamar('recepcion_estadia_editar',args(activa,CLAVE_RECEPCION,1100));
   const roomDenied=await b.llamar('recepcion_estadia_habitacion_corregir',{p_clave:CLAVE_RECEPCION,p_id:activa,p_habitacion:'Q53'});
   ok(denied.error==='sin_permiso' && roomDenied.error==='sin_permiso',
