@@ -434,8 +434,7 @@ try {
   await card605.getByRole('button',{name:'Cargar reserva de esta ocupación',exact:true}).tap();
   const prepararDialog=page2.getByRole('dialog',{name:/Hab[.] 605/});
   await prepararDialog.getByLabel('Cantidad de huéspedes',{exact:true}).fill('1');
-  const categoriaSelect=prepararDialog.getByLabel('Categoría',{exact:true});
-  if (await categoriaSelect.count()) await categoriaSelect.selectOption(String(categoria));
+  await prepararDialog.getByRole('radiogroup',{name:'Categoría comercial vendida'}).getByRole('radio',{name:'Doble',exact:true}).tap();
   await prepararDialog.getByLabel('Valor total de la habitación',{exact:true}).fill('5000');
   await prepararDialog.getByRole('button',{name:'Cargar reserva',exact:true}).tap();
   await prepararDialog.waitFor({state:'detached'});
