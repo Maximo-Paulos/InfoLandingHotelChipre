@@ -123,7 +123,7 @@ export default function EditarHuesped({ fila, venceEn = null, medios = null, per
     <Modal titulo={`Editar a ${nombre}`} onCerrar={() => onCerrar(false)}>
       {venceEn != null && <NotaTiempo venceEn={venceEn} />}
       <form onSubmit={guardar} noValidate ref={formulario}>
-        <FormHuesped valores={valores} errores={errores} onCambio={cambia} conHabitacion={!conReserva && permitirCorreccionReserva} sugerencias={false} medios={opciones} deshabilitado={guardando || vencido} />
+        <FormHuesped valores={valores} errores={errores} onCambio={cambia} conHabitacion={false} sugerencias={false} medios={opciones} deshabilitado={guardando || vencido} />
         {aviso && <p className="ed-error" role="alert">{aviso}</p>}
         <div className="btns modal-pie">
           <button type="submit" className="btn" disabled={guardando || vencido}>{guardando ? 'Guardando…' : 'Guardar cambios'}</button>
