@@ -371,3 +371,8 @@ export const adminInventarioVincularCheckinInicial = (clave, solicitud, checkin,
 
 export const adminInventarioVinculoCorregir = (clave, solicitud, estadia, origen, registrada, destino, motivo) =>
   rpc('admin_inventario_vinculo_corregir', { p_clave: clave, p_solicitud: solicitud, p_estadia_id: estadia, p_habitacion_origen: origen, p_habitacion_registrada: registrada, p_habitacion_destino: destino, p_motivo: motivo });
+
+export const adminCheckinsHistoricosBuscar = (clave, buscar, offset = 0) =>
+  rpc('admin_checkins_historicos_buscar', { p_clave: clave, p_buscar: buscar, p_offset: offset, p_limit: 25 });
+export const adminCheckinHabitacionHistoricaCorregir = (clave, checkinId, anterior, habitacion, motivo) =>
+  rpc('admin_checkin_habitacion_historica_corregir', { p_clave: clave, p_checkin_id: checkinId, p_anterior: anterior, p_habitacion: habitacion, p_motivo: motivo });
