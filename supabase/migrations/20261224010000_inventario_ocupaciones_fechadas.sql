@@ -209,7 +209,7 @@ revoke all on function private.inventario_ocupacion_impedimento(bigint,date,date
 
 create function private.inventario_ocupacion_validar_escritura()
 returns trigger language plpgsql security definer set search_path='' as $validar$
-declare room_id bigint; code text; d date; fin date; hab text; ingreso boolean:=false; e private.estadias;
+declare room_id bigint; preparada bigint; code text; d date; fin date; hab text; ingreso boolean:=false; e private.estadias;
   hoy date:=(now() at time zone 'America/Argentina/Buenos_Aires')::date;
 begin
   if tg_table_name='reservas_anotadas' then
@@ -257,24 +257,27 @@ begin
     select 1 from private.inventario_ocupaciones_fechadas o where o.habitacion_id=room_id
       and o.id::text=current_setting('app.inventario_preparar_ocupacion',true)
   ) then return new; end if;
-  if tg_table_name='estadias' then
-    if exists(select 1 from private.inventario_ocupaciones_fechadas o where o.reserva_preparada_id=new.id
+  if tg_table_name='estadias' then preparada:=new.id;
+  elsif tg_table_name='checkins' then preparada:=e.id;
+  end if;
+  if preparada is not null and exists(
+    select 1 from private.inventario_ocupaciones_fechadas o where o.reserva_preparada_id=preparada
       and o.habitacion_id=room_id and o.estadia_id is null and o.limpiada_en is null
       and o.desde<=hoy and now()<private.inventario_ocupacion_fin(o.hasta)
       and d>=o.desde and fin<=o.hasta and not exists(
         select 1 from private.inventario_ocupaciones_fechadas otra
         where otra.habitacion_id=o.habitacion_id and otra.id<>o.id and otra.estadia_id is null and otra.limpiada_en is null
           and otra.desde<=hoy and private.inventario_ocupacion_fin(otra.hasta)<=now()
-      )) then return new; end if;
-  elsif tg_table_name='checkins' then
-    if exists(select 1 from private.inventario_ocupaciones_fechadas o where o.reserva_preparada_id=e.id
-      and o.habitacion_id=room_id and o.estadia_id is null and o.limpiada_en is null
-      and o.desde<=hoy and now()<private.inventario_ocupacion_fin(o.hasta)
-      and d>=o.desde and fin<=o.hasta and not exists(
-        select 1 from private.inventario_ocupaciones_fechadas otra
-        where otra.habitacion_id=o.habitacion_id and otra.id<>o.id and otra.estadia_id is null and otra.limpiada_en is null
-          and otra.desde<=hoy and private.inventario_ocupacion_fin(otra.hasta)<=now()
-      )) then return new; end if;
+      )
+  ) then
+    -- The exception is for this range only. Honor blocks added after preparation.
+    perform private.habitacion_bloquear((select h.habitacion_key from private.habitaciones_fisicas h where h.id=room_id));
+    if exists(select 1 from private.habitaciones_fisicas h where h.id=room_id and h.estado_operativo='fuera_servicio')
+      or exists(select 1 from private.habitaciones_mantenimiento m
+        where m.habitacion_id=room_id and m.resuelto_en is null and m.bloquea_oferta) then
+      raise exception using errcode='P0001',message='inventario_ocupacion_ingreso_bloqueado';
+    end if;
+    return new;
   end if;
   code:=private.inventario_ocupacion_impedimento(room_id,d,fin,ingreso,now());
   if code is not null then raise exception using errcode='P0001',message=code; end if;
