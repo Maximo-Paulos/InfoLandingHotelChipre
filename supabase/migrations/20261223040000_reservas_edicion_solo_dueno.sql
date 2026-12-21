@@ -245,7 +245,7 @@ begin
     return json_build_object('ok', false, 'error', 'no_existe');
   end if;
   if private.habitacion_normal(p_habitacion) is distinct from private.habitacion_normal(k.habitacion) then
-    return json_build_object('ok',false,'error','usar_corregir_habitacion');
+    return json_build_object('ok',false,'error',case when coalesce(private.actor(p_clave)->>'rol','')='admin' then 'usar_corregir_habitacion' else 'sin_permiso' end);
   end if;
   if k.origen = 'manual' then
     return json_build_object('ok', false, 'error', 'sin_permiso'); -- un check-in cargado a mano por el dueño lo corrige solo el dueño
