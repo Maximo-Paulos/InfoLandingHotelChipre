@@ -22,3 +22,14 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium
       - run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/e2e-inventario-tablero.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 134e5661c039b952084b87621c2d7febe90cbfd4
+          path: frontend-anterior
+          persist-credentials: false
+      - run: npm ci --no-audit --no-fund
+        working-directory: frontend-anterior
+      - name: Verificar el frontend anterior contra la base ya migrada sin períodos
+        env:
+          INVENTARIO_FRONTEND_ANTERIOR: ${{ github.workspace }}/frontend-anterior
+        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/e2e-inventario-tablero.mjs
