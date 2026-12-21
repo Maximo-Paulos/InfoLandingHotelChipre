@@ -59,14 +59,17 @@ function Tablero({ clave, salir }) {
   const [numeroNuevo, setNumeroNuevo] = useState('');
   const [fechadas, setFechadas] = useState(null);
   const [editarFechada, setEditarFechada] = useState(null);
+  const pedidoFechadas = useRef(0);
 
   const cargarFechadas = useCallback(async () => {
+    const pedido = ++pedidoFechadas.current;
     const r = await rpc('admin_inventario_ocupaciones_fechadas', { p_clave: clave });
+    if (pedido !== pedidoFechadas.current) return;
     if (!r?.ok) throw new Error(textoCodigo(r?.error));
     setFechadas(r);
   }, [clave]);
   useEffect(() => {
-    const actualizar = () => cargarFechadas().catch(() => setFechadas(null));
+    const actualizar = () => cargarFechadas().catch(() => {});
     actualizar();
     const reloj = setInterval(actualizar, 30000);
     return () => clearInterval(reloj);
@@ -344,7 +347,7 @@ function Tablero({ clave, salir }) {
           <>
             <div className="inv-tablero-tools">
               <span>{habitaciones.length === 1 ? '1 habitación' : `${habitaciones.length} habitaciones`}</span>
-              <button type="button" className="btn mini claro" onClick={cargar} disabled={guardando}>Actualizar</button>
+              <button type="button" className="btn mini claro" onClick={() => { cargar(); cargarFechadas().catch(() => {}); }} disabled={guardando}>Actualizar</button>
             </div>
             <ul className="inv-tablero-lista" aria-label="Habitaciones en orden numérico">
               {habitaciones.map((room) => {
@@ -353,7 +356,7 @@ function Tablero({ clave, salir }) {
                 const draft = borradorDe(room);
                 const periodos = fechadas?.ocupaciones.filter((o) => Number(o.habitacion_id) === Number(room.id)) ?? [];
                 const vigente = periodos.find((o) => o.estado !== 'programada');
-                const elegido = vigente?.estado ?? estadoElegido(room, f);
+                const elegido = f.activos.length ? f.estado : (vigente?.estado ?? estadoElegido(room, f));
                 const active = f.activos.length > 0;
                 const occupiedSelected = elegido === 'ocupada' && !active && !vigente;
                 const mayLink = setupAbierto || room.estado === 'por_verificar';
