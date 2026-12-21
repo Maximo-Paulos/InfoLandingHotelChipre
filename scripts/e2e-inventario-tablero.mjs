@@ -45,6 +45,7 @@ async function entrarInventario(page, base) {
 }
 const back = await iniciarBackend({ puerto: 0, estadias: true });
 await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223030000_inventario_tablero_historial_checkins.sql'), 'utf8'));
+await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223050000_reservas_correccion_historica.sql'), 'utf8'));
 let web;
 let browser;
 let trabajo;

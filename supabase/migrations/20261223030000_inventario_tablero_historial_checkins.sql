@@ -113,19 +113,21 @@ begin
   end if;
 
   with filtered as (
-    select c.id as checkin_id, c.estadia_id, c.habitacion as habitacion_origen,
+    select c.id as checkin_id, c.estadia_id, c.habitacion as habitacion_operativa,
+      coalesce((select h.habitacion_nueva from private.reserva_habitacion_historica h where h.estadia_id=e.id and e.salio_en is not null order by h.id desc limit 1),c.habitacion) as habitacion_origen,
       c.quitado_en, e.numero::text as numero, e.salio_en, e.anulada_en,
       private.estadia_llegada(e.id) as llegada, private.estadia_salida(e.id) as salida_prevista
     from private.checkins c
     left join private.estadias e on e.id=c.estadia_id
     where nullif(btrim(c.habitacion),'') is not null
       and (q='' or position(lower(q) in lower(concat_ws(' ',
-        c.id::text,c.estadia_id::text,e.numero::text,c.habitacion)))>0)
+        c.id::text,c.estadia_id::text,e.numero::text,c.habitacion,
+        (select h.habitacion_nueva from private.reserva_habitacion_historica h where h.estadia_id=e.id and e.salio_en is not null order by h.id desc limit 1))))>0)
   ), total as (select count(*)::int as n from filtered),
   page as (select * from filtered order by checkin_id limit p_limit offset p_offset)
   select total.n,coalesce((select json_agg(json_build_object(
     'checkin_id',p.checkin_id,'estadia_id',p.estadia_id,'numero',p.numero,
-    'habitacion_origen',p.habitacion_origen,'llegada',p.llegada,
+    'habitacion_origen',p.habitacion_origen,'habitacion_operativa',p.habitacion_operativa,'llegada',p.llegada,
     'salida_prevista',p.salida_prevista,'salio_en',p.salio_en,
     'motivo_no_vinculable',case when p.quitado_en is not null then 'checkin_quitado'
       else private.inventario_tablero_checkin_elegibilidad(p.estadia_id,p_habitacion_id) end,
