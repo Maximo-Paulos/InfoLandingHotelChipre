@@ -373,6 +373,21 @@ await seccion('6. Edición del huésped: recepción respeta el plazo y el dueño
   await guestBrowser.page.getByLabel(/Acepto que el hotel/).check(); await guestBrowser.page.getByRole('button',{name:'Enviar formulario'}).click();
   await guestBrowser.page.getByRole('heading',{name:'¡Check-in realizado!'}).waitFor(); await guestBrowser.ctx.close();
   const guest=(await sql1('select id from private.checkins where estadia_id=$1 order by id desc limit 1',[alta.id])).id;
+  const legacy=(await sql1(`insert into private.checkins(grupo,datos,consentimiento,habitacion,medio_pago_id)
+    select grupo+10000,jsonb_set(datos,'{nombre}','"Legado"'::jsonb),consentimiento,habitacion,medio_pago_id
+    from private.checkins where id=$1 returning id`,[guest])).id;
+  await verPlanilla(rec.page);
+  await rec.page.getByRole('button',{name:'Editar a Legado Sintético'}).click();
+  const legacyEditor=rec.page.getByRole('dialog').filter({hasText:'Editar a Legado'});
+  await legacyEditor.waitFor();
+  ok(await legacyEditor.getByLabel('Habitación',{exact:true}).count()===0
+    && await legacyEditor.getByLabel('Medio de pago',{exact:true}).count()===0,
+    'en móvil recepción corrige datos del huésped legado sin controles de habitación ni medio');
+  await legacyEditor.getByLabel('Localidad',{exact:true}).fill('Ciudad de prueba');
+  await legacyEditor.getByRole('button',{name:'Guardar cambios'}).click();
+  await legacyEditor.waitFor({state:'detached'});
+  ok((await sql1("select datos->>'localidad' ciudad from private.checkins where id=$1",[legacy])).ciudad==='Ciudad de prueba',
+    'recepción puede guardar la corrección de datos de un huésped legado');
   await back.sql("update private.checkins set creado=now()-interval '11 minutes' where id=$1",[guest]);
   const estadoRecepcion=await back.llamar('recepcion_estado',{p_clave:CLAVE_RECEPCION});
   const checkinRecepcion=estadoRecepcion.huespedes?.find((h)=>Number(h.id)===Number(guest));
