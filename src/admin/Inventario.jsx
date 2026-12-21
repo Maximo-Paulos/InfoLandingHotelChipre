@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
 import {
   adminInventarioHabitacionGuardar,
@@ -426,22 +426,24 @@ function SelectorCheckins({ clave, room, draft, onSelect, guardando }) {
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const secuencia = useRef(0);
   useEffect(() => {
     let cancelado = false;
+    const solicitud = ++secuencia.current;
     setData(null); setError('');
     adminInventarioHistorialBuscar(clave, room.id, buscar, offset)
-      .then((r) => { if (!cancelado) { if (r?.ok) setData(r); else setError(textoCodigo(r?.error)); } })
-      .catch(() => { if (!cancelado) setError('No se pudo cargar el historial.'); });
+      .then((r) => { if (!cancelado && solicitud === secuencia.current) { if (r?.ok) setData(r); else setError(textoCodigo(r?.error)); } })
+      .catch(() => { if (!cancelado && solicitud === secuencia.current) setError('No se pudo cargar el historial.'); });
     return () => { cancelado = true; };
   }, [clave, room.id, buscar, offset]);
   return <>
     <label className="campo"><span className="etq">Buscar check-in, reserva o habitación</span>
       <input aria-label={`Buscar check-in para Hab. ${room.habitacion}`} value={buscar}
-        onChange={(e) => { setBuscar(e.target.value); setOffset(0); }} /></label>
+        onChange={(e) => { secuencia.current++; setData(null); setBuscar(e.target.value); setOffset(0); }} /></label>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p>Cargando check-ins…</p>}
     {data && <>
-      <p>{data.total} check-ins · {data.total ? offset + 1 : 0}–{Math.min(offset + 25, data.total)}</p>
+      <p>{data.total} check-ins · {data.total ? data.offset + 1 : 0}–{Math.min(data.offset + data.limit, data.total)}</p>
       {data.rows.length === 0 && <p>No hay check-ins con número de habitación para esta búsqueda.</p>}
       <ul>{data.rows.map((row) => <li key={row.checkin_id}>
         <button type="button" className="btn mini claro" disabled={guardando || !row.puede_vincular}
@@ -451,8 +453,8 @@ function SelectorCheckins({ clave, room, draft, onSelect, guardando }) {
         {!row.puede_vincular && <span> · {MOTIVOS_CHECKIN[row.motivo_no_vinculable] || 'Requiere revisión'}</span>}
         {row.salio_en && row.habitacion_operativa !== row.habitacion_origen && <span> · Registro operativo de salida: {row.habitacion_operativa ? `Hab. ${row.habitacion_operativa}` : 'sin dato'}</span>}
       </li>)}</ul>
-      <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 25))}>Anterior</button>
-      <button type="button" disabled={!data.has_more} onClick={() => setOffset(offset + 25)}>Siguiente</button>
+      <button type="button" disabled={offset === 0} onClick={() => { secuencia.current++; setData(null); setOffset(Math.max(0, offset - 25)); }}>Anterior</button>
+      <button type="button" disabled={!data.has_more} onClick={() => { secuencia.current++; setData(null); setOffset(offset + 25); }}>Siguiente</button>
     </>}
     {draft?.checkin && <p>Seleccionado: check-in #{draft.checkin.checkin_id} · reserva #{draft.checkin.numero || draft.checkin.estadia_id} · Hab. {draft.checkin.habitacion_origen}. Se conserva la reserva y sus cobros.</p>}
   </>;

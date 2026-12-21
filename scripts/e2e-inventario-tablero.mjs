@@ -167,9 +167,23 @@ try {
   await seccion4.getByRole('button', { name: /Check-in #/ }).first().waitFor();
   comprobar(await seccion4.getByRole('button', { name: new RegExp('Check-in #' + histCheckin + ' ') }).isDisabled(),
     'el historial incluye una salida real y no permite marcarla ocupada');
+  const firstId = firstPage.rows[0].checkin_id;
+  const secondId = secondPage.rows[0].checkin_id;
+  const pageTwoResponse = page.waitForResponse((response) => {
+    if (!response.url().includes('/rpc/admin_inventario_tablero_historial_buscar')) return false;
+    return response.request().postDataJSON()?.p_offset === 25;
+  });
   await seccion4.getByRole('button', { name: 'Siguiente', exact: true }).click();
-  await seccion4.getByText(/26–/).waitFor();
-  comprobar(await seccion4.getByText(/26–/).isVisible(), 'se puede acceder a la página siguiente del historial');
+  const pageTwo = await pageTwoResponse;
+  const pageTwoBody = await pageTwo.json();
+  const secondRow = seccion4.getByRole('button', { name: new RegExp('Check-in #' + secondId + ' ') });
+  await secondRow.waitFor();
+  comprobar(pageTwo.ok() && pageTwoBody.offset === 25
+    && pageTwoBody.rows.some((row) => Number(row.checkin_id) === Number(secondId))
+    && await secondRow.isVisible()
+    && await seccion4.getByRole('button', { name: new RegExp('Check-in #' + firstId + ' ') }).count() === 0
+    && await seccion4.getByText(new RegExp('26–' + Math.min(50, firstPage.total))).isVisible(),
+    'la página siguiente carga sus propios check-ins y retira los de la anterior');
   await page.reload();
   await page.getByRole('heading', { name: 'Habitaciones', exact: true }).waitFor();
   const estado11 = page.getByLabel('Estado Hab. 11', { exact: true });
