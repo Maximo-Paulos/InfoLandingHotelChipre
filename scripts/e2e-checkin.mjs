@@ -1824,6 +1824,29 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   ok(despues.auditoria >= 2, 'los cambios quedan auditados sin crear otra reserva');
   ok(dueno.errores.length === 0, 'las rutas sintéticas no generan errores de interfaz');
   await sinDesborde(dueno.page, 'editor unificado en celular');
+
+  await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql'), 'utf8'));
+  await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223050000_reservas_correccion_historica.sql'), 'utf8'));
+  await back.sql('update private.estadias set salio_en=now() where id=$1', [origen.id]);
+  const antesHistorico = await sql1('select habitacion,salio_en,monto,pago_hotel from private.estadias where id=$1',[origen.id]);
+  await dueno.page.goto(BASE + '#/recepcion');
+  await dueno.page.getByRole('tab', { name: /Historial/ }).tap();
+  const historialFila = dueno.page.locator('.hist-fila', { hasText: `N.º ${numeroOrigen}` });
+  await historialFila.waitFor();
+  await historialFila.getByRole('button', { name: 'Corregir reserva' }).tap();
+  editor = dueno.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
+  await editor.waitFor();
+  await editor.getByLabel('Habitación', { exact: true }).fill('109');
+  dueno.page.once('dialog', (dialog) => dialog.accept('Corrección histórica sintética'));
+  await editor.getByRole('button', { name: 'Guardar solo habitación' }).tap();
+  await editor.getByRole('alert').filter({ hasText: 'Los demás cambios siguen sin guardar' }).waitFor();
+  const despuesHistorico = await sql1('select habitacion,salio_en,monto,pago_hotel from private.estadias where id=$1',[origen.id]);
+  const correccion = await sql1('select habitacion_nueva from private.reserva_habitacion_historica where estadia_id=$1 order by id desc limit 1',[origen.id]);
+  ok(correccion?.habitacion_nueva === '109' && ['habitacion','salio_en','monto','pago_hotel'].every(k=>String(antesHistorico[k])===String(despuesHistorico[k])),
+    'en móvil el dueño corrige la etiqueta histórica sin alterar salida, pagos ni cuarto operativo');
+  await editor.getByRole('button', { name: 'Cerrar' }).tap();
+  await editor.waitFor({ state: 'detached' });
+  await historialFila.getByText('Hab. 109', { exact: true }).waitFor();
   await dueno.ctx.close();
 
   await back.sql(`update private.estadias set creado=now()-interval '11 minutes' where id=$1`, [origen.id]);
