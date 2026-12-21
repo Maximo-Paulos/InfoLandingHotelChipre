@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { rpc } from '../data/api.js';
+import ReservaForm from '../checkin/ReservaForm.jsx';
 import BarraPersonal from '../BarraPersonal.jsx';
 import {
+  adminCatalogos,
+  adminMediosPago,
   adminInventarioHabitacionGuardar,
   adminInventarioHistorialBuscar,
   adminInventarioTableroConfigGuardar,
@@ -85,6 +88,18 @@ function Tablero({ clave, salir }) {
       return siguientes;
     });
     await Promise.all([cargarFechadas(), cargar()]);
+  };
+
+  const prepararReserva = async (formulario) => {
+    const o = editarFechada.ocupacion;
+    const r = await rpc('admin_inventario_ocupacion_preparar_reserva', {
+      p_clave: clave, p_id: o.id, p_version: o.version, p_formulario: formulario
+    });
+    if (!r?.ok) return { ok: false, mensaje: textoCodigo(r?.error), campos: r?.campos };
+    setEditarFechada(null);
+    setMensaje('Reserva cargada. Continuá el check-in desde Reservas y después vinculalo acá.');
+    await cargarFechadas().catch(() => setFechadas(null));
+    return { ok: true };
   };
 
   const cargar = useCallback(async () => {
@@ -366,7 +381,10 @@ function Tablero({ clave, salir }) {
                     {periodos.map((o) => <div className="inv-tablero-reserva" key={o.id}>
                       <strong>{o.estado === 'programada' ? 'Ocupación programada' : ETIQUETAS[o.estado]} · sin check-in</strong>
                       <span>{fechaDia(o.desde)} a {fechaDia(o.hasta)} · salida prevista a las 10:00</span>
+                      {o.reserva_preparada_id && <span>Reserva #{o.reserva_preparada_id} cargada · Falta vincular el check-in</span>}
                       <div className="inv-tablero-actions">
+                        {o.estado === 'ocupada' && !o.reserva_preparada_id && datos.piloto_apagado && <button type="button" className="btn mini claro"
+                          onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'preparar' })}>Cargar reserva de esta ocupación</button>}
                         <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'extender' })}>Extender fecha</button>
                         {o.estado === 'ocupada' && <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'vincular' })}>Vincular check-in real</button>}
                         {o.estado === 'falta_limpiar' && <button type="button" className="btn mini claro" onClick={() => setEditarFechada({ room, ocupacion: o, accion: 'limpiar' })}>Confirmar limpieza</button>}
@@ -433,7 +451,9 @@ function Tablero({ clave, salir }) {
           </>
         )}
       </main>
-      {editarFechada && <OcupacionFechadaForm key={`${editarFechada.room.id}-${editarFechada.accion}`}
+      {editarFechada?.accion === 'preparar' && <ReservaDeOcupacion clave={clave} contexto={editarFechada}
+        onGuardar={prepararReserva} onCerrar={() => setEditarFechada(null)} />}
+      {editarFechada && editarFechada.accion !== 'preparar' && <OcupacionFechadaForm key={`${editarFechada.room.id}-${editarFechada.accion}`}
         contexto={{ ...editarFechada, clave }} hoy={fechadas?.hoy} onGuardar={guardarFechada} onCerrar={() => setEditarFechada(null)} />}
       {dialogoAlta && <div className="overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setDialogoAlta(false); }}>
         <section className="modal inv-tablero-alta" role="dialog" aria-modal="true" aria-labelledby="inv-alta-titulo">
@@ -557,6 +577,33 @@ function OcupacionFechadaForm({ contexto, hoy, onGuardar, onCerrar }) {
           <button type="button" className="btn mini claro" disabled={guardando} onClick={onCerrar}>Cancelar</button>
         </div>
       </form>
+    </section>
+  </div>;
+}
+
+function ReservaDeOcupacion({ clave, contexto, onGuardar, onCerrar }) {
+  const [catalogos, setCatalogos] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let activo = true;
+    Promise.all([adminCatalogos(clave), adminMediosPago(clave)]).then(([catalogo, pago]) => {
+      if (!activo) return;
+      if (!catalogo?.ok || !pago?.ok) throw new Error('No se pudieron cargar las opciones de la reserva.');
+      setCatalogos({ canales: catalogo.canales, categorias: catalogo.categorias, medios: pago.medios });
+    }).catch(() => { if (activo) setError('No se pudieron cargar las opciones de la reserva.'); });
+    return () => { activo = false; };
+  }, [clave]);
+  const noches = Math.round((Date.parse(contexto.ocupacion.hasta) - Date.parse(contexto.ocupacion.desde)) / 86400000);
+  return <div className="overlay">
+    <section className="modal inv-tablero-alta" role="dialog" aria-modal="true" aria-labelledby="inv-reserva-fechada-titulo">
+      <h2 id="inv-reserva-fechada-titulo">Cargar reserva · Hab. {contexto.room.habitacion}</h2>
+      <p>Usá los datos reales de la reserva y las fechas de esta ocupación. Después seguí el check-in desde Reservas.</p>
+      {error && <p role="alert">{error}</p>}
+      {!catalogos && !error && <p>Cargando opciones…</p>}
+      {catalogos
+        ? <ReservaForm {...catalogos} prefill={{ habitacion: contexto.room.habitacion, noches }}
+          onGuardar={onGuardar} texto="Cargar reserva" alCancelar={onCerrar} />
+        : <button type="button" className="btn mini claro" onClick={onCerrar}>Cerrar</button>}
     </section>
   </div>;
 }
