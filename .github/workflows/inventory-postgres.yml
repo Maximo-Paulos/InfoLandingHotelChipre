@@ -31,3 +31,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/test-inventario-concurrencia-postgres.sh
+      - run: createdb chipre_inventory_hotfix_qa
+      - run: PGDATABASE=chipre_inventory_hotfix_qa bash scripts/test-inventario-hotfix-postgres.sh
