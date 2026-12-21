@@ -119,7 +119,7 @@ begin
       private.estadia_llegada(e.id) as llegada, private.estadia_salida(e.id) as salida_prevista
     from private.checkins c
     left join private.estadias e on e.id=c.estadia_id
-    where nullif(btrim(c.habitacion),'') is not null
+    where nullif(btrim(coalesce((select h.habitacion_nueva from private.reserva_habitacion_historica h where h.estadia_id=e.id and e.salio_en is not null order by h.id desc limit 1),c.habitacion)),'') is not null
       and (q='' or position(lower(q) in lower(concat_ws(' ',
         c.id::text,c.estadia_id::text,e.numero::text,c.habitacion,
         (select h.habitacion_nueva from private.reserva_habitacion_historica h where h.estadia_id=e.id and e.salio_en is not null order by h.id desc limit 1))))>0)

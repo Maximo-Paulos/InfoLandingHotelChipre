@@ -448,7 +448,7 @@ function SelectorCheckins({ clave, room, draft, onSelect, guardando }) {
           Check-in #{row.checkin_id} · reserva #{row.numero || row.estadia_id || 'sin reserva'} · Hab. {row.habitacion_origen}
         </button>
         {!row.puede_vincular && <span> · {MOTIVOS_CHECKIN[row.motivo_no_vinculable] || 'Requiere revisión'}</span>}
-        {row.salio_en && row.habitacion_operativa !== row.habitacion_origen && <span> · Registro operativo de salida: Hab. {row.habitacion_operativa}</span>}
+        {row.salio_en && row.habitacion_operativa !== row.habitacion_origen && <span> · Registro operativo de salida: {row.habitacion_operativa ? `Hab. ${row.habitacion_operativa}` : 'sin dato'}</span>}
       </li>)}</ul>
       <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 25))}>Anterior</button>
       <button type="button" disabled={!data.has_more} onClick={() => setOffset(offset + 25)}>Siguiente</button>
