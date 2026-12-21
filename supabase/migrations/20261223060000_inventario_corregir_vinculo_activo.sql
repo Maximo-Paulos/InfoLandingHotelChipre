@@ -121,8 +121,8 @@ begin
   if n<>1 then return json_build_object('ok',false,'error','inventario_vinculo_activo_revisar'); end if;
   select * into v from private.inventario_vinculaciones_iniciales where estadia_id=e.id for update;
   select * into origen from private.habitaciones_fisicas where id=v.habitacion_id for update;
-  if not found or upper(private.habitacion_normal(e.habitacion))<>origen.habitacion_key
-    or upper(private.habitacion_normal(p_habitacion_origen))<>origen.habitacion_key then
+  if not found or upper(private.habitacion_normal(e.habitacion)) is distinct from origen.habitacion_key
+    or upper(private.habitacion_normal(p_habitacion_origen)) is distinct from origen.habitacion_key then
     return json_build_object('ok',false,'error','inventario_config_cambio_concurrente');
   end if;
   select * into destino from private.habitaciones_fisicas
