@@ -91,4 +91,66 @@ begin
   return json_build_object('ok', true);
 end;
 $$;
+create or replace function private.anotada_validar(p_titular text, p_ingreso date, p_hab text, p_noches int, p_categoria int, p_canal int, p_huespedes int,
+                                                    p_efectivo numeric, p_transf numeric, p_usd numeric, p_sena numeric, p_fecha_sena date, p_nota text,
+                                                    p_actual private.reservas_anotadas default null)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_err text[] := array[]::text[];
+  v_hoy date := (now() at time zone 'America/Argentina/Buenos_Aires')::date;
+  t text := btrim(regexp_replace(coalesce(p_titular, ''), '\s+', ' ', 'g'));
+  h text := private.habitacion_normal(p_hab);
+  n text := nullif(btrim(coalesce(p_nota, '')), '');
+  ca private.catalogo;
+  v_cobra boolean := true;
+  v_cat int := null;
+  v_ef numeric := p_efectivo;
+  v_tr numeric := p_transf;
+  v_us numeric := p_usd;
+  v_se numeric := coalesce(p_sena, 0);
+  v_fs date := null;
+begin
+  if length(t) not between 1 and 60 or t ~ '[[:cntrl:]]' then v_err := array_append(v_err, 'titular'); end if;
+  if p_ingreso is null or (p_ingreso not between v_hoy - 60 and v_hoy + 730 and (p_actual.id is null or p_ingreso is distinct from p_actual.fecha_ingreso)) then v_err := array_append(v_err, 'fecha_ingreso'); end if;
+  if h is null or not private.habitacion_ok(h) then v_err := array_append(v_err, 'habitacion'); end if;
+  if p_noches is null or p_noches not between 1 and 365 then v_err := array_append(v_err, 'noches'); end if;
+  if p_huespedes is null or p_huespedes not between 1 and 12 then v_err := array_append(v_err, 'huespedes'); end if;
+  if n is not null and (length(n) > 500 or regexp_replace(n, '[\n\r\t]', ' ', 'g') ~ '[[:cntrl:]]') then v_err := array_append(v_err, 'nota'); end if;
+  select * into ca from private.catalogo where id = p_canal and tipo = 'canal' and (activo or id = p_actual.canal_id);
+  if not found then
+    v_err := array_append(v_err, 'canal');
+  else
+    v_cobra := ca.cobra;
+  end if;
+  if p_categoria is null then
+    if exists (select 1 from private.catalogo where tipo = 'categoria' and activo) and (p_actual.id is null or p_actual.categoria_id is not null) then
+      v_err := array_append(v_err, 'categoria');
+    end if;
+  elsif exists (select 1 from private.catalogo where id = p_categoria and tipo = 'categoria' and (activo or id = p_actual.categoria_id)) then
+    v_cat := p_categoria;
+  else
+    v_err := array_append(v_err, 'categoria');
+  end if;
+  if not v_cobra then
+    v_ef := 0; v_tr := null; v_us := null; v_se := 0;
+  else
+    if p_efectivo is null or p_efectivo <= 0 or p_efectivo >= 1e12 then v_err := array_append(v_err, 'precio_efectivo'); end if;
+    if p_transf is not null and (p_transf <= 0 or p_transf >= 1e12) then v_err := array_append(v_err, 'precio_transferencia'); end if;
+    if p_usd is not null and (p_usd <= 0 or p_usd >= 1e9) then v_err := array_append(v_err, 'precio_usd'); end if;
+    if p_sena is not null and (p_sena < 0 or p_sena >= 1e12) then
+      v_err := array_append(v_err, 'sena');
+    elsif p_efectivo is not null and p_efectivo > 0 and v_se > least(p_efectivo, coalesce(p_transf, p_efectivo)) then
+      v_err := array_append(v_err, 'sena');
+    end if;
+    if v_se > 0 and p_fecha_sena is not null then
+      if p_fecha_sena not between v_hoy - 800 and v_hoy + 1 and (p_actual.id is null or p_fecha_sena is distinct from p_actual.fecha_sena) then v_err := array_append(v_err, 'fecha_sena'); else v_fs := p_fecha_sena; end if;
+    end if;
+  end if;
+  if array_length(v_err, 1) is not null then
+    return jsonb_build_object('ok', false, 'campos', to_jsonb(v_err));
+  end if;
+  return jsonb_build_object('ok', true, 'titular', t, 'ingreso', p_ingreso, 'habitacion', h, 'noches', p_noches, 'categoria', v_cat, 'canal', p_canal,
+                            'huespedes', p_huespedes, 'efectivo', v_ef, 'transf', v_tr, 'usd', v_us, 'sena', v_se, 'fecha_sena', v_fs, 'nota', n);
+end;
+$$;
 commit;
