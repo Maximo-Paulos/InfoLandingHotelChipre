@@ -106,7 +106,10 @@ begin
     update private.inventario_ocupaciones_fechadas set limpiada_en=now(),version=version+1
       where id=anterior.id returning * into nuevo;
     -- An explicitly cleaned Por verificar room is ready. Preserve any other block.
-    if h.estado_operativo='por_verificar' then
+    if h.estado_operativo='por_verificar' and not exists(
+      select 1 from private.inventario_ocupaciones_fechadas o where o.habitacion_id=h.id
+        and o.limpiada_en is null and o.estadia_id is null and o.desde<=hoy
+    ) then
       update private.habitaciones_fisicas set estado_operativo='lista',estado_desde=now(),estado_por=alias,
         actualizado=now(),actualizado_por=alias where id=h.id;
     end if;
