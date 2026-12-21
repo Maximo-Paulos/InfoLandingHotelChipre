@@ -244,7 +244,7 @@ begin
   if not found then
     return json_build_object('ok', false, 'error', 'no_existe');
   end if;
-  if k.estadia_id is not null and coalesce(private.actor(p_clave)->>'rol','')<>'admin'
+  if coalesce(private.actor(p_clave)->>'rol','')<>'admin'
     and private.habitacion_normal(p_habitacion) is distinct from private.habitacion_normal(k.habitacion) then
     return json_build_object('ok',false,'error','sin_permiso');
   end if;
@@ -261,6 +261,9 @@ begin
   v_medio := private.medio_pago_elegido(p_datos, k.medio_pago_id);
   if v_medio is null then
     return json_build_object('ok', false, 'error', 'datos_invalidos', 'campos', jsonb_build_array('medio_pago'));
+  end if;
+  if coalesce(private.actor(p_clave)->>'rol','')<>'admin' and v_medio is distinct from k.medio_pago_id then
+    return json_build_object('ok', false, 'error', 'sin_permiso');
   end if;
   if not private.habitacion_ok(p_habitacion) then
     return json_build_object('ok', false, 'error', 'habitacion_invalida');
