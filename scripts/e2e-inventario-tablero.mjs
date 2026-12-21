@@ -375,7 +375,7 @@ try {
     'una limpieza histórica no vuelve a mostrar como Libre una habitación bloqueada');
 
   await back.exec("insert into private.habitaciones_fisicas(habitacion) values ('601'),('602'),('603'),('604'),('605')");
-  const fechas = await sql1(back, `select d::text hoy,(d+1)::text manana,(d+2)::text pasado,(d+3)::text siguiente
+  const fechas = await sql1(back, `select d::text hoy,(d+1)::text manana,(d+2)::text pasado,(d+3)::text siguiente,(d+4)::text posterior
     from (select (now() at time zone 'America/Argentina/Buenos_Aires')::date d) q`);
   const ids = {};
   for (const hab of ['601', '602', '603', '604', '605']) ids[hab] = (await sql1(back,
@@ -417,6 +417,63 @@ try {
   comprobar(anotada.ok && conflicto.error==='inventario_ocupacion_reserva_conflicto'
     && (await sql1(back,'select hasta::text from private.inventario_ocupaciones_fechadas where id=$1',[fila601.id])).hasta===fechas.pasado,
     'extensión avisa el cruce con reserva futura y no modifica el período');
+
+  const reserva602=await back.llamar('recepcion_anotada_guardar',{
+    p_clave:CLAVE_RECEPCION,p_id:null,p_titular:'Fixture',p_ingreso:fechas.siguiente,p_habitacion:'602',p_noches:1,
+    p_categoria:categoria,p_canal:canal,p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null});
+  const solapada=await ocupacion({p_habitacion_id:ids['602'],p_accion:'corregir',p_id:ocupadoFuturo.id,p_version:ocupadoFuturo.version,
+    p_desde:fechas.siguiente,p_hasta:fechas.posterior});
+  comprobar(reserva602.ok && solapada.error==='inventario_ocupacion_reserva_conflicto',
+    'corregir las fechas programadas rechaza el cruce con una reserva existente');
+  await page2.reload();
+  const card602=page2.locator('.inv-tablero-room[aria-label="Habitación 602"]');
+  await card602.getByRole('button',{name:'Corregir fechas',exact:true}).tap();
+  const correccionDialog=page2.getByRole('dialog',{name:/Hab[.] 602/});
+  await correccionDialog.getByLabel('Desde',{exact:true}).fill(fechas.manana);
+  await correccionDialog.getByLabel('Hasta (fecha de salida)',{exact:true}).fill(fechas.pasado);
+  await correccionDialog.getByLabel('Motivo',{exact:true}).fill('Corregir fecha de planilla');
+  await correccionDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+  await correccionDialog.waitFor({state:'detached'});
+  const revisada602=await sql1(back,'select desde::text,hasta::text,version from private.inventario_ocupaciones_fechadas where id=$1',[ocupadoFuturo.id]);
+  const obsoleta=await ocupacion({p_habitacion_id:ids['602'],p_accion:'anular',p_id:ocupadoFuturo.id,p_version:ocupadoFuturo.version});
+  comprobar(revisada602.desde===fechas.manana && revisada602.hasta===fechas.pasado
+    && obsoleta.error==='inventario_config_cambio_concurrente','la corrección móvil conserva el ID y rechaza una versión obsoleta');
+  await card602.getByRole('button',{name:'Anular ocupación programada',exact:true}).tap();
+  const anulacionDialog=page2.getByRole('dialog',{name:/Hab[.] 602/});
+  await anulacionDialog.getByLabel('Motivo',{exact:true}).fill('Retirar rango ingresado por error');
+  await anulacionDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+  await anulacionDialog.waitFor({state:'detached'});
+  await card602.getByRole('button',{name:'Ocupada por fechas (sin check-in)',exact:true}).waitFor();
+  const retirada=await sql1(back,`select anulada_en,limpiada_en,
+    private.inventario_ocupacion_impedimento(habitacion_id,desde,hasta,false,now()) impedimento
+    from private.inventario_ocupaciones_fechadas where id=$1`,[ocupadoFuturo.id]);
+  comprobar(!!retirada.anulada_en && !retirada.limpiada_en && !retirada.impedimento
+    && await card602.getByLabel('Estado Hab. 602',{exact:true}).inputValue()==='',
+    'anular la fecha futura retira solo ese rango y deja el estado físico Por verificar');
+  const salidaRecepcion=await ocupacion({p_accion:'terminar',p_id:fila601.id,p_version:extens.version,p_clave:CLAVE_RECEPCION});
+  comprobar(!salidaRecepcion.ok,'Recepción no puede terminar una ocupación temporal');
+  await card601.getByRole('button',{name:'Confirmar fin de ocupación temporal',exact:true}).tap();
+  const salidaTemporal=page2.getByRole('dialog',{name:/Hab[.] 601/});
+  await salidaTemporal.getByLabel('Motivo',{exact:true}).fill('Habitación desocupada antes de la fecha');
+  await salidaTemporal.getByRole('button',{name:'Guardar',exact:true}).tap();
+  await salidaTemporal.waitFor({state:'detached'});
+  await card601.getByText('En limpieza · sin check-in',{exact:true}).waitFor();
+  const finAnticipado=await sql1(back,`select terminada_en,limpiada_en,
+     private.inventario_ocupacion_impedimento(habitacion_id,desde,hasta,true,now()) ingreso,
+     private.inventario_ocupacion_impedimento(habitacion_id,desde,hasta,false,now()) stock,
+     exists(select 1 from private.estadias where habitacion='601') reserva
+     from private.inventario_ocupaciones_fechadas where id=$1`,[fila601.id]);
+  comprobar(!!finAnticipado.terminada_en && !finAnticipado.limpiada_en && !finAnticipado.reserva
+    && finAnticipado.ingreso==='inventario_ocupacion_limpieza_pendiente' && !finAnticipado.stock,
+    'el fin anticipado libera las noches futuras y manda a limpieza sin crear un checkout ni admitir un ingreso');
+  await card601.getByRole('button',{name:'Confirmar limpieza',exact:true}).tap();
+  const limpiezaAnticipada=page2.getByRole('dialog',{name:/Hab[.] 601/});
+  await limpiezaAnticipada.getByLabel('Motivo',{exact:true}).fill('Limpieza anticipada verificada');
+  await limpiezaAnticipada.getByRole('button',{name:'Guardar',exact:true}).tap();
+  await limpiezaAnticipada.waitFor({state:'detached'});
+  await card601.getByRole('button',{name:'Ocupada por fechas (sin check-in)',exact:true}).waitFor();
+  comprobar(await card601.getByLabel('Estado Hab. 601',{exact:true}).inputValue()==='lista',
+    'la limpieza explícita confirma Libre antes de la fecha de salida original');
   await back.sql(`insert into private.inventario_ocupaciones_fechadas(habitacion_id,desde,hasta)
     values ($1,$2::date-2,$2::date-1)`,[ids['603'],fechas.hoy]);
   await page2.reload();
@@ -458,6 +515,11 @@ try {
   if (!resultadoReserva.ok) throw new Error(`La reserva preparada fue rechazada: ${resultadoReserva.error ?? resultadoReserva.code}`);
   await prepararDialog.waitFor({state:'detached'});
   const pendiente=await sql1(back,'select reserva_preparada_id,version from private.inventario_ocupaciones_fechadas where id=$1',[preparePeriod.id]);
+  const preparadaAntes=await sql1(back,'select row_to_json(e)::text reserva from private.estadias e where id=$1',[pendiente.reserva_preparada_id]);
+  const finPreparada=await ocupacion({p_habitacion_id:ids['605'],p_accion:'terminar',p_id:preparePeriod.id,p_version:pendiente.version});
+  const preparadaDespues=await sql1(back,'select row_to_json(e)::text reserva from private.estadias e where id=$1',[pendiente.reserva_preparada_id]);
+  comprobar(finPreparada.error==='inventario_ocupacion_reserva_conservar' && preparadaAntes.reserva===preparadaDespues.reserva,
+    'el fin temporal exige revisar la reserva preparada y deja la reserva intacta');
   const codigoFixture=await sql1(back,'select codigo from private.codigos_usuario where estadia_id=$1',[pendiente.reserva_preparada_id]);
   const sesionFixture=await back.llamar('checkin_canjear',{p_codigo:codigoFixture.codigo});
   if (!sesionFixture.ok) throw new Error(`No se pudo canjear el código de la reserva sintética: ${sesionFixture.error}`);
