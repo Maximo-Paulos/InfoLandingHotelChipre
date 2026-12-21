@@ -359,11 +359,11 @@ try {
   comprobar(await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue() === 'fuera_servicio',
     'una limpieza histórica no vuelve a mostrar como Libre una habitación bloqueada');
 
-  await back.exec("insert into private.habitaciones_fisicas(habitacion) values ('601'),('602'),('603'),('604')");
+  await back.exec("insert into private.habitaciones_fisicas(habitacion) values ('601'),('602'),('603'),('604'),('605')");
   const fechas = await sql1(back, `select d::text hoy,(d+1)::text manana,(d+2)::text pasado,(d+3)::text siguiente
     from (select (now() at time zone 'America/Argentina/Buenos_Aires')::date d) q`);
   const ids = {};
-  for (const hab of ['601', '602', '603', '604']) ids[hab] = (await sql1(back,
+  for (const hab of ['601', '602', '603', '604', '605']) ids[hab] = (await sql1(back,
     'select id from private.habitaciones_fisicas where habitacion=$1',[hab])).id;
   const ocupacion = (params = {}) => back.llamar('admin_inventario_ocupacion_guardar', {
     p_clave:CLAVE_ADMIN,p_habitacion_id:ids['601'],p_accion:'crear',p_id:null,p_version:null,
@@ -383,9 +383,12 @@ try {
   const limites=await sql1(back,`select
     private.inventario_ocupacion_fin($1::date) = ($1::date + time '10:00') at time zone 'America/Argentina/Buenos_Aires' salida,
     private.inventario_ocupacion_impedimento($2,$1::date,$1::date+1,true,($1::date+time '00:00') at time zone 'America/Argentina/Buenos_Aires') bloqueo_medianoche,
-    private.inventario_ocupacion_impedimento($2,$1::date,$1::date+1,false,($1::date+time '10:00') at time zone 'America/Argentina/Buenos_Aires') noche_siguiente`,
+    private.inventario_ocupacion_impedimento($2,$1::date,$1::date+1,false,($1::date+time '10:00') at time zone 'America/Argentina/Buenos_Aires') noche_siguiente,
+    private.inventario_ocupacion_estado($1::date-1,$1::date,($1::date+time '09:59') at time zone 'America/Argentina/Buenos_Aires') antes_salida,
+    private.inventario_ocupacion_estado($1::date-1,$1::date,($1::date+time '10:00') at time zone 'America/Argentina/Buenos_Aires') al_vencer`,
     [fechas.manana,ids['601']]);
-  comprobar(limites.salida && limites.bloqueo_medianoche==='inventario_ocupacion_limpieza_pendiente' && limites.noche_siguiente===null,
+  comprobar(limites.salida && limites.bloqueo_medianoche==='inventario_ocupacion_limpieza_pendiente' && limites.noche_siguiente===null
+    && limites.antes_salida==='ocupada' && limites.al_vencer==='falta_limpiar',
     'la noche se cuenta una vez y el ingreso sigue bloqueado hasta limpieza, incluso al cruzar medianoche');
   const ocupadoFuturo=await ocupacion({p_habitacion_id:ids['602'],p_desde:fechas.pasado,p_hasta:fechas.siguiente});
   const extens=await ocupacion({p_accion:'extender',p_id:fila601.id,p_version:fila601.version,p_hasta:fechas.pasado});
@@ -424,6 +427,31 @@ try {
   comprobar(vinculo.ok && replace.provisoria===0 && replace.real===1 && JSON.stringify(antesConversion)===JSON.stringify(despuesConversion)
     && !(await sql1(back,'select habilitado from private.inventario_config where id=1')).habilitado,
     'la conversión explícita conserva la reserva y reemplaza la ocupación provisional con el piloto apagado');
+
+  const preparePeriod=await ocupacion({p_habitacion_id:ids['605']});
+  await page2.reload();
+  const card605=page2.locator('.inv-tablero-room[aria-label="Habitación 605"]');
+  await card605.getByRole('button',{name:'Cargar reserva de esta ocupación',exact:true}).tap();
+  const prepararDialog=page2.getByRole('dialog',{name:/Hab[.] 605/});
+  await prepararDialog.getByLabel('Cantidad de huéspedes',{exact:true}).fill('1');
+  const categoriaSelect=prepararDialog.getByLabel('Categoría',{exact:true});
+  if (await categoriaSelect.count()) await categoriaSelect.selectOption(String(categoria));
+  await prepararDialog.getByLabel('Valor total de la habitación',{exact:true}).fill('5000');
+  await prepararDialog.getByRole('button',{name:'Cargar reserva',exact:true}).tap();
+  await prepararDialog.waitFor({state:'detached'});
+  const pendiente=await sql1(back,'select reserva_preparada_id,version from private.inventario_ocupaciones_fechadas where id=$1',[preparePeriod.id]);
+  const checkinPreparado=await sql1(back,`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
+    values (98002,'{}'::jsonb,'{}'::jsonb,'605',$1) returning id`,[pendiente.reserva_preparada_id]);
+  await card605.getByRole('button',{name:'Vincular check-in real',exact:true}).tap();
+  const vincularDialog=page2.getByRole('dialog',{name:/Hab[.] 605/});
+  await vincularDialog.getByLabel('Buscar check-in para Hab. 605').fill(String(checkinPreparado.id));
+  await vincularDialog.getByRole('button',{name:new RegExp('Check-in #'+checkinPreparado.id+' ·')}).tap();
+  await vincularDialog.getByLabel('Motivo',{exact:true}).fill('Check-in real del ocupante');
+  await vincularDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+  await vincularDialog.waitFor({state:'detached'});
+  await card605.getByLabel('Reserva vinculada a Hab. 605',{exact:true}).waitFor();
+  comprobar((await sql1(back,`select count(*)::int total from private.inventario_vinculaciones_iniciales where estadia_id=$1`,[pendiente.reserva_preparada_id])).total===1,
+    'la reserva real cargada después desde Inventario admite su check-in y reemplaza la ocupación provisoria');
   await context2.close();
 } finally {
   if (browser) await browser.close();
