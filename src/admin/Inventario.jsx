@@ -319,7 +319,7 @@ function Tablero({ clave, salir }) {
                       >
                         <option value="" disabled>{room.estado === 'por_verificar' ? 'Por verificar' : 'Elegí un estado'}</option>
                         {OPCIONES.map(([key, label]) => (
-                          <option key={key} value={key} disabled={key === 'ocupada' && (!mayLink || choices.length === 0)}>
+                          <option key={key} value={key} disabled={key === 'ocupada' && !mayLink}>
                             {label}
                           </option>
                         ))}

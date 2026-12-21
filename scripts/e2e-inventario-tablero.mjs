@@ -104,6 +104,14 @@ try {
   page.setDefaultTimeout(15000);
 
   await entrarInventario(page, base);
+  const estado4 = page.getByLabel('Estado Hab. 4', { exact: true });
+  comprobar(await estado4.locator('option[value="ocupada"]').isEnabled(),
+    'en configuración Ocupada sigue disponible para una habitación sin candidato elegible');
+  await estado4.selectOption('ocupada');
+  comprobar(await page.getByText('No hay un check-in único y elegible para esta habitación. Elegí otro estado o revisá primero el registro existente.', { exact: true }).isVisible(),
+    'sin candidato se explica la situación y no se guarda ocupación');
+  await page.reload();
+  await page.getByRole('heading', { name: 'Habitaciones', exact: true }).waitFor();
   await page.getByLabel('Estado Hab. 9', { exact: true }).selectOption('ocupada');
   await page.getByLabel('Check-in existente para Hab. 9', { exact: true }).selectOption(String(stay9));
   const confirmacion = await page.locator('.inv-tablero-confirm').innerText();
