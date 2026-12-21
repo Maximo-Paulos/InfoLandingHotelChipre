@@ -16,7 +16,7 @@ revoke all on private.checkin_habitacion_historica from public,anon,authenticate
 
 create or replace function public.admin_checkins_historicos_buscar(
   p_clave text,p_buscar text default '',p_offset integer default 0,p_limit integer default 25
-) returns json language plpgsql security definer set search_path='' as $
+) returns json language plpgsql security definer set search_path='' as $$
 declare auth text; actor jsonb; q text:=btrim(coalesce(p_buscar,'')); v_total int; v_rows json;
 begin
   auth:=private.comprobar_clave(p_clave);
@@ -40,13 +40,13 @@ begin
     order by id desc) from page),'[]'::json) into v_total,v_rows from total;
   return json_build_object('ok',true,'total',v_total,'offset',p_offset,'limit',p_limit,'has_more',p_offset+p_limit<v_total,'rows',v_rows);
 end;
-$;
+$$;
 revoke all on function public.admin_checkins_historicos_buscar(text,text,integer,integer) from public;
 grant execute on function public.admin_checkins_historicos_buscar(text,text,integer,integer) to anon,authenticated;
 
 create or replace function public.admin_checkin_habitacion_historica_corregir(
   p_clave text,p_checkin_id bigint,p_anterior text,p_habitacion text,p_motivo text
-) returns json language plpgsql security definer set search_path='' as $
+) returns json language plpgsql security definer set search_path='' as $$
 declare auth text; actor jsonb; c private.checkins; e private.estadias; previo text;
   destino text:=private.habitacion_normal(p_habitacion); motivo text:=btrim(coalesce(p_motivo,''));
 begin
@@ -75,7 +75,7 @@ begin
     jsonb_build_object('habitacion_anterior',previo,'habitacion_nueva',destino,'por',actor->>'alias','motivo',motivo));
   return json_build_object('ok',true,'habitacion',destino);
 end;
-$;
+$$;
 revoke all on function public.admin_checkin_habitacion_historica_corregir(text,bigint,text,text,text) from public;
 grant execute on function public.admin_checkin_habitacion_historica_corregir(text,bigint,text,text,text) to anon,authenticated;
 create table if not exists private.reserva_habitacion_historica (
