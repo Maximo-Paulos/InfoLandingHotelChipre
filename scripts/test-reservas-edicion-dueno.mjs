@@ -142,6 +142,35 @@ try {
     && pickerRow?.motivo_no_vinculable==='salida_real'
     && physical?.habitacion==='Q52' && physical?.limpiada_en,
     'búsqueda muestra corrección histórica y cuarto operativo; tablero conserva evidencia de limpieza');
+  await b.sql("update private.checkins set quitado_en=now() where id=$1",[legacy]);
+  const legacyBeforeHist=await one('select row_to_json(c)::text as snapshot from private.checkins c where id=$1',[legacy]);
+  const legacySearch=await b.llamar('admin_checkins_historicos_buscar',{p_clave:token,p_buscar:String(legacy),p_offset:0,p_limit:25});
+  const legacyRow=legacySearch.rows?.find(x=>Number(x.checkin_id)===Number(legacy));
+  const legacyDenied=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:CLAVE_RECEPCION,p_checkin_id:legacy,p_anterior:'Q61',p_habitacion:'Q62',p_motivo:'Corregir dato legado'});
+  const legacyCorrected=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:legacy,p_anterior:'Q61',p_habitacion:'Q62',p_motivo:'Corregir dato legado'});
+  const legacyStale=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:legacy,p_anterior:'Q61',p_habitacion:'Q63',p_motivo:'Corrección obsoleta'});
+  const legacyAfterHist=await one('select row_to_json(c)::text as snapshot from private.checkins c where id=$1',[legacy]);
+  const auditLegacy=await one('select habitacion_anterior,habitacion_nueva,actor,motivo,corregido_en from private.checkin_habitacion_historica where checkin_id=$1 order by id desc limit 1',[legacy]);
+  const noStayPicker=await b.llamar('admin_inventario_tablero_historial_buscar',{p_clave:CLAVE_ADMIN,p_habitacion_id:room,p_buscar:'Q62',p_offset:0,p_limit:25});
+  ok(legacyRow?.quitado_en && !legacyRow?.salio_en && !legacyDenied.ok && legacyCorrected.ok && legacyStale.error==='revision_obsoleta'
+    && legacyBeforeHist.snapshot===legacyAfterHist.snapshot && auditLegacy.habitacion_anterior==='Q61' && auditLegacy.habitacion_nueva==='Q62'
+    && auditLegacy.actor==='Dueño alternativo' && auditLegacy.motivo==='Corregir dato legado' && !!auditLegacy.corregido_en
+    && noStayPicker.rows?.some(x=>Number(x.checkin_id)===Number(legacy) && x.habitacion_origen==='Q62'),
+    'Dueño corrige etiqueta de legado retirado sin reactivarlo ni inventar salida; audita antes, después, alias, motivo y fecha');
+  const closedBeforeLabel=await one(`select row_to_json(e)::text stay,
+    (select row_to_json(c)::text from private.checkins c where c.id=$2) checkin,
+    (select row_to_json(l)::text from private.habitaciones_limpiezas l where l.estadia_id=e.id limit 1) limpieza
+    from private.estadias e where e.id=$1`,[cerrada,linkedCheckin]);
+  const closedLabel=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:linkedCheckin,p_anterior:'Q52',p_habitacion:'Q64',p_motivo:'Corregir etiqueta histórica'});
+  const closedAfterLabel=await one(`select row_to_json(e)::text stay,
+    (select row_to_json(c)::text from private.checkins c where c.id=$2) checkin,
+    (select row_to_json(l)::text from private.habitaciones_limpiezas l where l.estadia_id=e.id limit 1) limpieza
+    from private.estadias e where e.id=$1`,[cerrada,linkedCheckin]);
+  const activeCheckin=(await one('select id from private.checkins where estadia_id=$1 limit 1',[activa])).id;
+  const activeRejected=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:activeCheckin,p_anterior:'Q53',p_habitacion:'Q64',p_motivo:'No cambiar ocupación'});
+  ok(closedLabel.ok && ['stay','checkin','limpieza'].every(k=>closedBeforeLabel[k]===closedAfterLabel[k])
+    && activeRejected.error==='estadia_activa',
+    'etiqueta histórica conserva salida, fechas, pagos, cuarto operativo y limpieza; no permite corregir ocupación activa');
   const anotada={p_titular:'Sintético',p_ingreso:hoy,p_habitacion:'Q54',p_noches:1,p_categoria:categoria,p_canal:canal,
     p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null};
   const creada=await b.llamar('recepcion_anotada_guardar',{p_clave:CLAVE_RECEPCION,p_id:null,...anotada});
