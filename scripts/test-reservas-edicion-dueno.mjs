@@ -10,6 +10,7 @@ const owner='admin-equipo-test-123';
 try {
   await b.exec(fs.readFileSync(new URL('../supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql',import.meta.url),'utf8'));
   await b.exec(fs.readFileSync(new URL('../supabase/migrations/20261223050000_reservas_correccion_historica.sql',import.meta.url),'utf8'));
+  await b.exec(fs.readFileSync(new URL('../supabase/migrations/20261223060000_inventario_corregir_vinculo_activo.sql',import.meta.url),'utf8'));
   await b.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
   await b.sql("insert into private.usuarios(alias,rol,hash_clave) values('Dueño alternativo','admin',extensions.crypt($1,extensions.gen_salt('bf')))",[owner]);
   const token='sd_'+'a'.repeat(64);
@@ -24,7 +25,7 @@ try {
   const activa=await crear('Q51',false),cerrada=await crear('Q52',true);
   const antigua=(await one("select to_char(current_date-500,'YYYY-MM-DD') d")).d;
   await b.sql('update private.estadias set fecha_cobro=$1::date where id=$2',[antigua,cerrada]);
-  const args=(id,clave,monto=1000) => ({p_clave:clave,p_id:id,p_habitacion:id===activa?'Q51':'Q52',
+  const args=(id,clave,monto=1000) => ({p_clave:clave,p_id:id,p_habitacion:id===activa?'Q53':'Q52',
     p_monto:monto,p_moneda:'ARS',p_medio_pago:2,p_fecha:id===cerrada?antigua:hoy,p_pago_hotel:1000,p_fecha_sena:null,
     p_noches:2,p_canal:canal,p_categoria:categoria,p_huespedes:1});
   await b.sql("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (87521,'{}'::jsonb,'{}'::jsonb,'Q52',$1)",[cerrada]);
@@ -44,6 +45,22 @@ try {
   ok(linkedMove.error==='inventario_vinculo_activo_revisar'
     && (await one('select habitacion from private.estadias where id=$1',[activa])).habitacion==='Q51',
     'la corrección ordinaria no cambia silenciosamente un vínculo físico activo');
+  await b.sql("insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (87522,'{}'::jsonb,'{}'::jsonb,'Q51',$1)",[activa]);
+  await b.exec("insert into private.habitaciones_fisicas(habitacion,estado_operativo,creado_por,actualizado_por) values ('Q53','por_verificar','Fixture','Fixture')");
+  const moveArgs={p_clave:token,p_solicitud:'a56b2fb3-f0c3-4822-9a3e-000000000053',
+    p_estadia_id:activa,p_habitacion_origen:'Q51',p_habitacion_destino:'Q53',p_motivo:'Corregir vínculo verificado'};
+  const deniedMove=await b.llamar('admin_inventario_vinculo_corregir',{...moveArgs,p_clave:CLAVE_RECEPCION});
+  const beforeMove=await one('select monto,pago_hotel,salio_en,noches from private.estadias where id=$1',[activa]);
+  const moved=await b.llamar('admin_inventario_vinculo_corregir',moveArgs);
+  const retried=await b.llamar('admin_inventario_vinculo_corregir',moveArgs);
+  const afterMove=await one('select habitacion,monto,pago_hotel,salio_en,noches from private.estadias where id=$1',[activa]);
+  const ledger=await one('select h.habitacion from private.inventario_vinculaciones_iniciales v join private.habitaciones_fisicas h on h.id=v.habitacion_id where v.estadia_id=$1',[activa]);
+  ok(!deniedMove.ok && moved.ok && retried.ok && retried.idempotente && afterMove.habitacion==='Q53' && ledger.habitacion==='Q53'
+    && ['monto','pago_hotel','salio_en','noches'].every(k=>String(beforeMove[k])===String(afterMove[k])),
+    'corrección explícita de vínculo es auditada, idempotente y no inventa checkout ni cambia pagos');
+  const staleMove=await b.llamar('admin_inventario_vinculo_corregir',{...moveArgs,p_solicitud:'a56b2fb3-f0c3-4822-9a3e-000000000054',p_habitacion_destino:'Q52'});
+  ok(!staleMove.ok && (await one('select habitacion from private.estadias where id=$1',[activa])).habitacion==='Q53',
+    'una revisión obsoleta no pisa el vínculo ya corregido');
   const denied=await b.llamar('recepcion_estadia_editar',args(activa,CLAVE_RECEPCION,1100));
   const roomDenied=await b.llamar('recepcion_estadia_habitacion_corregir',{p_clave:CLAVE_RECEPCION,p_id:activa,p_habitacion:'Q53'});
   ok(denied.error==='sin_permiso' && roomDenied.error==='sin_permiso',
