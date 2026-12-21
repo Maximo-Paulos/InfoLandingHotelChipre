@@ -35,6 +35,12 @@ begin
   if r <> 'ok' then return json_build_object('ok', false, 'error', r); end if;
   v_actor := private.actor(p_clave);
   if coalesce(v_actor->>'rol','') <> 'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
+  if exists(select 1 from private.inventario_vinculaciones_iniciales v
+    join private.estadias e on e.id=v.estadia_id
+    where e.id=p_id and e.anulada_en is null and e.salio_en is null
+      and private.habitacion_normal(e.habitacion) is distinct from private.habitacion_normal(p_habitacion)) then
+    return json_build_object('ok',false,'error','inventario_vinculo_activo_revisar');
+  end if;
   return private.estadia_habitacion_corregir(v_actor ->> 'alias', (v_actor ->> 'rol' = 'admin'), p_id, p_habitacion);
 end;
 $$;
