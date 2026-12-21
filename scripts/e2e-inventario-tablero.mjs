@@ -12,6 +12,7 @@ process.env.INVENTARIO_PREVIEW = '1';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const raiz = fileURLToPath(new URL('..', import.meta.url));
+const frontendAnterior = process.env.INVENTARIO_FRONTEND_ANTERIOR;
 let checks = 0;
 let fallas = 0;
 const comprobar = (valor, texto) => {
@@ -130,7 +131,7 @@ try {
   trabajo = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-inventario-tablero-'));
   const dist = path.join(trabajo, 'dist');
   execFileSync('npx', ['vite', 'build', '--outDir', dist, '--emptyOutDir'], {
-    cwd: raiz, stdio: 'ignore',
+    cwd: frontendAnterior || raiz, stdio: 'ignore',
     env: { ...process.env, VITE_SUPABASE_URL: back.url, VITE_SUPABASE_KEY: 'local-key' }
   });
   const tipoMime = {
@@ -161,19 +162,21 @@ try {
 
   await entrarInventario(page, base);
 
-  const programada = await sql1(back,`select (d+3)::text desde,(d+4)::text hasta
-    from (select (now() at time zone 'America/Argentina/Buenos_Aires')::date d) q`);
-  const inicial600=page.locator('.inv-tablero-room[aria-label="Habitación 600"]');
-  await inicial600.getByRole('button',{name:'Ocupada por fechas (sin check-in)'}).tap();
-  const inicialDialog=page.getByRole('dialog',{name:/Hab[.] 600/});
-  await inicialDialog.getByLabel('Desde',{exact:true}).fill(programada.desde);
-  await inicialDialog.getByLabel('Hasta (fecha de salida)',{exact:true}).fill(programada.hasta);
-  await inicialDialog.getByLabel('Motivo',{exact:true}).fill('Ocupación futura de planilla');
-  await inicialDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
-  await inicial600.getByText('Ocupación programada · sin check-in',{exact:true}).waitFor();
-  comprobar(await page.getByRole('button',{name:'Guardar estado de habitaciones',exact:true}).isVisible()
-    && await inicial600.getByLabel('Estado Hab. 600',{exact:true}).inputValue()==='',
-    'el Dueño puede programar durante la carga inicial y la habitación sigue Por verificar hoy');
+  if (!frontendAnterior) {
+    const programada = await sql1(back,`select (d+3)::text desde,(d+4)::text hasta
+      from (select (now() at time zone 'America/Argentina/Buenos_Aires')::date d) q`);
+    const inicial600=page.locator('.inv-tablero-room[aria-label="Habitación 600"]');
+    await inicial600.getByRole('button',{name:'Ocupada por fechas (sin check-in)'}).tap();
+    const inicialDialog=page.getByRole('dialog',{name:/Hab[.] 600/});
+    await inicialDialog.getByLabel('Desde',{exact:true}).fill(programada.desde);
+    await inicialDialog.getByLabel('Hasta (fecha de salida)',{exact:true}).fill(programada.hasta);
+    await inicialDialog.getByLabel('Motivo',{exact:true}).fill('Ocupación futura de planilla');
+    await inicialDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+    await inicial600.getByText('Ocupación programada · sin check-in',{exact:true}).waitFor();
+    comprobar(await page.getByRole('button',{name:'Guardar estado de habitaciones',exact:true}).isVisible()
+      && await inicial600.getByLabel('Estado Hab. 600',{exact:true}).inputValue()==='',
+      'el Dueño puede programar durante la carga inicial y la habitación sigue Por verificar hoy');
+  }
   const estado4 = page.getByLabel('Estado Hab. 4', { exact: true });
   comprobar(await estado4.locator('option[value="ocupada"]').isEnabled(),
     'Ocupada está disponible durante la configuración');
@@ -292,7 +295,7 @@ try {
   const page2 = await context2.newPage();
   page2.setDefaultTimeout(15000);
   await entrarInventario(page2, base);
-  await page2.getByText('Ocupación programada · sin check-in',{exact:true}).waitFor();
+  if (!frontendAnterior) await page2.getByText('Ocupación programada · sin check-in',{exact:true}).waitFor();
   comprobar(await page2.getByLabel('Estado Hab. 1', { exact: true }).inputValue() === 'lista'
     && await page2.getByLabel('Estado Hab. 2', { exact: true }).inputValue() === 'falta_limpiar'
     && await page2.getByLabel('Estado Hab. 3', { exact: true }).inputValue() === 'fuera_servicio'
@@ -374,181 +377,185 @@ try {
   comprobar(await page2.getByLabel('Estado Hab. 9', { exact: true }).inputValue() === 'fuera_servicio',
     'una limpieza histórica no vuelve a mostrar como Libre una habitación bloqueada');
 
-  await back.exec("insert into private.habitaciones_fisicas(habitacion) values ('601'),('602'),('603'),('604'),('605')");
-  const fechas = await sql1(back, `select d::text hoy,(d+1)::text manana,(d+2)::text pasado,(d+3)::text siguiente,(d+4)::text posterior
-    from (select (now() at time zone 'America/Argentina/Buenos_Aires')::date d) q`);
-  const ids = {};
-  for (const hab of ['601', '602', '603', '604', '605']) ids[hab] = (await sql1(back,
-    'select id from private.habitaciones_fisicas where habitacion=$1',[hab])).id;
-  const ocupacion = (params = {}) => back.llamar('admin_inventario_ocupacion_guardar', {
-    p_clave:CLAVE_ADMIN,p_habitacion_id:ids['601'],p_accion:'crear',p_id:null,p_version:null,
-    p_desde:fechas.hoy,p_hasta:fechas.manana,p_checkin_id:null,p_motivo:'Ocupación de planilla',...params
-  });
-  await page2.getByRole('button', { name:'Actualizar', exact:true }).click();
-  const card601 = page2.locator('.inv-tablero-room[aria-label="Habitación 601"]');
-  await card601.getByRole('button',{name:'Ocupada por fechas (sin check-in)'}).tap();
-  const fechasDialog = page2.getByRole('dialog',{name:/Hab[.] 601/});
-  comprobar(await fechasDialog.getByLabel('Desde',{exact:true}).inputValue()===fechas.hoy,
-    'el formulario móvil empieza hoy en Buenos Aires');
-  await fechasDialog.getByLabel('Hasta (fecha de salida)',{exact:true}).fill(fechas.manana);
-  await fechasDialog.getByLabel('Motivo',{exact:true}).fill('Ocupación de planilla');
-  await fechasDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
-  await card601.getByText('Ocupada · sin check-in',{exact:true}).waitFor();
-  const fila601=await sql1(back,'select id,version from private.inventario_ocupaciones_fechadas where habitacion_id=$1',[ids['601']]);
-  const limites=await sql1(back,`select
-    private.inventario_ocupacion_fin($1::date) = ($1::date + time '10:00') at time zone 'America/Argentina/Buenos_Aires' salida,
-    private.inventario_ocupacion_impedimento($2,$1::date,$1::date+1,true,($1::date+time '00:00') at time zone 'America/Argentina/Buenos_Aires') bloqueo_medianoche,
-    private.inventario_ocupacion_impedimento($2,$1::date,$1::date+1,false,($1::date+time '10:00') at time zone 'America/Argentina/Buenos_Aires') noche_siguiente,
-    private.inventario_ocupacion_estado($1::date-1,$1::date,($1::date+time '09:59') at time zone 'America/Argentina/Buenos_Aires') antes_salida,
-    private.inventario_ocupacion_estado($1::date-1,$1::date,($1::date+time '10:00') at time zone 'America/Argentina/Buenos_Aires') al_vencer`,
-    [fechas.manana,ids['601']]);
-  comprobar(limites.salida && limites.bloqueo_medianoche==='inventario_ocupacion_limpieza_pendiente' && limites.noche_siguiente===null
-    && limites.antes_salida==='ocupada' && limites.al_vencer==='falta_limpiar',
-    'la noche se cuenta una vez y el ingreso sigue bloqueado hasta limpieza, incluso al cruzar medianoche');
-  const ocupadoFuturo=await ocupacion({p_habitacion_id:ids['602'],p_desde:fechas.pasado,p_hasta:fechas.siguiente});
-  const extens=await ocupacion({p_accion:'extender',p_id:fila601.id,p_version:fila601.version,p_hasta:fechas.pasado});
-  const rechazo=await ocupacion({p_clave:CLAVE_RECEPCION,p_habitacion_id:ids['603']});
-  comprobar(ocupadoFuturo.ok && extens.ok && !rechazo.ok,
-    'Dueño registra un período futuro y extiende el mismo registro; Recepción queda rechazada');
-  const anotada=await back.llamar('recepcion_anotada_guardar',{
-    p_clave:CLAVE_RECEPCION,p_id:null,p_titular:'Fixture',p_ingreso:fechas.pasado,p_habitacion:'601',p_noches:1,
-    p_categoria:categoria,p_canal:canal,p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null});
-  const conflicto=await ocupacion({p_accion:'extender',p_id:fila601.id,p_version:extens.version,p_hasta:fechas.siguiente});
-  comprobar(anotada.ok && conflicto.error==='inventario_ocupacion_reserva_conflicto'
-    && (await sql1(back,'select hasta::text from private.inventario_ocupaciones_fechadas where id=$1',[fila601.id])).hasta===fechas.pasado,
-    'extensión avisa el cruce con reserva futura y no modifica el período');
+  if (!frontendAnterior) {
+    await back.exec("insert into private.habitaciones_fisicas(habitacion) values ('601'),('602'),('603'),('604'),('605')");
+    const fechas = await sql1(back, `select d::text hoy,(d+1)::text manana,(d+2)::text pasado,(d+3)::text siguiente,(d+4)::text posterior
+      from (select (now() at time zone 'America/Argentina/Buenos_Aires')::date d) q`);
+    const ids = {};
+    for (const hab of ['601', '602', '603', '604', '605']) ids[hab] = (await sql1(back,
+      'select id from private.habitaciones_fisicas where habitacion=$1',[hab])).id;
+    const ocupacion = (params = {}) => back.llamar('admin_inventario_ocupacion_guardar', {
+      p_clave:CLAVE_ADMIN,p_habitacion_id:ids['601'],p_accion:'crear',p_id:null,p_version:null,
+      p_desde:fechas.hoy,p_hasta:fechas.manana,p_checkin_id:null,p_motivo:'Ocupación de planilla',...params
+    });
+    await page2.getByRole('button', { name:'Actualizar', exact:true }).click();
+    const card601 = page2.locator('.inv-tablero-room[aria-label="Habitación 601"]');
+    await card601.getByRole('button',{name:'Ocupada por fechas (sin check-in)'}).tap();
+    const fechasDialog = page2.getByRole('dialog',{name:/Hab[.] 601/});
+    comprobar(await fechasDialog.getByLabel('Desde',{exact:true}).inputValue()===fechas.hoy,
+      'el formulario móvil empieza hoy en Buenos Aires');
+    await fechasDialog.getByLabel('Hasta (fecha de salida)',{exact:true}).fill(fechas.manana);
+    await fechasDialog.getByLabel('Motivo',{exact:true}).fill('Ocupación de planilla');
+    await fechasDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+    await card601.getByText('Ocupada · sin check-in',{exact:true}).waitFor();
+    const fila601=await sql1(back,'select id,version from private.inventario_ocupaciones_fechadas where habitacion_id=$1',[ids['601']]);
+    const limites=await sql1(back,`select
+      private.inventario_ocupacion_fin($1::date) = ($1::date + time '10:00') at time zone 'America/Argentina/Buenos_Aires' salida,
+      private.inventario_ocupacion_impedimento($2,$1::date,$1::date+1,true,($1::date+time '00:00') at time zone 'America/Argentina/Buenos_Aires') bloqueo_medianoche,
+      private.inventario_ocupacion_impedimento($2,$1::date,$1::date+1,false,($1::date+time '10:00') at time zone 'America/Argentina/Buenos_Aires') noche_siguiente,
+      private.inventario_ocupacion_estado($1::date-1,$1::date,($1::date+time '09:59') at time zone 'America/Argentina/Buenos_Aires') antes_salida,
+      private.inventario_ocupacion_estado($1::date-1,$1::date,($1::date+time '10:00') at time zone 'America/Argentina/Buenos_Aires') al_vencer`,
+      [fechas.manana,ids['601']]);
+    comprobar(limites.salida && limites.bloqueo_medianoche==='inventario_ocupacion_limpieza_pendiente' && limites.noche_siguiente===null
+      && limites.antes_salida==='ocupada' && limites.al_vencer==='falta_limpiar',
+      'la noche se cuenta una vez y el ingreso sigue bloqueado hasta limpieza, incluso al cruzar medianoche');
+    const ocupadoFuturo=await ocupacion({p_habitacion_id:ids['602'],p_desde:fechas.pasado,p_hasta:fechas.siguiente});
+    const extens=await ocupacion({p_accion:'extender',p_id:fila601.id,p_version:fila601.version,p_hasta:fechas.pasado});
+    const rechazo=await ocupacion({p_clave:CLAVE_RECEPCION,p_habitacion_id:ids['603']});
+    comprobar(ocupadoFuturo.ok && extens.ok && !rechazo.ok,
+      'Dueño registra un período futuro y extiende el mismo registro; Recepción queda rechazada');
+    const anotada=await back.llamar('recepcion_anotada_guardar',{
+      p_clave:CLAVE_RECEPCION,p_id:null,p_titular:'Fixture',p_ingreso:fechas.pasado,p_habitacion:'601',p_noches:1,
+      p_categoria:categoria,p_canal:canal,p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null});
+    const conflicto=await ocupacion({p_accion:'extender',p_id:fila601.id,p_version:extens.version,p_hasta:fechas.siguiente});
+    comprobar(anotada.ok && conflicto.error==='inventario_ocupacion_reserva_conflicto'
+      && (await sql1(back,'select hasta::text from private.inventario_ocupaciones_fechadas where id=$1',[fila601.id])).hasta===fechas.pasado,
+      'extensión avisa el cruce con reserva futura y no modifica el período');
 
-  const reserva602=await back.llamar('recepcion_anotada_guardar',{
-    p_clave:CLAVE_RECEPCION,p_id:null,p_titular:'Fixture',p_ingreso:fechas.siguiente,p_habitacion:'602',p_noches:1,
-    p_categoria:categoria,p_canal:canal,p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null});
-  const solapada=await ocupacion({p_habitacion_id:ids['602'],p_accion:'corregir',p_id:ocupadoFuturo.id,p_version:ocupadoFuturo.version,
-    p_desde:fechas.siguiente,p_hasta:fechas.posterior});
-  comprobar(reserva602.ok && solapada.error==='inventario_ocupacion_reserva_conflicto',
-    'corregir las fechas programadas rechaza el cruce con una reserva existente');
-  await page2.reload();
-  const card602=page2.locator('.inv-tablero-room[aria-label="Habitación 602"]');
-  await card602.getByRole('button',{name:'Corregir fechas',exact:true}).tap();
-  const correccionDialog=page2.getByRole('dialog',{name:/Hab[.] 602/});
-  await correccionDialog.getByLabel('Desde',{exact:true}).fill(fechas.manana);
-  await correccionDialog.getByLabel('Hasta (fecha de salida)',{exact:true}).fill(fechas.pasado);
-  await correccionDialog.getByLabel('Motivo',{exact:true}).fill('Corregir fecha de planilla');
-  await correccionDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
-  await correccionDialog.waitFor({state:'detached'});
-  const revisada602=await sql1(back,'select desde::text,hasta::text,version from private.inventario_ocupaciones_fechadas where id=$1',[ocupadoFuturo.id]);
-  const obsoleta=await ocupacion({p_habitacion_id:ids['602'],p_accion:'anular',p_id:ocupadoFuturo.id,p_version:ocupadoFuturo.version});
-  comprobar(revisada602.desde===fechas.manana && revisada602.hasta===fechas.pasado
-    && obsoleta.error==='inventario_config_cambio_concurrente','la corrección móvil conserva el ID y rechaza una versión obsoleta');
-  await card602.getByRole('button',{name:'Anular ocupación programada',exact:true}).tap();
-  const anulacionDialog=page2.getByRole('dialog',{name:/Hab[.] 602/});
-  await anulacionDialog.getByLabel('Motivo',{exact:true}).fill('Retirar rango ingresado por error');
-  await anulacionDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
-  await anulacionDialog.waitFor({state:'detached'});
-  await card602.getByRole('button',{name:'Ocupada por fechas (sin check-in)',exact:true}).waitFor();
-  const retirada=await sql1(back,`select anulada_en,limpiada_en,
-    private.inventario_ocupacion_impedimento(habitacion_id,desde,hasta,false,now()) impedimento
-    from private.inventario_ocupaciones_fechadas where id=$1`,[ocupadoFuturo.id]);
-  comprobar(!!retirada.anulada_en && !retirada.limpiada_en && !retirada.impedimento
-    && await card602.getByLabel('Estado Hab. 602',{exact:true}).inputValue()==='',
-    'anular la fecha futura retira solo ese rango y deja el estado físico Por verificar');
-  const salidaRecepcion=await ocupacion({p_accion:'terminar',p_id:fila601.id,p_version:extens.version,p_clave:CLAVE_RECEPCION});
-  comprobar(!salidaRecepcion.ok,'Recepción no puede terminar una ocupación temporal');
-  await card601.getByRole('button',{name:'Confirmar fin de ocupación temporal',exact:true}).tap();
-  const salidaTemporal=page2.getByRole('dialog',{name:/Hab[.] 601/});
-  await salidaTemporal.getByLabel('Motivo',{exact:true}).fill('Habitación desocupada antes de la fecha');
-  await salidaTemporal.getByRole('button',{name:'Guardar',exact:true}).tap();
-  await salidaTemporal.waitFor({state:'detached'});
-  await card601.getByText('En limpieza · sin check-in',{exact:true}).waitFor();
-  const finAnticipado=await sql1(back,`select terminada_en,limpiada_en,
-     private.inventario_ocupacion_impedimento(habitacion_id,desde,hasta,true,now()) ingreso,
-     private.inventario_ocupacion_impedimento(habitacion_id,desde,hasta,false,now()) stock,
-     exists(select 1 from private.estadias where habitacion='601') reserva
-     from private.inventario_ocupaciones_fechadas where id=$1`,[fila601.id]);
-  comprobar(!!finAnticipado.terminada_en && !finAnticipado.limpiada_en && !finAnticipado.reserva
-    && finAnticipado.ingreso==='inventario_ocupacion_limpieza_pendiente' && !finAnticipado.stock,
-    'el fin anticipado libera las noches futuras y manda a limpieza sin crear un checkout ni admitir un ingreso');
-  await card601.getByRole('button',{name:'Confirmar limpieza',exact:true}).tap();
-  const limpiezaAnticipada=page2.getByRole('dialog',{name:/Hab[.] 601/});
-  await limpiezaAnticipada.getByLabel('Motivo',{exact:true}).fill('Limpieza anticipada verificada');
-  await limpiezaAnticipada.getByRole('button',{name:'Guardar',exact:true}).tap();
-  await limpiezaAnticipada.waitFor({state:'detached'});
-  await card601.getByRole('button',{name:'Ocupada por fechas (sin check-in)',exact:true}).waitFor();
-  comprobar(await card601.getByLabel('Estado Hab. 601',{exact:true}).inputValue()==='lista',
-    'la limpieza explícita confirma Libre antes de la fecha de salida original');
-  await back.sql(`insert into private.inventario_ocupaciones_fechadas(habitacion_id,desde,hasta)
-    values ($1,$2::date-2,$2::date-1)`,[ids['603'],fechas.hoy]);
-  await page2.reload();
-  const card603=page2.locator('.inv-tablero-room[aria-label="Habitación 603"]');
-  await card603.getByText('En limpieza · sin check-in',{exact:true}).waitFor();
-  await card603.getByRole('button',{name:'Confirmar limpieza',exact:true}).tap();
-  const limpiezaDialog=page2.getByRole('dialog',{name:/Hab[.] 603/});
-  await limpiezaDialog.getByLabel('Motivo',{exact:true}).fill('Limpieza verificada');
-  await limpiezaDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
-  await limpiezaDialog.waitFor({state:'detached'});
-  await card603.getByLabel('Estado Hab. 603',{exact:true}).waitFor();
-  comprobar(await card603.getByLabel('Estado Hab. 603',{exact:true}).inputValue()==='lista',
-    'período vencido pasa a En limpieza y solo queda Libre al confirmar');
-  const manual=await ocupacion({p_habitacion_id:ids['604']});
-  const digital=await crearEstadia(back,'998',98001,canal,categoria,fechas.hoy);
-  const digitalCid=(await sql1(back,'select id from private.checkins where estadia_id=$1',[digital])).id;
-  const antesConversion=await sql1(back,'select monto,pago_hotel,fecha_cobro,noches,salio_en from private.estadias where id=$1',[digital]);
-  const vinculo=await ocupacion({p_habitacion_id:ids['604'],p_accion:'vincular',p_id:manual.id,p_version:manual.version,p_checkin_id:digitalCid});
-  const despuesConversion=await sql1(back,'select monto,pago_hotel,fecha_cobro,noches,salio_en from private.estadias where id=$1',[digital]);
-  const replace=await sql1(back,`select
-    (select count(*)::int from private.inventario_ocupaciones_fechadas where habitacion_id=$1 and estadia_id is null) provisoria,
-    (select count(*)::int from private.inventario_vinculaciones_iniciales where habitacion_id=$1 and estadia_id=$2) real`,[ids['604'],digital]);
-  comprobar(vinculo.ok && replace.provisoria===0 && replace.real===1 && JSON.stringify(antesConversion)===JSON.stringify(despuesConversion)
-    && !(await sql1(back,'select habilitado from private.inventario_config where id=1')).habilitado,
-    'la conversión explícita conserva la reserva y reemplaza la ocupación provisional con el piloto apagado');
+    const reserva602=await back.llamar('recepcion_anotada_guardar',{
+      p_clave:CLAVE_RECEPCION,p_id:null,p_titular:'Fixture',p_ingreso:fechas.siguiente,p_habitacion:'602',p_noches:1,
+      p_categoria:categoria,p_canal:canal,p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null});
+    const solapada=await ocupacion({p_habitacion_id:ids['602'],p_accion:'corregir',p_id:ocupadoFuturo.id,p_version:ocupadoFuturo.version,
+      p_desde:fechas.siguiente,p_hasta:fechas.posterior});
+    comprobar(reserva602.ok && solapada.error==='inventario_ocupacion_reserva_conflicto',
+      'corregir las fechas programadas rechaza el cruce con una reserva existente');
+    await page2.reload();
+    const card602=page2.locator('.inv-tablero-room[aria-label="Habitación 602"]');
+    await card602.getByRole('button',{name:'Corregir fechas',exact:true}).tap();
+    const correccionDialog=page2.getByRole('dialog',{name:/Hab[.] 602/});
+    await correccionDialog.getByLabel('Desde',{exact:true}).fill(fechas.manana);
+    await correccionDialog.getByLabel('Hasta (fecha de salida)',{exact:true}).fill(fechas.pasado);
+    await correccionDialog.getByLabel('Motivo',{exact:true}).fill('Corregir fecha de planilla');
+    await correccionDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+    await correccionDialog.waitFor({state:'detached'});
+    const revisada602=await sql1(back,'select desde::text,hasta::text,version from private.inventario_ocupaciones_fechadas where id=$1',[ocupadoFuturo.id]);
+    const obsoleta=await ocupacion({p_habitacion_id:ids['602'],p_accion:'anular',p_id:ocupadoFuturo.id,p_version:ocupadoFuturo.version});
+    comprobar(revisada602.desde===fechas.manana && revisada602.hasta===fechas.pasado
+      && obsoleta.error==='inventario_config_cambio_concurrente','la corrección móvil conserva el ID y rechaza una versión obsoleta');
+    await card602.getByRole('button',{name:'Anular ocupación programada',exact:true}).tap();
+    const anulacionDialog=page2.getByRole('dialog',{name:/Hab[.] 602/});
+    await anulacionDialog.getByLabel('Motivo',{exact:true}).fill('Retirar rango ingresado por error');
+    await anulacionDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+    await anulacionDialog.waitFor({state:'detached'});
+    await card602.getByRole('button',{name:'Ocupada por fechas (sin check-in)',exact:true}).waitFor();
+    const retirada=await sql1(back,`select anulada_en,limpiada_en,
+      private.inventario_ocupacion_impedimento(habitacion_id,desde,hasta,false,now()) impedimento
+      from private.inventario_ocupaciones_fechadas where id=$1`,[ocupadoFuturo.id]);
+    comprobar(!!retirada.anulada_en && !retirada.limpiada_en && !retirada.impedimento
+      && await card602.getByLabel('Estado Hab. 602',{exact:true}).inputValue()==='',
+      'anular la fecha futura retira solo ese rango y deja el estado físico Por verificar');
+    const salidaRecepcion=await ocupacion({p_accion:'terminar',p_id:fila601.id,p_version:extens.version,p_clave:CLAVE_RECEPCION});
+    comprobar(!salidaRecepcion.ok,'Recepción no puede terminar una ocupación temporal');
+    await card601.getByRole('button',{name:'Confirmar fin de ocupación temporal',exact:true}).tap();
+    const salidaTemporal=page2.getByRole('dialog',{name:/Hab[.] 601/});
+    await salidaTemporal.getByLabel('Motivo',{exact:true}).fill('Habitación desocupada antes de la fecha');
+    await salidaTemporal.getByRole('button',{name:'Guardar',exact:true}).tap();
+    await salidaTemporal.waitFor({state:'detached'});
+    await card601.getByText('En limpieza · sin check-in',{exact:true}).waitFor();
+    const finAnticipado=await sql1(back,`select terminada_en,limpiada_en,
+       private.inventario_ocupacion_impedimento(habitacion_id,desde,hasta,true,now()) ingreso,
+       private.inventario_ocupacion_impedimento(habitacion_id,desde,hasta,false,now()) stock,
+       exists(select 1 from private.estadias where habitacion='601') reserva
+       from private.inventario_ocupaciones_fechadas where id=$1`,[fila601.id]);
+    comprobar(!!finAnticipado.terminada_en && !finAnticipado.limpiada_en && !finAnticipado.reserva
+      && finAnticipado.ingreso==='inventario_ocupacion_limpieza_pendiente' && !finAnticipado.stock,
+      'el fin anticipado libera las noches futuras y manda a limpieza sin crear un checkout ni admitir un ingreso');
+    await card601.getByRole('button',{name:'Confirmar limpieza',exact:true}).tap();
+    const limpiezaAnticipada=page2.getByRole('dialog',{name:/Hab[.] 601/});
+    await limpiezaAnticipada.getByLabel('Motivo',{exact:true}).fill('Limpieza anticipada verificada');
+    await limpiezaAnticipada.getByRole('button',{name:'Guardar',exact:true}).tap();
+    await limpiezaAnticipada.waitFor({state:'detached'});
+    await card601.getByRole('button',{name:'Ocupada por fechas (sin check-in)',exact:true}).waitFor();
+    comprobar(await card601.getByLabel('Estado Hab. 601',{exact:true}).inputValue()==='lista',
+      'la limpieza explícita confirma Libre antes de la fecha de salida original');
+    await back.sql(`insert into private.inventario_ocupaciones_fechadas(habitacion_id,desde,hasta)
+      values ($1,$2::date-2,$2::date-1)`,[ids['603'],fechas.hoy]);
+    await page2.reload();
+    const card603=page2.locator('.inv-tablero-room[aria-label="Habitación 603"]');
+    await card603.getByText('En limpieza · sin check-in',{exact:true}).waitFor();
+    await card603.getByRole('button',{name:'Confirmar limpieza',exact:true}).tap();
+    const limpiezaDialog=page2.getByRole('dialog',{name:/Hab[.] 603/});
+    await limpiezaDialog.getByLabel('Motivo',{exact:true}).fill('Limpieza verificada');
+    await limpiezaDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+    await limpiezaDialog.waitFor({state:'detached'});
+    await card603.getByLabel('Estado Hab. 603',{exact:true}).waitFor();
+    comprobar(await card603.getByLabel('Estado Hab. 603',{exact:true}).inputValue()==='lista',
+      'período vencido pasa a En limpieza y solo queda Libre al confirmar');
+    const manual=await ocupacion({p_habitacion_id:ids['604']});
+    const digital=await crearEstadia(back,'998',98001,canal,categoria,fechas.hoy);
+    const digitalCid=(await sql1(back,'select id from private.checkins where estadia_id=$1',[digital])).id;
+    const antesConversion=await sql1(back,'select monto,pago_hotel,fecha_cobro,noches,salio_en from private.estadias where id=$1',[digital]);
+    const vinculo=await ocupacion({p_habitacion_id:ids['604'],p_accion:'vincular',p_id:manual.id,p_version:manual.version,p_checkin_id:digitalCid});
+    const despuesConversion=await sql1(back,'select monto,pago_hotel,fecha_cobro,noches,salio_en from private.estadias where id=$1',[digital]);
+    const replace=await sql1(back,`select
+      (select count(*)::int from private.inventario_ocupaciones_fechadas where habitacion_id=$1 and estadia_id is null) provisoria,
+      (select count(*)::int from private.inventario_vinculaciones_iniciales where habitacion_id=$1 and estadia_id=$2) real`,[ids['604'],digital]);
+    comprobar(vinculo.ok && replace.provisoria===0 && replace.real===1 && JSON.stringify(antesConversion)===JSON.stringify(despuesConversion)
+      && !(await sql1(back,'select habilitado from private.inventario_config where id=1')).habilitado,
+      'la conversión explícita conserva la reserva y reemplaza la ocupación provisional con el piloto apagado');
 
-  await back.exec('update private.checkin_config set activo=true where id=1');
-  const preparePeriod=await ocupacion({p_habitacion_id:ids['605']});
-  await page2.reload();
-  const card605=page2.locator('.inv-tablero-room[aria-label="Habitación 605"]');
-  await card605.getByRole('button',{name:'Cargar reserva de esta ocupación',exact:true}).tap();
-  const prepararDialog=page2.getByRole('dialog',{name:/Hab[.] 605/});
-  await prepararDialog.getByLabel('Cantidad de huéspedes',{exact:true}).fill('1');
-  await prepararDialog.getByRole('radiogroup',{name:'Categoría comercial vendida'}).getByRole('radio',{name:'Doble',exact:true}).tap();
-  await prepararDialog.getByLabel('Valor total de la habitación',{exact:true}).fill('5000');
-  const respuestaReserva=page2.waitForResponse((r)=>r.url().endsWith('/rpc/admin_inventario_ocupacion_preparar_reserva'));
-  await prepararDialog.getByRole('button',{name:'Cargar reserva',exact:true}).tap();
-  const resultadoReserva=await (await respuestaReserva).json();
-  if (!resultadoReserva.ok) throw new Error(`La reserva preparada fue rechazada: ${resultadoReserva.error ?? resultadoReserva.code}`);
-  await prepararDialog.waitFor({state:'detached'});
-  const pendiente=await sql1(back,'select reserva_preparada_id,version from private.inventario_ocupaciones_fechadas where id=$1',[preparePeriod.id]);
-  const preparadaAntes=await sql1(back,'select row_to_json(e)::text reserva from private.estadias e where id=$1',[pendiente.reserva_preparada_id]);
-  const finPreparada=await ocupacion({p_habitacion_id:ids['605'],p_accion:'terminar',p_id:preparePeriod.id,p_version:pendiente.version});
-  const preparadaDespues=await sql1(back,'select row_to_json(e)::text reserva from private.estadias e where id=$1',[pendiente.reserva_preparada_id]);
-  comprobar(finPreparada.error==='inventario_ocupacion_reserva_conservar' && preparadaAntes.reserva===preparadaDespues.reserva,
-    'el fin temporal exige revisar la reserva preparada y deja la reserva intacta');
-  const codigoFixture=await sql1(back,'select codigo from private.codigos_usuario where estadia_id=$1',[pendiente.reserva_preparada_id]);
-  const sesionFixture=await back.llamar('checkin_canjear',{p_codigo:codigoFixture.codigo});
-  if (!sesionFixture.ok) throw new Error(`No se pudo canjear el código de la reserva sintética: ${sesionFixture.error}`);
-  const registroFixture={
-    p_token:sesionFixture.token,p_idioma:'es',p_acepta:true,
-    p_datos:{nombre:'Huesped',apellido:'Sintetico',email:'qa-ocupacion@example.test',telefono:'+541155551234',
-      nacionalidad:'Argentina',localidad:'Ciudad de prueba',domicilio:'Dirección de prueba',
-      doc_tipo:'DNI',doc_numero:'30123456',anio_nac:1990}
-  };
-  await back.sql("update private.habitaciones_fisicas set estado_operativo='fuera_servicio',estado_desde=now(),estado_por='Fixture' where id=$1",[ids['605']]);
-  let rechazoIngreso;
-  try { await back.llamar('checkin_enviar',registroFixture); } catch (e) { rechazoIngreso=e.message; }
-  const rechazados=await sql1(back,'select count(*)::int total from private.checkins where estadia_id=$1',[pendiente.reserva_preparada_id]);
-  comprobar(rechazoIngreso==='inventario_ocupacion_ingreso_bloqueado' && rechazados.total===0,
-    'una reserva preparada no puede hacer check-in si después se bloquea su habitación');
-  await back.sql("update private.habitaciones_fisicas set estado_operativo='por_verificar',estado_desde=null,estado_por=null where id=$1",[ids['605']]);
-  const ingresoPreparado=await back.llamar('checkin_enviar',registroFixture);
-  if (!ingresoPreparado.ok) throw new Error(`No se registró el check-in sintético: ${ingresoPreparado.error}`);
-  const checkinPreparado=await sql1(back,'select id from private.checkins where estadia_id=$1',[pendiente.reserva_preparada_id]);
-  await card605.getByRole('button',{name:'Vincular check-in real',exact:true}).tap();
-  const vincularDialog=page2.getByRole('dialog',{name:/Hab[.] 605/});
-  await vincularDialog.getByLabel('Buscar check-in para Hab. 605').fill(String(checkinPreparado.id));
-  await vincularDialog.getByRole('button',{name:new RegExp('Check-in #'+checkinPreparado.id+' ·')}).tap();
-  await vincularDialog.getByLabel('Motivo',{exact:true}).fill('Check-in real del ocupante');
-  await vincularDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
-  await vincularDialog.waitFor({state:'detached'});
-  await card605.getByLabel('Reserva vinculada a Hab. 605',{exact:true}).waitFor();
-  comprobar((await sql1(back,`select count(*)::int total from private.inventario_vinculaciones_iniciales where estadia_id=$1`,[pendiente.reserva_preparada_id])).total===1,
-    'la reserva real cargada después desde Inventario admite su check-in y reemplaza la ocupación provisoria');
+    await back.exec('update private.checkin_config set activo=true where id=1');
+    const preparePeriod=await ocupacion({p_habitacion_id:ids['605']});
+    await page2.reload();
+    const card605=page2.locator('.inv-tablero-room[aria-label="Habitación 605"]');
+    await card605.getByRole('button',{name:'Cargar reserva de esta ocupación',exact:true}).tap();
+    const prepararDialog=page2.getByRole('dialog',{name:/Hab[.] 605/});
+    await prepararDialog.getByLabel('Cantidad de huéspedes',{exact:true}).fill('1');
+    await prepararDialog.getByRole('radiogroup',{name:'Categoría comercial vendida'}).getByRole('radio',{name:'Doble',exact:true}).tap();
+    await prepararDialog.getByLabel('Valor total de la habitación',{exact:true}).fill('5000');
+    const respuestaReserva=page2.waitForResponse((r)=>r.url().endsWith('/rpc/admin_inventario_ocupacion_preparar_reserva'));
+    await prepararDialog.getByRole('button',{name:'Cargar reserva',exact:true}).tap();
+    const resultadoReserva=await (await respuestaReserva).json();
+    if (!resultadoReserva.ok) throw new Error(`La reserva preparada fue rechazada: ${resultadoReserva.error ?? resultadoReserva.code}`);
+    await prepararDialog.waitFor({state:'detached'});
+    const pendiente=await sql1(back,'select reserva_preparada_id,version from private.inventario_ocupaciones_fechadas where id=$1',[preparePeriod.id]);
+    const preparadaAntes=await sql1(back,'select row_to_json(e)::text reserva from private.estadias e where id=$1',[pendiente.reserva_preparada_id]);
+    const finPreparada=await ocupacion({p_habitacion_id:ids['605'],p_accion:'terminar',p_id:preparePeriod.id,p_version:pendiente.version});
+    const preparadaDespues=await sql1(back,'select row_to_json(e)::text reserva from private.estadias e where id=$1',[pendiente.reserva_preparada_id]);
+    comprobar(finPreparada.error==='inventario_ocupacion_reserva_conservar' && preparadaAntes.reserva===preparadaDespues.reserva,
+      'el fin temporal exige revisar la reserva preparada y deja la reserva intacta');
+    const codigoFixture=await sql1(back,'select codigo from private.codigos_usuario where estadia_id=$1',[pendiente.reserva_preparada_id]);
+    const sesionFixture=await back.llamar('checkin_canjear',{p_codigo:codigoFixture.codigo});
+    if (!sesionFixture.ok) throw new Error(`No se pudo canjear el código de la reserva sintética: ${sesionFixture.error}`);
+    const registroFixture={
+      p_token:sesionFixture.token,p_idioma:'es',p_acepta:true,
+      p_datos:{nombre:'Huesped',apellido:'Sintetico',email:'qa-ocupacion@example.test',telefono:'+541155551234',
+        nacionalidad:'Argentina',localidad:'Ciudad de prueba',domicilio:'Dirección de prueba',
+        doc_tipo:'DNI',doc_numero:'30123456',anio_nac:1990}
+    };
+    await back.sql("update private.habitaciones_fisicas set estado_operativo='fuera_servicio',estado_desde=now(),estado_por='Fixture' where id=$1",[ids['605']]);
+    let rechazoIngreso;
+    try { await back.llamar('checkin_enviar',registroFixture); } catch (e) { rechazoIngreso=e.message; }
+    const rechazados=await sql1(back,'select count(*)::int total from private.checkins where estadia_id=$1',[pendiente.reserva_preparada_id]);
+    comprobar(rechazoIngreso==='inventario_ocupacion_ingreso_bloqueado' && rechazados.total===0,
+      'una reserva preparada no puede hacer check-in si después se bloquea su habitación');
+    await back.sql("update private.habitaciones_fisicas set estado_operativo='por_verificar',estado_desde=null,estado_por=null where id=$1",[ids['605']]);
+    const ingresoPreparado=await back.llamar('checkin_enviar',registroFixture);
+    if (!ingresoPreparado.ok) throw new Error(`No se registró el check-in sintético: ${ingresoPreparado.error}`);
+    const checkinPreparado=await sql1(back,'select id from private.checkins where estadia_id=$1',[pendiente.reserva_preparada_id]);
+    await card605.getByRole('button',{name:'Vincular check-in real',exact:true}).tap();
+    const vincularDialog=page2.getByRole('dialog',{name:/Hab[.] 605/});
+    await vincularDialog.getByLabel('Buscar check-in para Hab. 605').fill(String(checkinPreparado.id));
+    await vincularDialog.getByRole('button',{name:new RegExp('Check-in #'+checkinPreparado.id+' ·')}).tap();
+    await vincularDialog.getByLabel('Motivo',{exact:true}).fill('Check-in real del ocupante');
+    await vincularDialog.getByRole('button',{name:'Guardar',exact:true}).tap();
+    await vincularDialog.waitFor({state:'detached'});
+    await card605.getByLabel('Reserva vinculada a Hab. 605',{exact:true}).waitFor();
+    comprobar((await sql1(back,`select count(*)::int total from private.inventario_vinculaciones_iniciales where estadia_id=$1`,[pendiente.reserva_preparada_id])).total===1,
+      'la reserva real cargada después desde Inventario admite su check-in y reemplaza la ocupación provisoria');
+  }
+  if (frontendAnterior) comprobar((await sql1(back,'select count(*)::int total from private.inventario_ocupaciones_fechadas')).total===0,
+    'el frontend anterior funciona contra la nueva migración con cero ocupaciones fechadas');
   await context2.close();
 } finally {
   if (browser) await browser.close();
