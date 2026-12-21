@@ -161,6 +161,16 @@ try {
     (select row_to_json(c)::text from private.checkins c where c.id=$2) checkin,
     (select row_to_json(l)::text from private.habitaciones_limpiezas l where l.estadia_id=e.id limit 1) limpieza
     from private.estadias e where e.id=$1`,[cerrada,linkedCheckin]);
+  const alternateClosed=await b.llamar('admin_huesped_editar',{p_clave:token,p_id:linkedCheckin,p_datos:guest,p_habitacion:'Q64'});
+  const afterAlternate=await one(`select row_to_json(e)::text stay,
+    (select row_to_json(c)::text from private.checkins c where c.id=$2) checkin,
+    (select row_to_json(l)::text from private.habitaciones_limpiezas l where l.estadia_id=e.id limit 1) limpieza,
+    (select row_to_json(h)::text from private.habitaciones_fisicas h where h.id=$3) habitacion
+    from private.estadias e where e.id=$1`,[cerrada,linkedCheckin,room]);
+  const beforePhysical=await one('select row_to_json(h)::text habitacion from private.habitaciones_fisicas h where id=$1',[room]);
+  ok(alternateClosed.error==='usar_corregir_habitacion' && ['stay','checkin','limpieza'].every(k=>closedBeforeLabel[k]===afterAlternate[k])
+    && afterAlternate.habitacion===beforePhysical.habitacion,
+    'la vía genérica no cambia cuarto histórico, salida, pagos, fechas, limpieza u ocupación');
   const closedLabel=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:linkedCheckin,p_anterior:'Q52',p_habitacion:'Q64',p_motivo:'Corregir etiqueta histórica'});
   const closedAfterLabel=await one(`select row_to_json(e)::text stay,
     (select row_to_json(c)::text from private.checkins c where c.id=$2) checkin,
@@ -171,6 +181,15 @@ try {
   ok(closedLabel.ok && ['stay','checkin','limpieza'].every(k=>closedBeforeLabel[k]===closedAfterLabel[k])
     && activeRejected.error==='estadia_activa',
     'etiqueta histórica conserva salida, fechas, pagos, cuarto operativo y limpieza; no permite corregir ocupación activa');
+  const unknownLegacy=(await one("insert into private.checkins(grupo,datos,consentimiento,habitacion,medio_pago_id) values (87526,'{}'::jsonb,'{}'::jsonb,'Q80',2) returning id")).id;
+  const unknownBefore=await one('select row_to_json(c)::text snapshot from private.checkins c where id=$1',[unknownLegacy]);
+  const unknownList=await b.llamar('admin_checkins_historicos_buscar',{p_clave:token,p_buscar:String(unknownLegacy),p_offset:0,p_limit:25});
+  const unknownRow=unknownList.rows?.find(x=>Number(x.checkin_id)===Number(unknownLegacy));
+  const unknownChange=await b.llamar('admin_checkin_habitacion_historica_corregir',{p_clave:token,p_checkin_id:unknownLegacy,p_anterior:'Q80',p_habitacion:'Q82',p_motivo:'Dato sin estadía'});
+  const unknownAfter=await one('select row_to_json(c)::text snapshot from private.checkins c where id=$1',[unknownLegacy]);
+  ok(unknownRow && !unknownRow.estadia_id && !unknownRow.salio_en && !unknownRow.quitado_en && unknownChange.ok
+    && unknownBefore.snapshot===unknownAfter.snapshot,
+    'otro Dueño corrige legado sin estadía ni retiro sin inventar salida ni modificar el registro');
   const anotada={p_titular:'Sintético',p_ingreso:hoy,p_habitacion:'Q54',p_noches:1,p_categoria:categoria,p_canal:canal,
     p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null};
   const creada=await b.llamar('recepcion_anotada_guardar',{p_clave:CLAVE_RECEPCION,p_id:null,...anotada});
