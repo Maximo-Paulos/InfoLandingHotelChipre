@@ -252,6 +252,7 @@ export const MENSAJES = {
   inventario_limpieza_pendiente: 'La habitación todavía requiere una salida confirmada y limpieza posterior. Recepción debe verificarla antes de continuar.',
   inventario_pendientes_sin_confirmar: 'Antes de activar, revisá y reconocé las habitaciones que seguirán “Por verificar”; no se podrán asignar ni entregar.',
   inventario_mantenimiento: 'La habitación tiene un bloqueo de mantenimiento para esas fechas.',
+  inventario_vinculo_activo_revisar: 'Esta reserva tiene un vínculo físico activo. Revisá el vínculo antes de corregir la habitación; no se cambió ni se registró una salida.',
   inventario_movimiento_requiere_operacion_owner: 'Con el inventario activo, el cambio de habitación se hace con «Mover habitación» desde Salidas. No se guardó ningún cambio.',
   inventario_cobertura_desconocida: 'No se puede verificar la disponibilidad fuera del período conciliado.',
   inventario_estado_desconocido: 'El estado de la habitación todavía no está confirmado.',
