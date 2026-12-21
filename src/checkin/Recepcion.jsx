@@ -996,6 +996,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
           fila={editando}
           venceEn={editando.venceEn}
           medios={estado?.medios_pago ?? null}
+          permitirCorreccionReserva={rol === 'admin'}
           onGuardar={guardar}
           onCerrar={(guardado) => { setEditando(null); if (guardado) refrescar(); }}
         />
