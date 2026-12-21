@@ -238,4 +238,21 @@ create trigger inventario_fechado_estadias before insert or update of habitacion
 create trigger inventario_fechado_checkins before insert or update of estadia_id,quitado_en on private.checkins for each row execute function private.inventario_ocupacion_validar_escritura();
 create trigger inventario_fechado_extensiones before insert or update of noches,anulada_en on private.estadia_extensiones for each row execute function private.inventario_ocupacion_validar_escritura();
 create trigger inventario_fechado_vinculacion before insert or update of habitacion_id on private.inventario_vinculaciones_iniciales for each row execute function private.inventario_ocupacion_validar_escritura();
+
+create function private.inventario_ocupacion_validar_estado()
+returns trigger language plpgsql security definer set search_path='' as $estado$
+begin
+  if new.estado_operativo is distinct from old.estado_operativo
+    and new.estado_operativo in ('lista','ocupada','falta_limpiar')
+    and exists(select 1 from private.inventario_ocupaciones_fechadas o
+      where o.habitacion_id=new.id and o.estadia_id is null and o.limpiada_en is null
+        and o.desde<=(now() at time zone 'America/Argentina/Buenos_Aires')::date) then
+    raise exception using errcode='P0001',message='inventario_ocupada_por_fechas';
+  end if;
+  return new;
+end;
+$estado$;
+revoke all on function private.inventario_ocupacion_validar_estado() from public,anon,authenticated;
+create trigger inventario_fechado_estado before update of estado_operativo on private.habitaciones_fisicas
+  for each row execute function private.inventario_ocupacion_validar_estado();
 commit;
