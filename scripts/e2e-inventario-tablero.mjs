@@ -452,7 +452,10 @@ try {
   await prepararDialog.getByLabel('Cantidad de huéspedes',{exact:true}).fill('1');
   await prepararDialog.getByRole('radiogroup',{name:'Categoría comercial vendida'}).getByRole('radio',{name:'Doble',exact:true}).tap();
   await prepararDialog.getByLabel('Valor total de la habitación',{exact:true}).fill('5000');
+  const respuestaReserva=page2.waitForResponse((r)=>r.url().endsWith('/rpc/admin_inventario_ocupacion_preparar_reserva'));
   await prepararDialog.getByRole('button',{name:'Cargar reserva',exact:true}).tap();
+  const resultadoReserva=await (await respuestaReserva).json();
+  if (!resultadoReserva.ok) throw new Error(`La reserva preparada fue rechazada: ${resultadoReserva.error ?? resultadoReserva.code}`);
   await prepararDialog.waitFor({state:'detached'});
   const pendiente=await sql1(back,'select reserva_preparada_id,version from private.inventario_ocupaciones_fechadas where id=$1',[preparePeriod.id]);
   const checkinPreparado=await sql1(back,`insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id)
