@@ -6,7 +6,7 @@ import {
   adminInventarioTableroConfigGuardar,
   adminInventarioTableroDatos,
   adminInventarioTableroEstadoGuardar,
-  adminInventarioVincularEstadiaInicial,
+  adminInventarioVincularCheckinInicial,
   textoCodigo
 } from '../checkin/checkinApi.js';
 import { useNoIndexar } from '../personal.js';
@@ -155,7 +155,7 @@ function Tablero({ clave, salir }) {
     const items = Object.values(borradores);
     return items.every((b) => ['lista', 'ocupada', 'falta_limpiar', 'fuera_servicio'].includes(b.estado)
       && String(b.motivo ?? '').trim().length >= 5 && String(b.motivo ?? '').trim().length <= 300
-      && (b.estado !== 'ocupada' || (b.estadiaId && b.solicitud)));
+      && (b.estado !== 'ocupada' || (b.estadiaId && b.checkin?.checkin_id && b.solicitud)));
   };
 
   const guardarTodo = async () => {
@@ -167,6 +167,7 @@ function Tablero({ clave, salir }) {
     const cambios = Object.entries(borradores).map(([id, b]) => ({
       habitacion_id: Number(id), estado: b.estado,
       estadia_id: b.estado === 'ocupada' ? Number(b.estadiaId) : null,
+      checkin_id: b.estado === 'ocupada' ? Number(b.checkin?.checkin_id) : null,
       solicitud: b.estado === 'ocupada' ? b.solicitud : null,
       motivo: String(b.motivo).trim(), actualizado: b.actualizado
     }));
@@ -205,7 +206,7 @@ function Tablero({ clave, salir }) {
     try {
       let r;
       if (b.estado === 'ocupada') {
-        r = await adminInventarioVincularEstadiaInicial(clave, b.solicitud, Number(b.estadiaId), room.habitacion, b.motivo.trim());
+        r = await adminInventarioVincularCheckinInicial(clave, b.solicitud, Number(b.checkin.checkin_id), Number(b.estadiaId), room.habitacion, b.motivo.trim());
       } else {
         r = await adminInventarioTableroEstadoGuardar(clave, room.id, b.estado, b.motivo.trim());
       }

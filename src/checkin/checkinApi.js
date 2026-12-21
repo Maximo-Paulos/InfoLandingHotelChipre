@@ -201,7 +201,7 @@ export const adminInventarioTableroEstadoGuardar = (clave, id, estado, motivo) =
   rpc('admin_inventario_tablero_estado_guardar', { p_clave: clave, p_habitacion_id: id, p_estado: estado, p_motivo: motivo });
 export const adminInventarioTableroDatos = (clave) => rpc('admin_inventario_tablero_datos', { p_clave: clave });
 export const adminInventarioTableroConfigGuardar = (clave, cambios) =>
-  rpc('admin_inventario_tablero_config_guardar', { p_clave: clave, p_cambios: cambios });
+  rpc('admin_inventario_tablero_config_guardar_checkins', { p_clave: clave, p_cambios: cambios });
 export const operacionesHabitaciones = (clave) => rpc('operaciones_habitaciones', { p_clave: clave });
 export const operacionLimpiezaConfirmar = (clave, estadia, nota = null) =>
   rpc('operacion_habitacion_limpieza_confirmar', { p_clave: clave, p_estadia_id: estadia, p_nota: nota });
@@ -352,3 +352,6 @@ export const adminInventarioHistorialBuscar = (clave, habitacionId, buscar = '',
 
 export const adminReservaHabitacionHistoricaCorregir = (clave, id, habitacion, motivo) =>
   rpc('admin_reserva_habitacion_historica_corregir', { p_clave: clave, p_id: id, p_habitacion: habitacion, p_motivo: motivo });
+
+export const adminInventarioVincularCheckinInicial = (clave, solicitud, checkin, estadia, destino, motivo) =>
+  rpc('admin_inventario_vincular_checkin_inicial', { p_clave: clave, p_solicitud: solicitud, p_checkin_id: checkin, p_estadia_id: estadia, p_habitacion_destino: destino, p_motivo: motivo });
