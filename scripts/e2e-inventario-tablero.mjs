@@ -46,6 +46,7 @@ async function entrarInventario(page, base) {
 const back = await iniciarBackend({ puerto: 0, estadias: true });
 await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223030000_inventario_tablero_historial_checkins.sql'), 'utf8'));
 await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223050000_reservas_correccion_historica.sql'), 'utf8'));
+await back.exec(fs.readFileSync(path.join(raiz, 'supabase/migrations/20261223060000_inventario_corregir_vinculo_activo.sql'), 'utf8'));
 let web;
 let browser;
 let trabajo;
@@ -237,6 +238,24 @@ try {
   comprobar(textoTarjeta9.includes('Reserva #' + stay9) && textoTarjeta9.includes('Ingreso')
     && textoTarjeta9.includes('salida prevista'),
     'el inventario diario presenta la tarjeta de la reserva vinculada con sus fechas');
+
+  const linked5=page2.locator('.inv-tablero-room[aria-label="Habitación 5"]');
+  let dialogs=0;
+  const responderVinculo = async (dialog) => {
+    dialogs++;
+    if (dialogs===1) await dialog.accept('104');
+    else if (dialogs===2) await dialog.accept('Corrección verificada en persona');
+    else await dialog.accept();
+  };
+  page2.on('dialog', responderVinculo);
+  await linked5.getByRole('button', { name: 'Revisar y corregir vínculo' }).tap();
+  await page2.getByText('Vínculo corregido a Hab. 104. No se registró una salida.', { exact: true }).waitFor();
+  page2.off('dialog', responderVinculo);
+  const correctedCross=await sql1(back,'select habitacion,salio_en,monto,pago_hotel,noches from private.estadias where id=$1',[cross]);
+  const cleanedCross=await sql1(back,'select count(*)::int n from private.habitaciones_limpiezas where estadia_id=$1',[cross]);
+  comprobar(dialogs===3 && correctedCross.habitacion==='104' && correctedCross.salio_en===null && cleanedCross.n===0
+    && ['monto','pago_hotel','noches'].every(k=>String(crossBefore[k])===String(correctedCross[k])),
+    'móvil revisa y corrige vínculo activo explícitamente sin inventar checkout ni cambiar pagos');
 
   await page2.getByRole('button', { name: 'Agregar habitación', exact: true }).tap();
   await page2.getByLabel('Número o código de habitación', { exact: true }).fill('999');
