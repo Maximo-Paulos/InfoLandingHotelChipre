@@ -1,11 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Modal from './Modal.jsx';
-import { recepcionMediaJornadaEstado, textoCodigo } from './checkinApi.js';
 import { cuando, fechaCorta } from './Llegadas.jsx';
 import { numeroTexto } from './proximas.js';
 import { nochesTexto, leerMonto, plata } from './ReservaForm.jsx';
 import { cuentaExtension, extensionesTexto, precioNocheSugerido } from './salidas.js';
-import ResolverExtension from './ResolverExtension.jsx';
 
 // EXTENDER UNA ESTADÍA: el huésped se queda más noches. Se elige cuántas y el precio por noche de ESTAS noches (puede ser distinto del de la reserva: por ejemplo, un fin de semana
 // ocupado a 50.000 y la extensión en día de semana a 40.000). La salida se corre. El pago ORIGINAL de la reserva no se toca: lo de la extensión son cobros propios de la extensión (con su medio,
@@ -16,7 +14,7 @@ import ResolverExtension from './ResolverExtension.jsx';
 const TEXTO_ERROR = { noches: 'las noches (de 1 a 60)', monto: 'el monto (un cobro no puede ser de $0: para $0 elegí «sin cargo, ya cubierta»)', medio_pago: 'el medio de pago', nota: 'la nota (hasta 200 letras)', cobertura: 'cómo se cobra' };
 const miles = (n) => Number(n).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 
-export default function ExtenderEstadia({ salida: s, medios = [], clave, onGuardar, onGuardarMedia, onGuardarMediaNoche, onCerrar, resolucion = null, onResolverCampo, onResolverConfirmar, onResolverVolver }) {
+export default function ExtenderEstadia({ salida: s, medios = [], onGuardar, onCerrar }) {
   const cobra = s.canal_cobra !== false;
   const [moneda, setMoneda] = useState(s.moneda);
   const sugerido = precioNocheSugerido(s, moneda);
@@ -30,71 +28,6 @@ export default function ExtenderEstadia({ salida: s, medios = [], clave, onGuard
   const [aviso, setAviso] = useState('');
   const [campos, setCampos] = useState([]);
   const [guardando, setGuardando] = useState(false);
-  const [resolviendo, setResolviendo] = useState(false);
-  const [errorResolucion, setErrorResolucion] = useState('');
-  const [piloto, setPiloto] = useState(null);
-  const [jornada, setJornada] = useState(null);
-  const [tipoFlujo, setTipoFlujo] = useState('noche');
-  const [horaJornada, setHoraJornada] = useState('16:00');
-  const [tarifaJornada, setTarifaJornada] = useState('');
-
-  useEffect(() => {
-    let vivo = true;
-    recepcionMediaJornadaEstado(clave, s.id).then((r) => {
-      if (!vivo) return;
-      if (r?.ok) { setPiloto(!!r.habilitada); setJornada(r.jornada ?? null); }
-      else setPiloto(false);
-    }).catch(() => { if (vivo) setPiloto(false); });
-    return () => { vivo = false; };
-  }, [clave, s.id]);
-
-  const guardarJornada = async () => {
-    if (guardando) return;
-    const monto = cobra ? leerMonto(tarifaJornada) : 0;
-    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(horaJornada) || horaJornada <= '10:00' || (cobra && !(monto > 0))) {
-      setAviso('Revisá la hora y la tarifa de la media jornada.'); return;
-    }
-    setGuardando(true); setAviso('');
-    try {
-      const r = await onGuardarMedia?.({ hora: horaJornada, monto, moneda, nota: nota.trim() });
-      if (!r?.ok) setAviso(r?.mensaje || 'No se pudo guardar la media jornada.');
-    } catch { setAviso('No se pudo confirmar. Actualizá Salidas antes de volver a intentar.'); }
-    finally { setGuardando(false); }
-  };
-
-  const guardarNocheCompleta = async () => {
-    if (guardando || !jornada) return;
-    const tarifaNoche = leerMonto(precio);
-    if (cobra && !(tarifaNoche > 0)) { setAviso('Ingresá la tarifa de la noche completa.'); return; }
-    setGuardando(true); setAviso('');
-    try {
-      const r = await onGuardarMediaNoche?.({ jornada, precioNoche: cobra ? tarifaNoche : 0, moneda: jornada.moneda, nota: nota.trim() });
-      if (!r?.ok) setAviso(r?.mensaje || 'No se pudo convertir la media jornada.');
-    } catch { setAviso('No se pudo confirmar. Actualizá Salidas antes de volver a intentar.'); }
-    finally { setGuardando(false); }
-  };
-
-  const confirmarResolucion = async () => {
-    if (resolviendo || !resolucion?.destino || (resolucion?.motivo ?? '').trim().length < 8) return;
-    setResolviendo(true);
-    setErrorResolucion('');
-    try {
-      const r = await onResolverConfirmar?.();
-      if (!r?.ok) setErrorResolucion(r?.mensaje || 'No se guardó ningún cambio. Actualizá Salidas y revisá el cruce.');
-    } catch {
-      setErrorResolucion('No se pudo confirmar el resultado. No repitas con otra solicitud: actualizá Salidas y revisá el estado antes de intentar de nuevo.');
-    } finally { setResolviendo(false); }
-  };
-
-  if (resolucion) return (
-    <Modal titulo="Resolver cruce y extender" onCerrar={onResolverVolver ?? onCerrar}>
-      <ResolverExtension conflicto={{
-        ...resolucion,
-        onDestino: (destino) => onResolverCampo?.('destino', destino),
-        onMotivo: (motivo) => onResolverCampo?.('motivo', motivo)
-      }} onConfirmar={confirmarResolucion} onVolver={onResolverVolver ?? onCerrar} confirmando={resolviendo} error={errorResolucion} />
-    </Modal>
-  );
 
   const n = noches.trim() === '' ? NaN : Number(noches);
   const precioNum = leerMonto(precio);
@@ -151,37 +84,6 @@ export default function ExtenderEstadia({ salida: s, medios = [], clave, onGuard
         {` ${s.noches_total != null ? nochesTexto(s.noches_total) : 'noches sin cargar'}`}{cobra ? ` · cobro original ${plata(s.monto, s.moneda)}${extensionesTexto(s, plata) ? ` · ${extensionesTexto(s, plata)}` : ''}` : ''}
       </p>
 
-      {piloto && (
-        <fieldset className="ext-forma">
-          <legend>Tipo de extensión</legend>
-          <label className={`ext-op${tipoFlujo === 'noche' ? ' on' : ''}`}><input type="radio" name="ext-tipo" checked={tipoFlujo === 'noche'} onChange={() => setTipoFlujo('noche')} /><span><b>Noche completa</b><small>El flujo habitual, sin cambios.</small></span></label>
-          {!jornada && <label className={`ext-op${tipoFlujo === 'media' ? ' on' : ''}`}><input type="radio" name="ext-tipo" checked={tipoFlujo === 'media'} onChange={() => setTipoFlujo('media')} /><span><b>Media jornada</b><small>Salida 16:00 por defecto; ajustable. No registra el cobro automáticamente.</small></span></label>}
-          {jornada && <label className={`ext-op${tipoFlujo === 'upgrade' ? ' on' : ''}`}><input type="radio" name="ext-tipo" checked={tipoFlujo === 'upgrade'} onChange={() => setTipoFlujo('upgrade')} /><span><b>Pasar a noche completa</b><small>Conserva el pago real de la media jornada como crédito, en la misma moneda.</small></span></label>}
-        </fieldset>
-      )}
-      {piloto === false && <p className="ayuda">Media jornada está apagada. La operación habitual de extensión sigue igual.</p>}
-
-      {tipoFlujo === 'media' && piloto && (
-        <>
-          <div className="campo"><label htmlFor="ext-media-hora">Hora de salida</label><input id="ext-media-hora" type="time" min="10:01" value={horaJornada} onChange={(e) => setHoraJornada(e.target.value)} /><p className="ayuda">La salida prevista sigue siendo hoy. La hora real de checkout se registra por separado.</p></div>
-          {cobra ? <div className="campo"><label htmlFor="ext-media-tarifa">Tarifa de media jornada ({moneda})</label><input id="ext-media-tarifa" type="text" inputMode="decimal" value={tarifaJornada} onChange={(e) => setTarifaJornada(e.target.value)} placeholder="Ej. 25000" /><p className="ayuda">Queda pendiente. Si se cobra, registralo luego desde Salidas en esta extensión.</p></div> : <p className="ayuda"><b>Factura aparte / Sin cobro.</b> No se registra como cobro de $0.</p>}
-          <div className="campo"><label htmlFor="ext-media-moneda">Moneda</label><select id="ext-media-moneda" value={moneda} onChange={(e) => setMoneda(e.target.value)}><option value="ARS">ARS</option><option value="USD">USD</option></select></div>
-          <div className="campo"><label htmlFor="ext-media-nota">Nota (opcional)</label><input id="ext-media-nota" maxLength={200} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Motivo o acuerdo" /></div>
-          {aviso && <p className="ed-error" role="alert">{aviso}</p>}
-          <div className="btns modal-pie"><button type="button" className="btn" disabled={guardando} onClick={guardarJornada}>{guardando ? 'Guardando…' : 'Anotar media jornada'}</button><button type="button" className="btn claro" onClick={onCerrar}>Cancelar</button></div>
-        </>
-      )}
-      {tipoFlujo === 'upgrade' && piloto && jornada && (
-        <>
-          <p className="ayuda">Media jornada hasta {String(jornada.salida_hora).slice(0,5)} · pagado efectivamente: {plata(jornada.cobrado, jornada.moneda)}. La salida nueva será a las 10:00 del día siguiente.</p>
-          {cobra ? <div className="campo"><label htmlFor="ext-upgrade-tarifa">Tarifa de la noche completa ({jornada.moneda})</label><input id="ext-upgrade-tarifa" type="text" inputMode="decimal" value={precio} onChange={(e) => setPrecio(e.target.value)} placeholder="Ingresá el precio de una noche" /><p className="ayuda">Diferencia pendiente: {plata(Math.max((leerMonto(precio) ?? 0) - Number(jornada.cobrado || 0), 0), jornada.moneda)}. No se cobra automáticamente.</p></div> : <p className="ayuda"><b>Factura aparte / Sin cobro.</b></p>}
-          <div className="campo"><label htmlFor="ext-upgrade-nota">Nota (opcional)</label><input id="ext-upgrade-nota" maxLength={200} value={nota} onChange={(e) => setNota(e.target.value)} /></div>
-          {aviso && <p className="ed-error" role="alert">{aviso}</p>}
-          <div className="btns modal-pie"><button type="button" className="btn" disabled={guardando} onClick={guardarNocheCompleta}>{guardando ? 'Guardando…' : 'Pasar a noche completa'}</button><button type="button" className="btn claro" onClick={onCerrar}>Cancelar</button></div>
-        </>
-      )}
-
-      {tipoFlujo === 'noche' && <>
       <div className={`campo${campos.includes('noches') ? ' error' : ''}`}>
         <label htmlFor="ext-noches">¿Cuántas noches más se quedan?</label>
         <div className="ext-pasos">
@@ -255,7 +157,6 @@ export default function ExtenderEstadia({ salida: s, medios = [], clave, onGuard
         <button type="button" className="btn" onClick={guardar} disabled={!listo || guardando}>{guardando ? 'Un momento…' : !cobra ? 'Extender (factura aparte)' : forma === 'ahora' ? 'Extender y registrar el cobro' : forma === 'pendiente' ? 'Extender, cobro pendiente' : 'Extender sin cargo'}</button>
         <button type="button" className="btn claro" onClick={onCerrar} disabled={guardando}>Cancelar</button>
       </div>
-      </>}
     </Modal>
   );
 }

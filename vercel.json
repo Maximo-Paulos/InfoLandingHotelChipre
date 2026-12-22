@@ -5,7 +5,8 @@
       "feat/inventario-tablero-estados-limpio": false,
       "codex/inventario-estados-simple-qa": false,
       "codex/inventario-historial-checkins-hotfix": false,
-      "codex/inventario-ocupacion-por-fechas": false
+      "codex/inventario-ocupacion-por-fechas": false,
+      "rollback/pre-inventario-20261222": false
     }
   }
 }

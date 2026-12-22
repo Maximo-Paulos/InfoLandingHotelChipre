@@ -180,7 +180,7 @@ const lista = await llamar('admin_huespedes', { p_clave: dueno, p_buscar: 'ana' 
 ok(lista.ok === true && lista.huespedes.every((x) => x.origen), 'la lista y la búsqueda del dueño andan con huéspedes sin datos y traen el origen');
 
 console.log('\n== 8. Pasar de la versión publicada hoy a esta, con huéspedes ya cargados');
-const viejo = await iniciarBackend({ puerto: 0, estadias: false });
+const viejo = await iniciarBackend({ puerto: 54410, estadias: false });
 await viejo.sql(`update private.checkin_config set activo = true, usos_max = 20, dias_recepcion = 5 where id = 1`);
 await viejo.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
 await viejo.exec(fs.readFileSync(new URL('./fixtures/estadias-v9.sql', import.meta.url), 'utf8')); // el estadias.sql que hoy está en producción

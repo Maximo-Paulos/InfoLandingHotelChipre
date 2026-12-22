@@ -23,14 +23,14 @@ function NotaTiempo({ venceEn }) {
 //   medios: los medios de pago que se ofrecen hoy [{ id, nombre }] (null = todavía no se cargaron: no se pide)
 //   onGuardar(datos, habitacion, medioPago) -> { ok, mensaje?, campos? }
 //   onQuitar() -> { ok, mensaje? }: si viene (solo el dueño), aparece «Eliminar huésped». No borra: el huésped deja de verse y de contar y se puede restaurar.
-export default function EditarHuesped({ fila, venceEn = null, medios = null, permitirCorreccionReserva = true, onGuardar, onQuitar = null, onCerrar }) {
+export default function EditarHuesped({ fila, venceEn = null, medios = null, onGuardar, onQuitar = null, onCerrar }) {
   const [valores, setValores] = useState(() => valoresDesdeDatos(fila.datos, fila.habitacion, fila.medio_pago_id));
   // Opciones del selector: lo que se ofrece hoy + el medio que el huésped ya tiene, si después lo quitaron de la lista.
   // Los huéspedes de una reserva toman la habitación y el medio de pago de ella: se corrigen en la reserva, no en cada persona.
   const conReserva = fila.estadia_id != null;
-  const opciones = permitirCorreccionReserva && !conReserva && medios && fila.medio_pago_id != null && !medios.some((m) => m.id === fila.medio_pago_id)
+  const opciones = !conReserva && medios && fila.medio_pago_id != null && !medios.some((m) => m.id === fila.medio_pago_id)
     ? [...medios, { id: fila.medio_pago_id, nombre: `${fila.medio_pago ?? 'Otro'} (ya no se ofrece)` }]
-    : (conReserva || !permitirCorreccionReserva) ? null : medios;
+    : conReserva ? null : medios;
   const [errores, setErrores] = useState({});
   const [aviso, setAviso] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -123,7 +123,7 @@ export default function EditarHuesped({ fila, venceEn = null, medios = null, per
     <Modal titulo={`Editar a ${nombre}`} onCerrar={() => onCerrar(false)}>
       {venceEn != null && <NotaTiempo venceEn={venceEn} />}
       <form onSubmit={guardar} noValidate ref={formulario}>
-        <FormHuesped valores={valores} errores={errores} onCambio={cambia} conHabitacion={false} sugerencias={false} medios={opciones} deshabilitado={guardando || vencido} />
+        <FormHuesped valores={valores} errores={errores} onCambio={cambia} conHabitacion={!conReserva} sugerencias={false} medios={opciones} deshabilitado={guardando || vencido} />
         {aviso && <p className="ed-error" role="alert">{aviso}</p>}
         <div className="btns modal-pie">
           <button type="submit" className="btn" disabled={guardando || vencido}>{guardando ? 'Guardando…' : 'Guardar cambios'}</button>

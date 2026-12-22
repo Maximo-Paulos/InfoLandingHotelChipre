@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { adminCheckinsHistoricosBuscar, adminCheckinHabitacionHistoricaCorregir, adminReservasHistorial, textoCodigo } from './checkinApi.js';
+import { adminReservasHistorial, textoCodigo } from './checkinApi.js';
 import { ESTADOS, REGISTROS, diaTexto, momentoAR } from './cronologia.js';
 import { numeroTexto } from './proximas.js';
 import { nochesTexto } from './ReservaForm.jsx';
@@ -14,8 +14,7 @@ const ESTADOS_FILTRO = [
 ];
 const FECHAS = [['alta', 'Alta en la app'], ['llegada', 'Llegada prevista'], ['ingreso', 'Ingreso real'], ['salida', 'Salida']];
 
-export default function Historial({ clave, version = 0, salir, onCronologia, onRepetir, onEliminar, onEditar, trabajando = null }) {
-  const [verCheckins, setVerCheckins] = useState(false);
+export default function Historial({ clave, version = 0, salir, onCronologia, onRepetir, onEliminar, trabajando = null }) {
   const [estados, setEstados] = useState([]); // vacío = todos
   const [fechaTipo, setFechaTipo] = useState('alta');
   const [desde, setDesde] = useState('');
@@ -65,8 +64,6 @@ export default function Historial({ clave, version = 0, salir, onCronologia, onR
 
   return (
     <div className="historial-hub">
-      <button type="button" className="btn mini claro" onClick={() => setVerCheckins((v) => !v)}>{verCheckins ? 'Cerrar check-ins históricos' : 'Revisar check-ins históricos'}</button>
-      {verCheckins && <CheckinsHistoricos clave={clave} />}
       <p className="sec-ayuda">Todas las reservas, una sola vez cada una. Elegí qué estado te interesa y de qué fecha, y tocá una para ver su cronología completa.</p>
       <fieldset className="hist-filtros">
         <legend>Estado</legend>
@@ -118,7 +115,6 @@ export default function Historial({ clave, version = 0, salir, onCronologia, onR
                 {fechas.map((t) => <span key={t} className="pp-det hist-fecha">{t}</span>)}
               </button>
               <div className="pp-acciones">
-                {onEditar && !['eliminada', 'cancelada'].includes(f.estado) && <button type="button" className="btn mini claro" onClick={() => onEditar(f)} disabled={ocupado}>Corregir reserva</button>}
                 {onRepetir && <button type="button" className="btn mini claro" onClick={() => onRepetir(f)} disabled={ocupado}>Repetir</button>}
                 {f.estado !== 'eliminada' && f.estado !== 'cancelada' && <button type="button" className="btn mini claro" onClick={() => onEliminar(f)} disabled={ocupado}>{ocupado ? 'Un momento…' : 'Eliminar'}</button>}
               </div>
@@ -129,55 +125,4 @@ export default function Historial({ clave, version = 0, salir, onCronologia, onR
       {hayMas && <div className="btns"><button type="button" className="btn claro" onClick={() => cargar(true)} disabled={cargando}>{cargando ? 'Cargando…' : 'Ver más'}</button></div>}
     </div>
   );
-}
-
-function CheckinsHistoricos({ clave }) {
-  const [buscar,setBuscar]=useState('');
-  const [offset,setOffset]=useState(0);
-  const [data,setData]=useState(null);
-  const [error,setError]=useState('');
-  const [version,setVersion]=useState(0);
-  const [ocupado,setOcupado]=useState(false);
-  const secuencia=useRef(0);
-  useEffect(() => {
-    let activo=true; const n=++secuencia.current;
-    setData(null); setError('');
-    adminCheckinsHistoricosBuscar(clave,buscar,offset).then((r) => {
-      if (!activo || n!==secuencia.current) return;
-      if (r?.ok) setData(r); else setError(textoCodigo(r?.error));
-    }).catch(() => { if (activo && n===secuencia.current) setError('No se pudo cargar el historial de check-ins.'); });
-    return () => { activo=false; };
-  },[clave,buscar,offset,version]);
-  const corregir=async (row) => {
-    const hab=window.prompt(`Número correcto para check-in #${row.checkin_id}. No cambia la salida ni el cuarto operativo.`,row.habitacion);
-    if (hab==null) return;
-    const motivo=window.prompt('Motivo de la corrección (mínimo 5 caracteres).');
-    if (motivo==null) return;
-    setOcupado(true); setError('');
-    try {
-      const r=await adminCheckinHabitacionHistoricaCorregir(clave,row.checkin_id,row.habitacion,hab,motivo);
-      if (!r?.ok) { setError(r?.error==='revision_obsoleta' ? 'El registro cambió. Actualizá y revisalo antes de corregir.' : textoCodigo(r?.error)); return; }
-      setVersion((v)=>v+1);
-    } catch { setError('No se pudo confirmar la corrección. Actualizá y revisá antes de intentar de nuevo.'); }
-    finally { setOcupado(false); }
-  };
-  return <section aria-label="Check-ins históricos">
-    <p>Corregí el número histórico sin cambiar el cuarto operativo, la salida ni los cobros. Sin estadía vinculada, la salida es desconocida.</p>
-    <label className="campo">Buscar check-in, reserva o habitación
-      <input aria-label="Buscar check-in histórico" value={buscar} onChange={(e)=>{secuencia.current++;setData(null);setOffset(0);setBuscar(e.target.value);}} />
-    </label>
-    {error && <p role="alert">{error}</p>}
-    {!data && !error && <p>Cargando check-ins…</p>}
-    {data && <>
-      <p>{data.total} check-ins · {data.total ? data.offset+1 : 0}–{Math.min(data.offset+data.limit,data.total)}</p>
-      <ul>{data.rows.map((row)=><li key={row.checkin_id}>
-        Check-in #{row.checkin_id} · reserva #{row.numero || row.estadia_id || 'sin reserva'} · Hab. {row.habitacion}
-        {' · '}{row.quitado_en ? 'Retirado' : row.anulada_en ? 'Reserva anulada' : row.salio_en ? 'Salida registrada' : 'Sin estadía · salida desconocida'}
-        {row.habitacion!==row.habitacion_operativa && <span> · Cuarto operativo: Hab. {row.habitacion_operativa}</span>}
-        {' '}<button type="button" disabled={ocupado} onClick={()=>corregir(row)}>Corregir número del check-in</button>
-      </li>)}</ul>
-      <button type="button" disabled={ocupado || offset===0} onClick={()=>{secuencia.current++;setData(null);setOffset(Math.max(0,offset-25));}}>Anterior</button>
-      <button type="button" disabled={ocupado || !data.has_more} onClick={()=>{secuencia.current++;setData(null);setOffset(offset+25);}}>Siguiente</button>
-    </>}
-  </section>;
 }

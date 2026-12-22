@@ -6,7 +6,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminReservaHabitacionHistoricaCorregir, adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCheckoutYAnotar, adminEstadiaCompletar, adminEstadiaExtenderReubicar, adminEstadiaHabitacionMover, adminExtensionAnular, adminInventarioExtensionContexto, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, inventarioSelectorHabitaciones, operacionLimpiezaConfirmar, operacionesHabitaciones, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionExtensionReubicacionesPendientes, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaReabrir, adminExtensionAnular, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -24,7 +24,6 @@ import { paraUnir } from './hub.js';
 import Unificar from './Unificar.jsx';
 import Reservas from './Reservas.jsx';
 import Salidas from './Salidas.jsx';
-import RecambioExpress from './RecambioExpress.jsx';
 import { agruparCodigo, minSeg, useAhora } from './util.js';
 
 const CADA_MS = 3000;
@@ -91,31 +90,19 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const [aviso, setAviso] = useState(''); // lo que pasó al anotar (por ejemplo, que se pisa con otra reserva de la misma habitación)
   const [unificando, setUnificando] = useState(null); // la pareja de reservas repetidas que el dueño está por unificar
   const [haciendoCheckin, setHaciendoCheckin] = useState(null); // la llegada anotada a la que se le está haciendo el check-in (se elige cómo paga)
-  const [limpiezaCheckin, setLimpiezaCheckin] = useState(null); // confirmación explícita de limpieza cuando el servidor bloquea un check-in
   const [cotizaciones, setCotizaciones] = useState(null); // el dólar oficial, para decir cuánto cobrar en dólares (solo se pide si hay llegadas)
   const [cargandoMano, setCargandoMano] = useState(null); // la reserva a la que el dueño le carga el check-in a mano (con los datos que tenga)
   const [cronologia, setCronologia] = useState(null); // { tipo: 'e' | 'a', id }: la reserva de la que se está viendo la cronología
   const [cobrando, setCobrando] = useState(null); // la extensión a la que se le registra un cobro: { salida, extension }
   const [completando, setCompletando] = useState(null); // la reserva vieja a la que el dueño le completa la salida
-  const [recambio, setRecambio] = useState(null); // dueño: confirmar salida real y crear nueva anotada en operación atómica
   const [extendiendo, setExtendiendo] = useState(null); // la reserva a la que se le están sumando noches (ventana «Extender estadía»)
-  const [resolucionExtension, setResolucionExtension] = useState(null);
   const [editandoMano, setEditandoMano] = useState(null); // un huésped cargado a mano al que el dueño le completa los datos
   const [fotos, setFotos] = useState(null);
-  const [inventarioActivo, setInventarioActivo] = useState(false);
   const [version, setVersion] = useState(0); // sube cuando algo cambia (se anotó, se hizo un check-in): la lista de próximas reservas se vuelve a pedir
   const ahora = useAhora(250);
   const reloj = useRef(null);
   const ultimoVencido = useRef(0);
   const duplicadaAvisada = useRef(''); // la habitación por la que ya se avisó «ya hay una reserva anotada»: a la segunda vez se crea igual
-
-  useEffect(() => {
-    let viva=true;
-    operacionesHabitaciones(clave).then(r=>{if(viva&&r?.ok)setInventarioActivo(Boolean(r.habilitado));}).catch(()=>{});
-    return()=>{viva=false};
-  },[clave]);
-  const cargarOpcionesHabitacion=useCallback((fecha,noches,excluirAnotada=null,reservaFutura=true,excluirEstadia=null)=>inventarioActivo
-    ?inventarioSelectorHabitaciones(clave,fecha,noches,excluirAnotada,excluirEstadia,reservaFutura):Promise.resolve(null),[clave,inventarioActivo]);
 
   useEffect(() => {
     if (!abrirRapida || estado?.activo == null) return;
@@ -206,7 +193,6 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   // Anota una reserva (o corrige una llegada). Si es nueva y llega hoy (el que vino de la calle), se sigue directo con el check-in: elegir cómo paga y generar el código.
   const guardarAnotada = async (r) => {
     const nueva = anotando === 'nueva' || !!anotando?.repetir;
-    if (!nueva && rol !== 'admin') return { ok: false, mensaje: 'Solo un dueño puede corregir reservas.' };
     if (nueva) { const dup = avisoDuplicada(r.habitacion); if (dup) return { ok: false, mensaje: dup }; }
     const res = await recepcionAnotadaGuardar(clave, nueva ? null : anotando.id, r);
     if (!res.ok) {
@@ -232,89 +218,10 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     window.scrollTo({ top: 0, behavior: 'auto' });
   });
 
-  // El error de limpieza viene del guard del servidor, así que la UI no supone
-  // qué salida liberar. La RPC de operaciones devuelve solo metadatos de cuartos;
-  // se elige la salida pendiente más reciente del mismo cuarto y falla cerrada
-  // ante fechas inválidas o empates. La confirmación real vuelve a validar todo.
-  const pedirLimpiezaAntesDeCheckin = async (habitacion, reintentar) => {
-    const cuarto = normalizarHabitacion(habitacion);
-    const base = { habitacion, reintentar, cargando: true, estadiaId: null, error: '' };
-    setLimpiezaCheckin(base);
-    try {
-      const datos = await operacionesHabitaciones(clave);
-      if (!datos?.ok) {
-        setLimpiezaCheckin({ ...base, cargando: false, error: textoCodigo(datos?.error ?? 'inventario_limpieza_pendiente') });
-        return;
-      }
-      const pendientes = (datos.limpiezas_pendientes ?? []).filter((x) =>
-        normalizarHabitacion(x.habitacion) === cuarto && x.estadia_id != null && x.salida
-      ).map((x) => ({ ...x, instante: Date.parse(x.salida) }));
-      if (!pendientes.length || pendientes.some((x) => !Number.isFinite(x.instante))) {
-        setLimpiezaCheckin({ ...base, cargando: false, error: 'No se pudo verificar una salida pendiente de limpieza para esta habitación. No se registró ningún cambio; revisá Estado de habitaciones.' });
-        return;
-      }
-      pendientes.sort((a, b) => b.instante - a.instante);
-      const ultima = pendientes[0];
-      const empatadas = pendientes.filter((x) => x.instante === ultima.instante);
-      setLimpiezaCheckin({
-        ...base,
-        cargando: false,
-        estadiaId: empatadas.length === 1 ? ultima.estadia_id : null,
-        error: empatadas.length === 1 ? '' : 'Hay más de una salida con la misma hora. Revisá Estado de habitaciones; no se registró ningún cambio.'
-      });
-    } catch {
-      setLimpiezaCheckin({ ...base, cargando: false, error: 'No se pudo verificar la salida pendiente. No se registró ningún cambio; revisá Estado de habitaciones e intentá de nuevo.' });
-    }
-  };
-
-  const cancelarLimpiezaCheckin = () => {
-    setLimpiezaCheckin(null);
-    setError('No se confirmó la limpieza. La habitación sigue bloqueada y el check-in no se inició.');
-  };
-
-  const confirmarLimpiezaCheckin = async () => {
-    const pendiente = limpiezaCheckin;
-    if (!pendiente?.estadiaId || pendiente.confirmando) return;
-    setLimpiezaCheckin({ ...pendiente, confirmando: true, error: '' });
-    try {
-      const r = await operacionLimpiezaConfirmar(clave, pendiente.estadiaId, 'Confirmada desde check-in');
-      if (!r?.ok) {
-        setLimpiezaCheckin({ ...pendiente, error: textoCodigo(r?.error ?? 'inventario_limpieza_pendiente') });
-        return;
-      }
-      await refrescar();
-      setLimpiezaCheckin({ ...pendiente, confirmando: false, registrada: true, limpiadaEn: r.limpiada_en, error: '' });
-    } catch {
-      setLimpiezaCheckin({ ...pendiente, confirmando: false, error: 'No se pudo confirmar. No des por registrada la limpieza; actualizá Estado de habitaciones antes de volver a intentar.' });
-    }
-  };
-
-  const reintentarCheckinTrasLimpieza = () => {
-    const reintentar = limpiezaCheckin?.reintentar;
-    if (!limpiezaCheckin?.registrada || typeof reintentar !== 'function') return;
-    setLimpiezaCheckin(null);
-    setError('');
-    // Reintento explícito: el check-in no se envía junto con la limpieza.
-    void reintentar();
-  };
-
   // Hace el check-in de una llegada anotada con el cobro elegido: arma la reserva y deja el código a la vista.
   const iniciarLlegada = async (r) => {
-    let res;
-    try {
-      res = await recepcionLlegadaIniciar(clave, haciendoCheckin.id, r);
-    } catch (e) {
-      if (e?.codigo === 'inventario_limpieza_pendiente') {
-        await pedirLimpiezaAntesDeCheckin(haciendoCheckin.habitacion, () => iniciarLlegada(r));
-        return { ok: false, requiereLimpieza: true };
-      }
-      return { ok: false, mensaje: textoCodigo(e?.codigo ?? 'no_disponible') };
-    }
+    const res = await recepcionLlegadaIniciar(clave, haciendoCheckin.id, r);
     if (!res.ok) {
-      if (res.error === 'inventario_limpieza_pendiente') {
-        await pedirLimpiezaAntesDeCheckin(haciendoCheckin.habitacion, () => iniciarLlegada(r));
-        return { ok: false, requiereLimpieza: true };
-      }
       if (['anotada_ya_empezo', 'anotada_cancelada', 'llegada_fuera_de_fecha', 'no_existe'].includes(res.error)) { setHaciendoCheckin(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); await refrescar(); }
       return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     }
@@ -343,26 +250,6 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       if (r.ok) await refrescar(); else setError(textoCodigo(r.error));
     } catch {
       setError('No se pudo conectar. Revisá tu conexión.');
-    }
-  };
-  const prepararRecambio = (s) => {
-    if (rol !== 'admin' || !inventarioActivo || s?.salida !== hoyAR() || s?.salio_en) return;
-    if (!window.confirm(`¿Confirmás que el huésped de la Hab. ${s.habitacion} ya se retiró físicamente? Todavía no se guardará nada: la salida real y la nueva reserva se registrarán juntas cuando completes y confirmes el formulario.`)) return;
-    setRecambio(s);
-  };
-  const guardarRecambio = async ({ motivo, reserva }) => {
-    if (!recambio || rol !== 'admin') return { ok: false, mensaje: 'Esta operación está reservada al dueño.' };
-    if (String(motivo ?? '').trim().length < 5) return { ok: false, mensaje: 'Contá brevemente el motivo (al menos 5 caracteres).' };
-    try {
-      const r = await adminEstadiaCheckoutYAnotar(clave, recambio.id, motivo.trim(), reserva);
-      if (!r?.ok) return { ok: false, mensaje: textoCodigo(r?.error) };
-      const room = r.habitacion ?? recambio.habitacion;
-      setRecambio(null); setError(''); setVersion(v => v + 1);
-      setAviso(`Salida registrada y reserva anotada para la Hab. ${room}. Queda pendiente de limpieza; no se hizo el check-in ni se entregó código.`);
-      await refrescar();
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, mensaje: e?.name === 'RpcHttpError' ? `El servidor respondió HTTP ${e.status}. No se pudo confirmar; actualizá Salidas antes de volver a intentar.` : 'No se pudo confirmar el guardado. No des por registrada la salida; actualizá Salidas y revisá el estado antes de reintentar.' };
     }
   };
   // Reabre la misma reserva para continuar el check-in de quien llegó más tarde.
@@ -485,21 +372,8 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   // Los huéspedes quedan marcados «a mano», cuentan como el check-in de la reserva y entran en las estadísticas. Si algún dato está mal no se guarda ninguno.
   const guardarManual = async (huespedes, cobro) => {
     const x = cargandoMano;
-    let res;
-    try {
-      res = x.tipo === 'anotada' ? await adminCheckinManualAnotada(clave, x.id, huespedes, cobro) : await adminCheckinManual(clave, x.id, huespedes);
-    } catch (e) {
-      if (e?.codigo === 'inventario_limpieza_pendiente') {
-        await pedirLimpiezaAntesDeCheckin(x.habitacion, () => guardarManual(huespedes, cobro));
-        return { ok: false, requiereLimpieza: true };
-      }
-      return { ok: false, mensaje: textoCodigo(e?.codigo ?? 'no_disponible') };
-    }
+    const res = x.tipo === 'anotada' ? await adminCheckinManualAnotada(clave, x.id, huespedes, cobro) : await adminCheckinManual(clave, x.id, huespedes);
     if (!res.ok) {
-      if (res.error === 'inventario_limpieza_pendiente') {
-        await pedirLimpiezaAntesDeCheckin(x.habitacion, () => guardarManual(huespedes, cobro));
-        return { ok: false, requiereLimpieza: true };
-      }
       if (['no_existe', 'anotada_ya_empezo', 'anotada_cancelada', 'reserva_anulada'].includes(res.error)) { setCargandoMano(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); await refrescar(); }
       return { ok: false, mensaje: textoCodigo(res.error), indice: res.indice, campos: res.campos };
     }
@@ -511,34 +385,10 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     return { ok: true };
   };
   // Salidas: extiende una estadía (suma noches; lo cobrado es un cobro propio de la extensión, el pago original no se toca; el precio por noche puede ser otro). La puede hacer recepción o el dueño.
-  const extenderEstadia = async (extension) => {
-    let res;
-    try {
-      res = await recepcionEstadiaExtender(clave, extendiendo.id, extension.noches, extension.monto, extension.medioPago, extension.nota, {
-        cobertura: extension.cobertura, cobrar: extension.cobrar, moneda: extension.moneda
-      });
-    } catch (e) {
-      if (e?.codigo !== 'inventario_reserva_conflicto') {
-        return { ok: false, mensaje: e?.codigo ? textoCodigo(e.codigo) : 'No se pudo confirmar la extensión. No se guardaron cambios; revisá Salidas antes de volver a intentar.' };
-      }
-      if (rol !== 'admin') return { ok: false, mensaje: textoCodigo('extension_requiere_dueno') };
-      try {
-        const contexto = await adminInventarioExtensionContexto(clave, extendiendo.id, extension.noches);
-        if (!contexto.ok) return { ok: false, mensaje: textoCodigo(contexto.error) };
-        const solicitud = globalThis.crypto?.randomUUID?.();
-        if (!solicitud) return { ok: false, mensaje: 'Este navegador no permite crear una solicitud segura. No se guardó ningún cambio.' };
-        setResolucionExtension({
-          ...contexto, extension, solicitud,
-          destino: contexto.destinos?.[0]?.habitacion ?? '', motivo: ''
-        });
-        return { ok: true, enResolucion: true };
-      } catch {
-        return { ok: false, mensaje: 'No se pudo consultar el cruce. No se guardó ningún cambio; actualizá Salidas y probá más tarde.' };
-      }
-    }
+  const extenderEstadia = async ({ noches, monto, moneda, medioPago, nota, cobertura, cobrar }) => {
+    const res = await recepcionEstadiaExtender(clave, extendiendo.id, noches, monto, medioPago, nota, { cobertura, cobrar, moneda });
     if (!res.ok) {
       if (['no_existe', 'reserva_anulada', 'ya_salio', 'reserva_vencida', 'sin_huespedes', 'salida_desconocida'].includes(res.error)) { setExtendiendo(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); }
-      if (res.error === 'inventario_reserva_conflicto') return { ok: false, mensaje: textoCodigo(rol === 'admin' ? res.error : 'extension_requiere_dueno') };
       return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     }
     const fecha = String(res.salida).slice(0, 10).split('-').reverse().slice(0, 2).join('/');
@@ -546,66 +396,11 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     const dinero = res.cobertura === 'factura_aparte' ? ' Queda como factura aparte, sin cobro.'
       : res.cobertura === 'cubierta' ? ' Queda a $0, ya cubierta.'
       : Number(res.saldo) > 0 ? ` Falta cobrar ${plata(res.saldo, res.moneda)} de la extensión.` : ` Se registró el cobro de ${plata(res.cobrado, res.moneda)}.`;
-    let notaReubicacion = '';
-    try {
-      const pendientes = await recepcionExtensionReubicacionesPendientes(clave, extendiendo.id);
-      if (pendientes?.ok && Number(pendientes.cantidad) > 0) {
-        notaReubicacion = ` ${pendientes.cantidad === 1 ? 'Una reserva entrante quedó' : `${pendientes.cantidad} reservas entrantes quedaron`} pendiente${pendientes.cantidad === 1 ? '' : 's'} de reubicar. No se movieron ni cancelaron; el check-in queda bloqueado hasta que el dueño confirme otra habitación en Inventario.`;
-      }
-    } catch { /* La extensión ya quedó guardada; el mensaje secundario no puede revertirla. */ }
     setExtendiendo(null);
     setError('');
-    setAviso(`Listo: la Hab. ${extendiendo.habitacion} se extendió ${extension.noches === 1 ? '1 noche' : `${extension.noches} noches`}${total}.${dinero}${notaReubicacion}`);
+    setAviso(`Listo: la Hab. ${extendiendo.habitacion} se extendió ${noches === 1 ? '1 noche' : `${noches} noches`}${total}.${dinero}`);
     setVersion((v) => v + 1);
     return { ok: true };
-  };
-  const guardarMediaJornada = async ({ hora, monto, moneda, nota }) => {
-    try {
-      const r = await recepcionMediaJornada(clave, extendiendo.id, hora, monto, moneda, nota);
-      if (!r?.ok) return { ok: false, mensaje: textoCodigo(r?.error) };
-      let notaReubicacion = '';
-      try {
-        const pendientes = await recepcionExtensionReubicacionesPendientes(clave, extendiendo.id);
-        if (pendientes?.ok && Number(pendientes.cantidad) > 0) {
-          notaReubicacion = ` ${pendientes.cantidad === 1 ? 'Una reserva entrante quedó' : `${pendientes.cantidad} reservas entrantes quedaron`} pendiente${pendientes.cantidad === 1 ? '' : 's'} de reubicar. No se movieron ni cancelaron; el check-in queda bloqueado hasta que el dueño confirme otra habitación en Inventario.`;
-        }
-      } catch { /* La operación confirmada no se revierte por el conteo informativo. */ }
-      setExtendiendo(null); setVersion((v) => v + 1);
-      setAviso(`Media jornada anotada para la Hab. ${extendiendo.habitacion}, salida ${r.salida_hora}. No se registró un cobro; si corresponde, cargalo desde Salidas.${notaReubicacion}`);
-      await refrescar(); return { ok: true };
-    } catch (e) { return { ok: false, mensaje: e?.codigo ? textoCodigo(e.codigo) : 'No se pudo confirmar. Actualizá Salidas antes de volver a intentar.' }; }
-  };
-  const guardarMediaJornadaNoche = async ({ jornada, precioNoche, moneda, nota }) => {
-    try {
-      const r = await recepcionMediaJornadaNoche(clave, jornada.id, precioNoche, moneda, nota);
-      if (!r?.ok) return { ok: false, mensaje: textoCodigo(r?.error) };
-      setExtendiendo(null); setVersion((v) => v + 1);
-      const pendiente = Number(r.diferencia_pendiente) > 0 ? ` Queda pendiente ${plata(r.diferencia_pendiente, r.moneda)}; registrá el cobro desde Salidas.` : ' No queda diferencia por cobrar.';
-      setAviso(`La Hab. ${extendiendo.habitacion} pasa a noche completa y sale mañana a las 10:00.${pendiente}`);
-      await refrescar(); return { ok: true };
-    } catch (e) { return { ok: false, mensaje: e?.codigo ? textoCodigo(e.codigo) : 'No se pudo confirmar. Actualizá Salidas antes de volver a intentar.' }; }
-  };
-  const confirmarResolucionExtension = async () => {
-    const x = resolucionExtension;
-    if (!x || !extendiendo || !x.destino || x.motivo.trim().length < 8) return { ok: false, mensaje: 'Elegí una habitación y escribí un motivo de al menos 8 caracteres.' };
-    try {
-      const res = await adminEstadiaExtenderReubicar(clave, x.solicitud, extendiendo.id, x.anotada_id, x.destino, x.extension, x.motivo.trim());
-      if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
-      const detalle = res.extension ?? {};
-      const fecha = String(detalle.salida ?? res.salida_nueva ?? '').slice(0, 10).split('-').reverse().slice(0, 2).join('/');
-      const dinero = detalle.cobertura === 'factura_aparte' ? ' Queda como factura aparte, sin cobro.'
-        : detalle.cobertura === 'cubierta' ? ' Queda a $0, ya cubierta.'
-          : Number(detalle.saldo) > 0 ? ` Falta cobrar ${plata(detalle.saldo, detalle.moneda)} de la extensión.` : ` Se registró el cobro de ${plata(detalle.cobrado, detalle.moneda)}.`;
-      setResolucionExtension(null);
-      setExtendiendo(null);
-      setError('');
-      setAviso(`Listo: la reserva entrante N.º ${x.conflictos?.[0]?.numero ?? x.anotada_id} pasó a la Hab. ${x.destino}; la Hab. ${extendiendo.habitacion} se extendió. Nueva salida ${fecha}.${dinero}`);
-      setVersion((v) => v + 1);
-      await refrescar();
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, mensaje: e?.codigo ? textoCodigo(e.codigo) : 'No se pudo confirmar el resultado. No cambies la solicitud: actualizá Salidas y verificá el estado antes de reintentar.' };
-    }
   };
   // El servidor decide si es alta o corrección y aplica la ventana de 10 minutos con su reloj.
   const marcarSalida = async (s, salio) => {
@@ -716,13 +511,12 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     ? (nuevo == null ? null : Number(nuevo)) !== (anterior == null ? null : Number(anterior))
     : String(nuevo ?? '') !== String(anterior ?? ''));
   const abrirEditorReserva = (reserva) => {
-    if (rol !== 'admin') return;
     const id = Number(reserva?.id);
     const detalladas = [
       ...(estado?.huespedes ?? []).map((h) => h.estadia),
       ...(estado?.reservas_abiertas ?? []).map((x) => x.estadia)
     ].filter(Boolean);
-    const completa = reserva?.salio_en ? reserva : (detalladas.find((e) => Number(e.id) === id) ?? reserva);
+    const completa = detalladas.find((e) => Number(e.id) === id) ?? reserva;
     const camposNecesarios = ['habitacion', 'monto', 'moneda', 'medio_pago_id', 'fecha_cobro', 'pago_hotel', 'fecha_sena', 'noches', 'canal_id', 'categoria_id', 'esperados'];
     const tieneDatosCompletos = camposNecesarios.every((k) => Object.prototype.hasOwnProperty.call(completa ?? {}, k));
     if (!tieneDatosCompletos) {
@@ -734,46 +528,25 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   };
 
   const guardarReserva = async (r) => {
-    if (rol !== 'admin') return { ok: false, mensaje: 'Solo un dueño puede corregir reservas.' };
     if (cambioHabitacion(r)) {
       if (cambioOtrosCampos(r)) {
         return { ok: false, mensaje: 'Cambiaste la habitación y otros datos. Para evitar un guardado parcial, primero elegí «Guardar solo habitación». Los demás cambios siguen en el formulario.' };
       }
-      let res;
-      if (editandoReserva.salio_en) {
-        const motivo = window.prompt('Motivo de la corrección histórica de habitación (mínimo 5 caracteres). La salida y la limpieza conservan su registro.');
-        if (motivo == null) return { ok: false, mensaje: 'Corrección cancelada.' };
-        res = await adminReservaHabitacionHistoricaCorregir(clave, editandoReserva.id, r.habitacion, motivo.trim());
-      } else if (inventarioActivo && rol === 'admin') {
-        const motivo = window.prompt('Para mover esta estadía activa, escribí el motivo (mínimo 5 caracteres). No se cambia el check-out, los pagos ni la identidad de la reserva.');
-        if (motivo == null) return { ok: false, mensaje: 'Movimiento cancelado.' };
-        res = await adminEstadiaHabitacionMover(clave, editandoReserva.id, r.habitacion, motivo.trim());
-      } else res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, r.habitacion);
+      const res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, r.habitacion);
       if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
       setEditandoReserva(null);
       setVersion((v) => v + 1);
       await refrescar();
       return { ok: true };
     }
-    const res = await recepcionEstadiaEditar(clave, editandoReserva.id,
-      editandoReserva.salio_en ? { ...r, habitacion: editandoReserva.habitacion_operativa ?? editandoReserva.habitacion } : r);
+    const res = await recepcionEstadiaEditar(clave, editandoReserva.id, r);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     setEditandoReserva(null);
-    setVersion((v) => v + 1);
     await refrescar();
     return { ok: true };
   };
   const guardarSoloHabitacion = async ({ habitacion }) => {
-    let res;
-    if (editandoReserva.salio_en) {
-      const motivo = window.prompt('Motivo de la corrección histórica de habitación (mínimo 5 caracteres). La salida y la limpieza conservan su registro.');
-      if (motivo == null) return { ok: false, mensaje: 'Corrección cancelada.' };
-      res = await adminReservaHabitacionHistoricaCorregir(clave, editandoReserva.id, habitacion, motivo.trim());
-    } else if (inventarioActivo && rol === 'admin') {
-      const motivo = window.prompt('Para mover esta estadía activa, escribí el motivo (mínimo 5 caracteres). No se cambia el check-out, los pagos ni la identidad de la reserva.');
-      if (motivo == null) return { ok: false, mensaje: 'Movimiento cancelado.' };
-      res = await adminEstadiaHabitacionMover(clave, editandoReserva.id, habitacion, motivo.trim());
-    } else res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, habitacion);
+    const res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, habitacion);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
     setEditandoReserva((anterior) => anterior ? { ...anterior, habitacion: res.habitacion ?? habitacion } : anterior);
     setVersion((v) => v + 1);
@@ -866,10 +639,9 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
         )}
 
         {vista === 'salidas' && (
-          <Salidas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} inventarioActivo={inventarioActivo} trabajando={trabajando}
+          <Salidas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} trabajando={trabajando}
             onExtender={(s) => { setAviso(''); setExtendiendo(s); }} onMarcar={marcarSalida} onDeshacer={deshacerExtension} onCobrar={(s, extension) => { setAviso(''); setCobrando({ salida: s, extension }); }}
-            onAnularCobro={anularCobro} onCompletar={(s) => { setAviso(''); setCompletando(s); }} onCronologia={setCronologia}
-            onRecambio={inventarioActivo ? prepararRecambio : null} />
+            onAnularCobro={anularCobro} onCompletar={(s) => { setAviso(''); setCompletando(s); }} onCronologia={setCronologia} />
         )}
 
         {estado && vista === 'huespedes' && (
@@ -882,7 +654,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
                 ? `Podés corregir los datos y la reserva durante ${estado.config.edicion_min} minutos desde que el huésped envía el formulario.`
                 : 'Por ahora recepción no puede editar los datos. Si hay que corregir algo, avisale al administrador.'}
             </p>
-            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={rol === 'admin' ? abrirEditorReserva : null} reservaEditable={() => rol === 'admin'} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
+            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={abrirEditorReserva} reservaEditable={(e) => rol === 'admin' || (estado.config.edicion_activa && Number.isFinite(e.editable_seg) && Math.max(0, e.editable_seg - (ahora - estado.recibido) / 1000) > 0)} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
           </>
         )}
       </main>
@@ -909,54 +681,23 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       {rapida && (
         <Modal titulo="Reserva rápida (sin nombre)" onCerrar={() => setRapida(false)}>
           <p className="aclara">Cargá la habitación, las noches, los huéspedes y lo que se cobró. Recién ahí aparece el código. Los huéspedes entran de a uno y la reserva queda abierta hasta que estén todos.</p>
-          <ReservaForm medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={abrirReserva} texto="Generar códigos" llegadaRapida alCancelar={() => setRapida(false)} />
+          <ReservaForm medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} onGuardar={abrirReserva} texto="Generar códigos" llegadaRapida alCancelar={() => setRapida(false)} />
         </Modal>
       )}
 
       {anotando && (
         <Modal titulo={anotando === 'nueva' ? 'Anotar una reserva' : anotando.repetir ? 'Repetir la reserva' : `Reserva de ${anotando.titular}`} onCerrar={() => setAnotando(null)}>
-          <AnotadaForm inicial={anotando === 'nueva' ? null : anotando} repetir={!!anotando?.repetir} ingresoInicial={hoyAR()} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cotizaciones={cotizaciones} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={guardarAnotada} alCancelar={() => setAnotando(null)} />
-        </Modal>
-      )}
-
-      {recambio && rol === 'admin' && (
-        <Modal titulo={`Recambio de hoy · Hab. ${recambio.habitacion}`} onCerrar={() => setRecambio(null)}>
-          <RecambioExpress salida={recambio} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} onGuardar={guardarRecambio} onCerrar={() => setRecambio(null)} />
+          <AnotadaForm inicial={anotando === 'nueva' ? null : anotando} repetir={!!anotando?.repetir} ingresoInicial={hoyAR()} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cotizaciones={cotizaciones} onGuardar={guardarAnotada} alCancelar={() => setAnotando(null)} />
         </Modal>
       )}
 
       {haciendoCheckin && (
         <CobroLlegada a={haciendoCheckin} venta={venta} medios={estado?.medios_pago ?? []} apagado={estado?.activo === false} dueno={rol === 'admin'}
-          onIniciar={iniciarLlegada} onEditar={rol === 'admin' ? (a) => { setHaciendoCheckin(null); setAviso(''); setAnotando(a); } : null} onUnir={(a, e) => { setHaciendoCheckin(null); setUnificando(paraUnir(a, e)); return { ok: true }; }} onCerrar={() => setHaciendoCheckin(null)} />
+          onIniciar={iniciarLlegada} onEditar={(a) => { setHaciendoCheckin(null); setAviso(''); setAnotando(a); }} onUnir={(a, e) => { setHaciendoCheckin(null); setUnificando(paraUnir(a, e)); return { ok: true }; }} onCerrar={() => setHaciendoCheckin(null)} />
       )}
 
       {cargandoMano && rol === 'admin' && (
         <CheckinManual reserva={cargandoMano} medios={estado?.medios_pago ?? []} onGuardar={guardarManual} onCerrar={() => setCargandoMano(null)} />
-      )}
-
-      {limpiezaCheckin && (
-        <Modal titulo={`Confirmar limpieza · Hab. ${limpiezaCheckin.habitacion}`} onCerrar={limpiezaCheckin.confirmando ? () => {} : limpiezaCheckin.registrada ? () => setLimpiezaCheckin(null) : cancelarLimpiezaCheckin}>
-          {limpiezaCheckin.cargando ? <p className="ayuda" role="status">Verificando la salida más reciente…</p> : limpiezaCheckin.registrada ? (
-            <>
-              <p className="ed-ok" role="status">La limpieza quedó registrada con usuario y hora. El check-in todavía no se inició.</p>
-              <div className="btns modal-pie">
-                <button type="button" className="btn" onClick={reintentarCheckinTrasLimpieza}>Reintentar check-in</button>
-                <button type="button" className="btn claro" onClick={() => setLimpiezaCheckin(null)}>Volver sin iniciar</button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="aclara">El servidor bloqueó el check-in porque esta habitación tiene una salida registrada sin limpieza confirmada. Solo se registrará la limpieza; después vas a tener que reintentar el check-in. No se va a iniciar automáticamente.</p>
-              {limpiezaCheckin.error && <p className="ed-error" role="alert">{limpiezaCheckin.error}</p>}
-              <div className="btns modal-pie">
-                <button type="button" className="btn" onClick={confirmarLimpiezaCheckin} disabled={!limpiezaCheckin.estadiaId || limpiezaCheckin.confirmando}>
-                  {limpiezaCheckin.confirmando ? 'Registrando…' : 'Sí, ya está limpia'}
-                </button>
-                <button type="button" className="btn claro" onClick={cancelarLimpiezaCheckin} disabled={limpiezaCheckin.confirmando}>No, volver</button>
-              </div>
-            </>
-          )}
-        </Modal>
       )}
 
       {unificando && rol === 'admin' && (
@@ -969,15 +710,8 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
 
       {completando && rol === 'admin' && <CompletarSalida salida={completando} onGuardar={completarSalida} onCerrar={() => setCompletando(null)} />}
 
-        {extendiendo && (
-        <ExtenderEstadia salida={extendiendo} medios={estado?.medios_pago ?? []} clave={clave} dueno={rol === 'admin'} onGuardar={extenderEstadia} onGuardarMedia={guardarMediaJornada} onGuardarMediaNoche={guardarMediaJornadaNoche}
-          onCerrar={() => { setResolucionExtension(null); setExtendiendo(null); }} resolucion={resolucionExtension}
-          onResolverCampo={(campo, valor) => setResolucionExtension((x) => {
-            if (!x) return x;
-            const cambiaPayload = ['destino', 'motivo'].includes(campo) && x[campo] !== valor;
-            return { ...x, [campo]: valor, ...(cambiaPayload ? { solicitud: globalThis.crypto?.randomUUID?.() ?? null } : {}) };
-          })}
-          onResolverConfirmar={confirmarResolucionExtension} onResolverVolver={() => setResolucionExtension(null)} />
+      {extendiendo && (
+        <ExtenderEstadia salida={extendiendo} medios={estado?.medios_pago ?? []} onGuardar={extenderEstadia} onCerrar={() => setExtendiendo(null)} />
       )}
 
       {editandoMano && rol === 'admin' && <CheckinManual huesped={editandoMano} onGuardar={guardarManualEditar} onCerrar={() => setEditandoMano(null)} />}
@@ -986,7 +720,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
 
       {editandoReserva && (
         <Modal titulo={`Corregir la reserva de la ${editandoReserva.habitacion}`} onCerrar={() => setEditandoReserva(null)}>
-          <ReservaForm inicial={editandoReserva} medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={guardarReserva} onGuardarSoloHabitacion={guardarSoloHabitacion} texto="Guardar cambios" alCancelar={() => setEditandoReserva(null)} />
+          <ReservaForm inicial={editandoReserva} medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} onGuardar={guardarReserva} onGuardarSoloHabitacion={guardarSoloHabitacion} texto="Guardar cambios" alCancelar={() => setEditandoReserva(null)} />
         </Modal>
       )}
 
@@ -996,7 +730,6 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
           fila={editando}
           venceEn={editando.venceEn}
           medios={estado?.medios_pago ?? null}
-          permitirCorreccionReserva={rol === 'admin'}
           onGuardar={guardar}
           onCerrar={(guardado) => { setEditando(null); if (guardado) refrescar(); }}
         />

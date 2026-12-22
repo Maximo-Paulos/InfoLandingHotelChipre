@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { enfocarPrimerError } from './util.js';
-import { ahoraLocalAR, fechaHoraLocalARaISO, nocheOperativa } from './noches-operativas.js';
+import { ahoraLocalAR, fechaHoraLocalARaISO } from './noches-operativas.js';
 
 const MENSAJES = {
   habitacion: 'Escribí la habitación (hasta 12 letras o números).',
@@ -55,7 +55,7 @@ export const detalleTexto = (e) => [e.titular, e.categoria, nochesTexto(e.noches
 //     moneda, monto, sena, pago, fecha_sena, medio_pago } (ver cobro.js). Todo se puede corregir. No es una reserva que se corrige: no cambia los textos ni exige menos.
 //   monto = valor TOTAL de la habitación · pagoHotel = lo que pagó en el hotel (con seña es menos que el total; la seña es la diferencia)
 //   Un canal que no cobra (obra social) no pide monto: la reserva se guarda en 0 y se factura aparte.
-export default function ReservaForm({ inicial = null, prefill = null, medios, canales = [], categorias = [], onGuardar, onGuardarSoloHabitacion = null, texto = 'Guardar', alCancelar = null, llegadaRapida = false, cargarHabitaciones = null }) {
+export default function ReservaForm({ inicial = null, prefill = null, medios, canales = [], categorias = [], onGuardar, onGuardarSoloHabitacion = null, texto = 'Guardar', alCancelar = null, llegadaRapida = false }) {
   const id = useId();
   const opciones = inicial && inicial.medio_pago_id != null && !medios.some((m) => String(m.id) === String(inicial.medio_pago_id))
     ? [...medios, { id: inicial.medio_pago_id, nombre: inicial.medio_pago ? `${inicial.medio_pago} (ya no se ofrece)` : 'Medio de pago guardado (no disponible)' }]
@@ -80,8 +80,6 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
     canal: String(inicial?.canal_id ?? pf?.canal_id ?? (canales.find((c) => c.base) ?? canales[0])?.id ?? '')
   }));
   const [llegadaReal, setLlegadaReal] = useState(() => (llegadaRapida ? ahoraLocalAR() : ''));
-  const [habitacionesOpciones, setHabitacionesOpciones] = useState(null);
-  const [buscandoHabitaciones, setBuscandoHabitaciones] = useState(false);
   const canalElegido = opcionesCanal.find((c) => String(c.id) === v.canal);
   const cobra = canalElegido ? canalElegido.cobra !== false : true;
   // La categoría es obligatoria (mientras haya alguna en la lista), salvo al corregir una reserva vieja que nunca la tuvo.
@@ -108,19 +106,6 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
     </div>
   );
   const p = (k, extra = {}) => ({ id: `${id}-${k}`, value: v[k], onChange: cambia(k), disabled: enviando, 'aria-invalid': errores[k] ? 'true' : undefined, autoComplete: 'off', ...extra });
-  const isoLlegadaReal = llegadaRapida ? fechaHoraLocalARaISO(llegadaReal) : null;
-  // An existing stay's payment date is not necessarily its operational night.
-  // Use the server-recorded night for availability; legacy rows fall back to the
-  // linked annotated arrival, then the form date only when neither is known.
-  const fechaParaHabitacion = llegadaRapida ? (isoLlegadaReal ? nocheOperativa(isoLlegadaReal) : '') : (inicial?.noche_operativa || inicial?.fecha_ingreso || v.fecha);
-  const habitacionSeleccionada = habitacionesOpciones?.find((h) => normalizarHabitacionFormulario(h.habitacion) === normalizarHabitacionFormulario(v.habitacion));
-  useEffect(() => {
-    let vigente=true;
-    if(!cargarHabitaciones||!fechaParaHabitacion||!/^\d{1,3}$/.test(v.noches)||Number(v.noches)<1||Number(v.noches)>365){setHabitacionesOpciones(null);setBuscandoHabitaciones(false);return()=>{vigente=false}};
-    setBuscandoHabitaciones(true);
-    cargarHabitaciones(fechaParaHabitacion,Number(v.noches),null,llegadaRapida?false:true,inicial?.estadia_id??inicial?.id??null).then(r=>{if(vigente)setHabitacionesOpciones(r?.ok?r.habitaciones:[])}).catch(()=>{if(vigente)setHabitacionesOpciones([])}).finally(()=>{if(vigente)setBuscandoHabitaciones(false)});
-    return()=>{vigente=false};
-  },[cargarHabitaciones,fechaParaHabitacion,v.noches,inicial?.id,inicial?.estadia_id,llegadaRapida]);
   // Una fila de fichas para elegir una opción (categoría, canal, medio de pago).
   const fichas = (k, etq, lista, error, extra = null) => (
     <div className={`campo${error ? ' error' : ''}`}>
@@ -155,7 +140,6 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
     if (!v.fecha) err.fecha_cobro = MENSAJES.fecha_cobro;
     if (cobra && !opciones.some((m) => String(m.id) === v.medio_pago)) err.medio_pago = MENSAJES.medio_pago;
     if (Object.keys(err).length) { setErrores(err); setAviso('Revisá los campos marcados en rojo.'); enfocarPrimerError(form.current); return; }
-    if (habitacionSeleccionada?.estado === 'falta_limpiar' && !window.confirm(`La Hab. ${hab} todavía falta limpiar. Podés guardar la reserva, pero no se podrá hacer el check-in ni entregar la habitación hasta que limpieza la marque como lista. ¿Querés continuar?`)) return;
     setEnviando(true);
     setAviso('');
     try {
@@ -206,13 +190,8 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
 
   return (
     <form onSubmit={enviar} noValidate ref={form} className="reserva-form">
-      {campo('habitacion', 'Habitación', cargarHabitaciones ? <select {...p('habitacion')} required>
-        <option value="">{buscandoHabitaciones ? 'Buscando disponibilidad…' : 'Elegí una habitación'}</option>
-        {(habitacionesOpciones||[]).map(h=><option key={h.id} value={h.habitacion} disabled={!h.disponible}>
-          Hab. {h.habitacion}{h.categoria_referencia?` · ${h.categoria_referencia}`:''}{h.disponible?(h.estado==='falta_limpiar'?' · Falta limpiar antes del check-in':h.estado==='ocupada'?' · Ocupada hoy, libre para esas fechas':' · Disponible'):` · ${h.motivo==='reserva_conflicto'?'Se cruza con una reserva':h.motivo==='mantenimiento'?'Bloqueada por mantenimiento':'No disponible'}`}
-        </option>)}
-      </select> : <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107', autoFocus: !inicial && !prefill, enterKeyHint: 'next' })} />)}
-      {opcionesCat.length > 0 && fichas('categoria', 'Categoría comercial vendida', opcionesCat, errores.categoria)}
+      {campo('habitacion', 'Habitación', <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107', autoFocus: !inicial && !prefill, enterKeyHint: 'next' })} />)}
+      {opcionesCat.length > 0 && fichas('categoria', 'Categoría de la habitación', opcionesCat, errores.categoria)}
       {campo('noches', 'Cantidad de noches', <input {...p('noches', { inputMode: 'numeric', maxLength: 3, placeholder: 'Ej. 4' })} />, 'Cuántas noches se queda. Con eso se calcula lo que sale cada noche.')}
       {campo('huespedes', 'Cantidad de huéspedes', <input {...p('huespedes', { inputMode: 'numeric', maxLength: 2, placeholder: 'Ej. 3' })} />, inicial ? 'Cuántas personas van a hacer el check-in en esta habitación.' : 'Cuántas personas van a hacer el check-in en esta habitación. La reserva queda abierta hasta que entren todos, así pueden llegar a distinta hora.')}
       {llegadaRapida && campo('llegada_real', 'Llegada real (hora de Buenos Aires)', <input id={`${id}-llegada_real`} type="datetime-local" value={llegadaReal} max={ahoraLocalAR()} onChange={(e) => { setLlegadaReal(e.target.value); setErrores((x) => ({ ...x, llegada_real: undefined })); }} />, 'Empieza con la hora actual. Si el huésped llegó antes de que cargaras la reserva, ajustala aquí. Se guarda aparte del alta y del cobro.')}

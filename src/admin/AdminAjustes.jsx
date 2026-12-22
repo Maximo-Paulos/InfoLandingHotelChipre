@@ -9,7 +9,6 @@ import PanelAvisos from './PanelAvisos.jsx';
 import PanelCatalogo from './PanelCatalogo.jsx';
 import PanelMediosPago from './PanelMediosPago.jsx';
 import { LoginAdmin, useSesionAdmin } from './sesionAdmin.jsx';
-import { actorAuditoria } from './actorAuditoria.js';
 
 // Ajustes: lo que se toca de vez en cuando (el check-in, los medios de pago, la conexión con Drive, los celulares con sesión y el historial).
 // Antes estaba al final de la lista de huéspedes; ahora tiene su propia pantalla, dentro de «Más».
@@ -81,7 +80,7 @@ function Historial({ clave }) {
         <ul className="historial">
           {registros.map((r) => (
             <li key={r.id}>
-              <b>{fechaHora(r.en)}</b> · {actorAuditoria(r)} {ACCIONES[r.accion] ?? r.accion}
+              <b>{fechaHora(r.en)}</b> · {r.detalle?.alias && r.accion !== 'usuario_creado' && r.accion !== 'usuario_editado' ? `${r.detalle.alias} (${r.quien === 'admin' ? 'dueño' : 'recepción'})` : r.quien === 'admin' ? 'Dueño' : 'Recepción'} {ACCIONES[r.accion] ?? r.accion}
               {r.checkin_id ? ` (huésped n.º ${r.checkin_id})` : ''}
               {r.detalle?.alias && (r.accion === 'usuario_creado' || r.accion === 'usuario_editado') ? `: ${r.detalle.antes && r.detalle.antes !== r.detalle.alias ? `${r.detalle.antes} → ` : ''}${r.detalle.alias}` : ''}
               {r.detalle?.campos?.length && (r.accion === 'editar' || r.accion === 'estadia_editar' || r.accion === 'checkin_manual_editar') ? `: ${r.detalle.campos.map((c) => CAMPOS[c] ?? c).join(', ')}` : ''}

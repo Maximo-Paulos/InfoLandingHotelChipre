@@ -63,7 +63,7 @@ export default function CobroLlegada({ a, venta, medios, apagado = false, dueno 
     setAviso('');
     try {
       const res = await onIniciar(r);
-      if (vivo.current && !res.ok && !res.requiereLimpieza) setAviso(res.mensaje || 'No se pudo hacer el check-in.');
+      if (vivo.current && !res.ok) setAviso(res.mensaje || 'No se pudo hacer el check-in.');
     } catch {
       if (vivo.current) setAviso('No se pudo conectar. Revisá tu conexión e intentá de nuevo.');
     } finally {
