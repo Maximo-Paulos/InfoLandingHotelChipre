@@ -37,9 +37,10 @@ try {
     return id;
   };
   const ids = {};
-  for (const hab of ['701','702','703','704','705']) ids[hab] = await habitacion(hab, hab==='704' ? f.obra : f.directo);
+  for (const hab of ['701','702','703','704','705','706']) ids[hab] = await habitacion(hab, hab==='704' ? f.obra : f.directo);
   await backend.sql(`insert into private.reservas_anotadas (cargado_por,titular,fecha_ingreso,noches,habitacion,categoria_id,canal_id,huespedes_esperados,precio_efectivo)
-    values ('Fixture','Entrada sintética',$1,1,'705',$2,$3,1,100000)`,[f.hoy,f.doble,f.directo]);
+    values ('Fixture','Entrada sintética',$1,1,'705',$2,$3,1,100000),
+      ('Fixture','Entrada sintética',$1,1,'706',$2,$3,1,100000)`,[f.hoy,f.doble,f.directo]);
 
   execFileSync('npx', ['vite','build','--outDir',dist,'--emptyOutDir'],{
     stdio:'inherit', env:{...process.env,VITE_SUPABASE_URL:backend.url,VITE_SUPABASE_KEY:'local-key'}
@@ -73,11 +74,11 @@ try {
     await modal.waitFor();
     return modal;
   };
-  const enviar = async (modal,label,rpc,{ok=true}={})=>{
+  const enviar = async (modal,label,rpc,{ok=true,puedeSerTrigger=false}={})=>{
     const respuesta=page.waitForResponse(r=>r.url().endsWith('/rpc/'+rpc));
     await boton(modal,label).click();
     const datos=await (await respuesta).json();
-    assert.equal(datos.ok,ok,JSON.stringify(datos));
+    if (!puedeSerTrigger || datos.code !== 'P0001') assert.equal(datos.ok,ok,JSON.stringify(datos));
     if(ok) await modal.waitFor({state:'detached'});
     return datos;
   };
@@ -153,6 +154,20 @@ try {
   assert.equal((await caja(ids['705'])).length,0);
   assert.equal((await backend.sql('select habilitado from private.inventario_config where id=1'))[0].habilitado,false);
   console.log('OK conflicto próximo explícito, permisos y piloto de inventario apagado');
+
+  const corta=await media('706','ARS','15000','13:00');
+  await enviar(corta,'Anotar media jornada','recepcion_media_jornada');
+  await card('706').getByText(/13:00/).first().waitFor();
+  const ampliacion=await abrir('706');
+  await ampliacion.getByLabel('Tarifa de la noche completa (ARS)').fill('40000');
+  const cruceNoche=await enviar(ampliacion,'Pasar a noche completa','recepcion_media_jornada_noche',{ok:false,puedeSerTrigger:true});
+  assert.equal(cruceNoche.error ?? cruceNoche.message,'jornada_reserva_conflicto');
+  assert.match(await ampliacion.getByRole('alert').innerText(),/se superpone/);
+  const [vigente]=await backend.sql(`select count(*)::int cantidad, max(salida_hora)::text hora
+    from private.estadia_extensiones where estadia_id=$1 and anulada_en is null and reemplazada_en is null`,[ids['706']]);
+  assert.deepEqual(vigente,{cantidad:1,hora:'13:00:00'});
+  await boton(ampliacion,'Cancelar').click();
+  console.log('OK conversión rechazada por la llegada a las 14:00, media jornada anterior intacta');
 
   const owner = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'es-AR'});
   await owner.route(/fonts[.]g(oogleapis|static)[.]com|translate[.]google/,r=>r.abort());

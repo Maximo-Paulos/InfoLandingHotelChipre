@@ -22,11 +22,20 @@ export function textoError(e) {
   return 'No se pudo conectar con la base de datos. Revisá tu conexión.';
 }
 
+// Errores de horario que pueden devolver los triggers además de las RPC.
+const RPC_EXTENSION = new Set(['recepcion_estadia_extender_moneda', 'recepcion_media_jornada', 'recepcion_media_jornada_noche']);
+const ERRORES_HORARIO = new Set(['jornada_reserva_conflicto', 'jornada_fecha_desconocida']);
 export async function rpc(nombre, cuerpo) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${nombre}`, {
     method: 'POST', headers: cabeceras, body: JSON.stringify(cuerpo), cache: 'no-store', signal: AbortSignal.timeout(TOPE_MS)
   });
   if (!r.ok) {
+    if (RPC_EXTENSION.has(nombre)) {
+      const rechazo = await r.json().catch(() => null);
+      if (rechazo?.code === 'P0001' && ERRORES_HORARIO.has(rechazo.message)) {
+        return { ok: false, error: rechazo.message };
+      }
+    }
     const error = new Error(`HTTP ${r.status}`);
     error.name = 'RpcHttpError';
     error.status = r.status;
