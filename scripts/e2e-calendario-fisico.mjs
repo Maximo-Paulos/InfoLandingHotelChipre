@@ -59,7 +59,7 @@ try {
   const canal = (await sql1(back, "select id from private.catalogo where tipo='canal' and nombre='Directo' limit 1")).id;
   const categoria = (await sql1(back, "select id from private.catalogo where tipo='categoria' and nombre='Doble' limit 1")).id;
 
-  const fechas=await sql1(back,`select d::text hoy,(d+1)::text manana,(d+2)::text pasado,(d+3)::text siguiente
+  const fechas=await sql1(back,`select d::text hoy,(d+1)::text manana,(d+2)::text pasado,(d+3)::text siguiente,(d+4)::text posterior
     from (select (now() at time zone 'America/Argentina/Buenos_Aires')::date d) q`);
   await back.exec(`insert into private.habitaciones_fisicas(habitacion,categoria_referencia_id)
     select n::text,${Number(categoria)} from generate_series(1,37) n;
@@ -254,8 +254,6 @@ try {
     await recep.close();
     const page2=page;
     await back.exec("insert into private.habitaciones_fisicas(habitacion) values ('601'),('602'),('603'),('604'),('605')");
-    const fechas = await sql1(back, `select d::text hoy,(d+1)::text manana,(d+2)::text pasado,(d+3)::text siguiente,(d+4)::text posterior
-      from (select (now() at time zone 'America/Argentina/Buenos_Aires')::date d) q`);
     const ids = {};
     for (const hab of ['601', '602', '603', '604', '605']) ids[hab] = (await sql1(back,
       'select id from private.habitaciones_fisicas where habitacion=$1',[hab])).id;
