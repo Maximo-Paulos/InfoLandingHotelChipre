@@ -1,0 +1,74 @@
+name: Media jornada independiente
+on:
+  pull_request:
+    paths:
+      - 'src/checkin/**'
+      - 'scripts/*media-jornada*'
+      - '.github/workflows/media-jornada.yml'
+      - 'supabase/migrations/**'
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-media-jornada.mjs
+  movil:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        motor: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install --with-deps ${{ matrix.motor }}
+      - run: node scripts/e2e-media-jornada.mjs
+        env:
+          MOTOR: ${{ matrix.motor }}
+  postgres:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        major: [16, 17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.major }}
+        env:
+          POSTGRES_PASSWORD: synthetic
+          POSTGRES_DB: media_jornada_qa
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: synthetic
+      PGDATABASE: media_jornada_qa
+      PGOPTIONS: -c client_min_messages=warning
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar el esquema en la base efímera
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -q -c 'create role anon; create role authenticated; create schema extensions; create extension pgcrypto with schema extensions; grant usage on schema extensions to anon,authenticated;'
+          for archivo in supabase/schema.sql supabase/checkin.sql supabase/estadias.sql; do
+            psql -X -v ON_ERROR_STOP=1 -q -f "$archivo"
+          done
+          migraciones="$(grep -hoE 'supabase/migrations/[0-9]+_[A-Za-z0-9_]+\.sql' scripts/backend-local.mjs scripts/media-jornada-esquema.mjs)"
+          while read -r archivo; do
+            psql -X -v ON_ERROR_STOP=1 -q -f "$archivo"
+          done <<< "$migraciones"
+      - name: Probar tarifa, caja, conversión y permisos en PostgreSQL
+        run: psql -X -v ON_ERROR_STOP=1 -q -f scripts/test-media-jornada-postgres16.sql

@@ -6,7 +6,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaReabrir, adminExtensionAnular, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaReabrir, adminExtensionAnular, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionMediaJornada, recepcionMediaJornadaNoche, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -402,6 +402,24 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     setVersion((v) => v + 1);
     return { ok: true };
   };
+  const guardarMediaJornada = async ({ hora, monto, moneda, nota }) => {
+    const r = await recepcionMediaJornada(clave, extendiendo.id, hora, monto, moneda, nota);
+    if (!r.ok) return { ok: false, mensaje: textoCodigo(r.error) };
+    setAviso(`Hab. ${extendiendo.habitacion}: media jornada hasta las ${r.salida_hora.slice(0, 5)}.`);
+    setExtendiendo(null);
+    setVersion(v => v + 1);
+    return { ok: true };
+  };
+
+  const convertirMediaJornada = async ({ id, precio, moneda, nota }) => {
+    const r = await recepcionMediaJornadaNoche(clave, id, precio, moneda, nota);
+    if (!r.ok) return { ok: false, mensaje: textoCodigo(r.error) };
+    setAviso(`Hab. ${extendiendo.habitacion}: noche completa hasta las 10:00.${Number(r.diferencia_pendiente) > 0 ? ` Falta cobrar ${plata(r.diferencia_pendiente, r.moneda)}.` : ''}`);
+    setExtendiendo(null);
+    setVersion(v => v + 1);
+    return { ok: true };
+  };
+
   // El servidor decide si es alta o corrección y aplica la ventana de 10 minutos con su reloj.
   const marcarSalida = async (s, salio) => {
     setTrabajando(s.id);
@@ -452,7 +470,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       if (['no_existe', 'reserva_anulada', 'reserva_vencida', 'extension_sin_cobro'].includes(res.error)) { setCobrando(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); }
       return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     }
-    const moneda = cobrando.salida.moneda;
+    const moneda = cobrando.extension.moneda ?? cobrando.salida.moneda;
     setCobrando(null);
     setError('');
     setAviso(`Listo: se registró el cobro de ${plata(monto, moneda)}${Number(res.saldo) > 0 ? `. Falta cobrar ${plata(res.saldo, moneda)} de esa extensión.` : '. La extensión quedó cobrada.'}`);
@@ -711,7 +729,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       {completando && rol === 'admin' && <CompletarSalida salida={completando} onGuardar={completarSalida} onCerrar={() => setCompletando(null)} />}
 
       {extendiendo && (
-        <ExtenderEstadia salida={extendiendo} medios={estado?.medios_pago ?? []} onGuardar={extenderEstadia} onCerrar={() => setExtendiendo(null)} />
+        <ExtenderEstadia salida={extendiendo} medios={estado?.medios_pago ?? []} clave={clave} onGuardar={extenderEstadia} onGuardarMedia={guardarMediaJornada} onConvertirMedia={convertirMediaJornada} onCerrar={() => setExtendiendo(null)} />
       )}
 
       {editandoMano && rol === 'admin' && <CheckinManual huesped={editandoMano} onGuardar={guardarManualEditar} onCerrar={() => setEditandoMano(null)} />}
