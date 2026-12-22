@@ -132,6 +132,8 @@ try {
     const n=await enviar(cambiar,'Pasar a noche completa','recepcion_media_jornada_noche');
     assert.equal(Number(n.diferencia_pendiente),Number(saldo));
     assert.equal((await caja(ids[hab])).length,1);
+    // La conversión mueve la tarjeta al grupo de salidas de mañana.
+    await page.getByRole('tab',{name:/^Mañana/}).click();
     await card(hab).getByText(/10:00/).first().waitFor();
     await cobrar(hab,moneda,saldo);
     const movimientos=await caja(ids[hab]);
@@ -140,6 +142,7 @@ try {
       from private.estadias where id=$1`,[ids[hab]]);
     assert.deepEqual(s,{monto:100000,pago_hotel:100000,noches:1,salida:f.manana});
     console.log('OK',moneda,'tarifa propia, cobro separado, conversión, crédito y caja');
+    await page.getByRole('tab',{name:/^Hoy/}).click();
   }
   const aparte=await media('704');
   await enviar(aparte,'Anotar media jornada','recepcion_media_jornada');
