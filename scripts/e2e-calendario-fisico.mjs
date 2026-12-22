@@ -208,6 +208,49 @@ try {
     await page.getByText(/Hab. 11: limpieza confirmada/).waitFor();
     comprobar(await estado(11).inputValue()==='lista' && (await sql1(back,'select count(*)::int n from private.habitaciones_limpiezas where estadia_id=$1',[reserva.id])).n===1,
       'Ya limpié la habitación registra la evidencia una vez y deja Libre');
+    const respaldo=()=>sql1(back,`select row_to_json(e)::text reserva,row_to_json(l)::text limpieza,private.calendario_estado(e.calendario_habitacion_id) estado
+      from private.estadias e join private.habitaciones_limpiezas l on l.estadia_id=e.id where e.id=$1`,[reserva.id]);
+    const antesHist=await respaldo();
+    const corregir=p_clave=>back.llamar('admin_reserva_habitacion_historica_corregir',
+      {p_clave,p_id:reserva.id,p_habitacion:'12',p_motivo:'Planilla histórica de prueba'});
+    await back.sql("insert into private.usuarios(alias,rol,hash_clave) values ('Segundo dueño','admin',extensions.crypt($1,extensions.gen_salt('bf')))",['dueno-sintetico-2026']);
+    comprobar(!(await corregir(CLAVE_RECEPCION)).ok && (await corregir('dueno-sintetico-2026')).ok
+      && JSON.stringify(antesHist)===JSON.stringify(await respaldo()),'solo Dueño corrige el histórico sin mover pagos, salida, habitación o limpieza');
+    const alta=(hab,fecha=hoy,id=null)=>back.llamar('recepcion_anotada_guardar',{
+      p_clave:CLAVE_RECEPCION,p_id:id,p_titular:'Fixture',p_ingreso:fecha,p_habitacion:hab,p_noches:1,
+      p_categoria:categoria,p_canal:canal,p_huespedes:1,p_efectivo:5000,p_transferencia:null,p_usd:null,p_sena:0,p_fecha_sena:null,p_nota:null});
+    const esperaError=async(fn,esperado)=>{
+      try { const r=await fn(); return r.error===esperado; } catch(e) { return e.message===esperado; }
+    };
+    comprobar(await esperaError(()=>alta('3',fechas.siguiente),'inventario_fuera_servicio')
+      && await esperaError(()=>alta('5',fechas.manana),'inventario_reserva_conflicto')
+      && await esperaError(()=>alta('888',fechas.manana),'inventario_habitacion_desconocida'),
+      'RPC rechaza bloqueada, superposición y habitación ajena al padrón');
+    const a12=await alta('12');
+    if(!a12.ok) throw Error('No se pudo crear anotada: '+JSON.stringify(a12));
+    const a12id=(await sql1(back,"select id from private.reservas_anotadas where habitacion='12'")).id;
+    comprobar(await esperaError(()=>alta('1',hoy,a12id),'sin_permiso'),'Recepción carece de edición arbitraria');
+    const iniciar=p_habitacion=>back.llamar('recepcion_llegada_iniciar',{p_clave:CLAVE_RECEPCION,p_id:a12id,p_habitacion,p_monto:5000,
+      p_moneda:'ARS',p_medio_pago:2,p_fecha:hoy,p_pago_hotel:5000,p_fecha_sena:null,p_noches:1,p_canal:canal,p_categoria:categoria,p_huespedes:1});
+    comprobar(await esperaError(()=>iniciar('1'),'inventario_habitacion_invalida'),'iniciar una llegada no cambia por detrás el cuarto elegido');
+    const llegada=await iniciar('12');
+    if(!llegada.ok) throw Error('Llegada no iniciada: '+JSON.stringify(llegada));
+    const vinculada=await sql1(back,`select e.id,e.calendario_habitacion_id=a.calendario_habitacion_id misma,
+      private.calendario_conflicto(e.calendario_habitacion_id,$2::date,$2::date+1,e.id,null,false) sin_duplicar
+      from private.reservas_anotadas a join private.estadias e on e.id=a.estadia_id where a.id=$1`,[a12id,hoy]);
+    comprobar(vinculada.misma && vinculada.sin_duplicar==='ok','anotada → estadía en la misma habitación sin doble stock');
+    const token12=await back.llamar('checkin_canjear',{p_codigo:(await sql1(back,'select codigo from private.codigos_usuario where estadia_id=$1',[vinculada.id])).codigo});
+    const ingresar12=()=>back.llamar('checkin_enviar',{...registroFixture,p_token:token12.token});
+    const cambiar12=p_estado=>back.llamar('admin_inventario_tablero_estado_guardar',{p_clave:CLAVE_ADMIN,
+      p_habitacion_id:12,p_estado,p_motivo:'Control de ingreso de prueba'});
+    await cambiar12('falta_limpiar');
+    comprobar(await esperaError(ingresar12,'inventario_limpieza_pendiente'),'limpieza posterior al código impide el ingreso real');
+    await cambiar12('lista');
+    comprobar((await ingresar12()).ok,'mismo código válido después de limpiar');
+    const extender=()=>back.llamar('recepcion_estadia_extender_moneda',{p_clave:CLAVE_RECEPCION,p_id:vinculada.id,p_noches:1,
+      p_monto:5000,p_medio_pago:2,p_nota:null,p_cobertura:'cobro',p_cobrar:true,p_cobrado_en:null,p_moneda:'ARS'});
+    comprobar((await extender()).ok && (await alta('12',fechas.pasado)).ok && await esperaError(extender,'inventario_reserva_conflicto'),
+      'extensión real ocupa otra noche y detiene el cruce siguiente con una futura sin moverla');
     await recep.close();
     const page2=page;
     await back.exec("insert into private.habitaciones_fisicas(habitacion) values ('601'),('602'),('603'),('604'),('605')");
