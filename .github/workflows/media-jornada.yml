@@ -66,8 +66,9 @@ jobs:
           for archivo in supabase/schema.sql supabase/checkin.sql supabase/estadias.sql; do
             psql -X -v ON_ERROR_STOP=1 -q -f "$archivo"
           done
+          migraciones="$(grep -hoE 'supabase/migrations/[0-9]+_[A-Za-z0-9_]+\.sql' scripts/backend-local.mjs scripts/media-jornada-esquema.mjs)"
           while read -r archivo; do
             psql -X -v ON_ERROR_STOP=1 -q -f "$archivo"
-          done < <(rg --threads 1 -o 'supabase/migrations/[0-9]+_[A-Za-z0-9_]+\.sql' scripts/backend-local.mjs scripts/media-jornada-esquema.mjs --no-filename)
+          done <<< "$migraciones"
       - name: Probar tarifa, caja, conversión y permisos en PostgreSQL
         run: psql -X -v ON_ERROR_STOP=1 -q -f scripts/test-media-jornada-postgres16.sql

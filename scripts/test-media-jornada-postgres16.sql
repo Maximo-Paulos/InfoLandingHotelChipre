@@ -14,7 +14,6 @@ declare
   reception_key text:='qa-reception-only-2026';
   today_ar date:=(now() at time zone 'America/Argentina/Buenos_Aires')::date;
   arrival_yesterday timestamptz:=(((now() at time zone 'America/Argentina/Buenos_Aires')::date-1)+time '14:00') at time zone 'America/Argentina/Buenos_Aires';
-  arrival_now timestamptz:=now();
   channel_id int; channel_os_id int; category_id int; stay_id bigint; os_stay_id bigint; half_id bigint; night_id bigint; os_half_id bigint;
   r json; original numeric; paid numeric; out_date date; out_time time;
 begin
@@ -41,7 +40,7 @@ begin
   if coalesce((r->>'ok')::boolean,false) is not true or r->>'salida_hora'<>'16:00:00' then raise exception 'PG16: media jornada falló: %',r->>'error'; end if;
   half_id:=(r->>'id')::bigint;
   begin
-    perform public.recepcion_reserva_nueva(reception_key,'801',100000,'ARS',2,today_ar,100000,null,1,channel_id,category_id,1,arrival_now);
+    perform public.recepcion_anotada_guardar(reception_key,null,'Entrada QA',today_ar,'801',1,category_id,channel_id,1,100000,null,null,0,null,null);
     raise exception 'PG16: el conflicto de una tercera reserva fue aceptado';
   exception when raise_exception then
     if sqlerrm<>'jornada_reserva_conflicto' then raise; end if;
@@ -64,9 +63,6 @@ begin
     or (select sum(monto) from private.estadia_cobros where estadia_id=stay_id)<>40000 then
     raise exception 'Caja debe tener sólo $10.000 y $30.000';
   end if;
-  r:=public.admin_extension_anular(owner_key,night_id,true);
-  -- Deshacer una noche cobrada puede exigir revisar el cobro por separado. La
-  -- restauración sin cobros de la noche se verifica en la regresión PGlite.
   if not private.media_jornada_upgrade_vigente(today_ar,today_ar+time '16:00')
     or not private.media_jornada_upgrade_vigente(today_ar,today_ar+1+time '09:59:59')
     or private.media_jornada_upgrade_vigente(today_ar,today_ar+1+time '10:00') then
@@ -87,6 +83,17 @@ begin
     or (select count(*) from private.estadia_cobros where estadia_id=os_stay_id)<>0 then
     raise exception 'PG16: el upgrade de obra social creó un cobro o no es factura aparte';
   end if;
-  raise notice 'QA PostgreSQL 16: OK (flag off, colisión, 16:00, upgrade hasta 10:00, pago diferenciado y obra social sin cobro)';
+  r:=public.recepcion_reserva_nueva(reception_key,'803',100000,'ARS',2,today_ar,100000,null,1,channel_id,category_id,1,arrival_yesterday);
+  if r->>'ok' is distinct from 'true' then raise exception 'No se creó la estadía de conflicto %',r; end if;
+  stay_id:=(r->>'id')::bigint;
+  insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values(3,'{}','{}','803',stay_id);
+  r:=public.recepcion_anotada_guardar(reception_key,null,'Entrada QA',today_ar,'803',1,category_id,channel_id,1,100000,null,null,0,null,null);
+  if r->>'ok' is distinct from 'true' then raise exception 'La salida de las 10 no se cruza con entrada a las 14 %',r; end if;
+  r:=public.recepcion_media_jornada(reception_key,stay_id,'16:00',25,'USD','conflicto');
+  if r->>'error' is distinct from 'jornada_reserva_conflicto'
+    or exists(select from private.estadia_extensiones where estadia_id=stay_id) then
+    raise exception 'Una entrada anterior debe impedir extender a las 16 sin dejar una extensión: %',r;
+  end if;
+  raise notice 'QA PostgreSQL: OK (flag off, colisión, 16:00, upgrade hasta 10:00, pago diferenciado y obra social sin cobro)';
 end $$;
 rollback;
