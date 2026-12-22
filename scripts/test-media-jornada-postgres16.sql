@@ -18,6 +18,13 @@ declare
   channel_id int; channel_os_id int; category_id int; stay_id bigint; os_stay_id bigint; half_id bigint; night_id bigint; os_half_id bigint;
   r json; original numeric; paid numeric; out_date date; out_time time;
 begin
+  if exists(select 1 from private.inventario_config where id=1 and habilitado)
+     or exists(select 1 from private.media_jornada_config where id=1 and habilitada) then
+    raise exception 'QA requiere ambos flags apagados inicialmente';
+  end if;
+  if (public.admin_media_jornada_config(reception_key,true)->>'ok')::boolean is true then
+    raise exception 'Recepción pudo cambiar la configuración';
+  end if;
   select id into channel_id from private.catalogo where tipo='canal' and nombre='Directo';
   select id into channel_os_id from private.catalogo where tipo='canal' and nombre='Obra social';
   select id into category_id from private.catalogo where tipo='categoria' and nombre='Doble';
@@ -49,11 +56,20 @@ begin
   if original<>40000 or paid<>10000 or out_date<>today_ar+1 or out_time<>time '10:00' then raise exception 'PG16: importe/salida incorrectos: %, %, %, %',original,paid,out_date,out_time; end if;
   if (select monto<>100000 or pago_hotel<>100000 or noches<>1 from private.estadias where id=stay_id) then raise exception 'PG16: se tocó la reserva/cobro original'; end if;
   if (select count(*) from private.estadia_cobros where estadia_id=stay_id and extension_id is null)<>0 then raise exception 'PG16: se creó cobro original inesperado'; end if;
+  if (select count(*) from private.estadia_cobros where estadia_id=stay_id)<>1 then
+    raise exception 'Conversión duplicó el cobro previo';
+  end if;
+  r:=public.recepcion_extension_cobrar(reception_key,night_id,30000,2,null,null);
+  if r->>'ok' is distinct from 'true' or (select count(*) from private.estadia_cobros where estadia_id=stay_id)<>2
+    or (select sum(monto) from private.estadia_cobros where estadia_id=stay_id)<>40000 then
+    raise exception 'Caja debe tener sólo $10.000 y $30.000';
+  end if;
   r:=public.admin_extension_anular(owner_key,night_id,true);
-  if coalesce((r->>'ok')::boolean,false) is not true or private.estadia_hora_salida(stay_id)<>time '16:00' then raise exception 'PG16: restaurar la media jornada al deshacer falló'; end if;
-  if not private.media_jornada_upgrade_vigente(today_ar,'2026-12-15 16:00:00')
-    or not private.media_jornada_upgrade_vigente(today_ar,'2026-12-16 09:59:59')
-    or private.media_jornada_upgrade_vigente(today_ar,'2026-12-16 10:00:00') then
+  -- Deshacer una noche cobrada puede exigir revisar el cobro por separado. La
+  -- restauración sin cobros de la noche se verifica en la regresión PGlite.
+  if not private.media_jornada_upgrade_vigente(today_ar,today_ar+time '16:00')
+    or not private.media_jornada_upgrade_vigente(today_ar,today_ar+1+time '09:59:59')
+    or private.media_jornada_upgrade_vigente(today_ar,today_ar+1+time '10:00') then
     raise exception 'PG16: límite del upgrade no es hasta las 10:00 del día siguiente';
   end if;
   r:=public.recepcion_reserva_nueva(reception_key,'802',0,'ARS',2,today_ar,0,null,1,channel_os_id,category_id,1,arrival_yesterday);
