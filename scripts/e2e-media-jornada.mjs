@@ -133,7 +133,7 @@ try {
     assert.equal(Number(n.diferencia_pendiente),Number(saldo));
     assert.equal((await caja(ids[hab])).length,1);
     // La conversión mueve la tarjeta al grupo de salidas de mañana.
-    await page.getByRole('tab',{name:/^Mañana/}).click();
+    await page.getByRole('tab',{name:/^Próximas/}).click();
     await card(hab).getByText(/10:00/).first().waitFor();
     await cobrar(hab,moneda,saldo);
     const movimientos=await caja(ids[hab]);
@@ -176,7 +176,7 @@ try {
   await owner.route(/fonts[.]g(oogleapis|static)[.]com|translate[.]google/,r=>r.abort());
   const pantallaDueno = await owner.newPage();
   await entrar(pantallaDueno,CLAVE_ADMIN);
-  await pantallaDueno.getByRole('tab',{name:/Mañana/}).click();
+  await pantallaDueno.getByRole('tab',{name:/^Próximas/}).click();
   const tarjetaDueno = pantallaDueno.locator('.sal-card').filter({has:pantallaDueno.getByText('Hab. 703',{exact:true})});
   await tarjetaDueno.locator('details summary').click();
   await boton(tarjetaDueno,'Anular cobro').first().waitFor();
