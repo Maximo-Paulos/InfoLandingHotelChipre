@@ -78,7 +78,7 @@ console.log('\n== 1. La migración (base de hoy + supabase/sesiones.sql)');
 
 // ---------------------------------------------------------------- Parte 2: las funciones, como las usa la guía
 console.log('\n== 2. La clave se canjea por un código de dispositivo');
-const back = await iniciarBackend({ puerto: 0 });
+const back = await iniciarBackend({ puerto: 54398 });
 await back.sql(`update private.checkin_config set activo = true where id = 1`);
 await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
 let ipN = 10;

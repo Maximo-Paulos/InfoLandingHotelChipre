@@ -110,8 +110,7 @@ ok(cbs[0].detalle.registrado_en && cbs[1].detalle.nota === 'una parte en efectiv
 const ci = de(c, 'cierre_admin')[0];
 ok(ci.en && ci.actor && /Cierre administrativo/.test(ci.etiqueta) && /no es la salida/.test(ci.etiqueta), 'el cierre administrativo del registro de huéspedes dice que NO es la salida');
 const sa = de(c, 'salida')[0];
-// Las llamadas sintéticas pueden ocurrir en el mismo milisegundo; distinguir por evento/campo, no exigir timestamps artificialmente distintos.
-ok(sa.tipo === 'salida' && sa.en && sa.actor && /Salida efectiva/.test(sa.etiqueta) && ci.tipo === 'cierre_admin' && ci.en && ci.actor && sa !== ci, 'la salida efectiva es otro evento, con su hora y quién la marcó');
+ok(sa.en && sa.actor && /Salida efectiva/.test(sa.etiqueta) && sa.en !== ci.en, 'la salida efectiva es otro evento, con su hora y quién la marcó');
 const rea = de(c, 'reapertura')[0];
 ok(rea && rea.en && rea.actor, `la reapertura figura con su hora y quién la hizo (${rea?.actor}), tomado del registro de movimientos`);
 const conHora = c.eventos.filter((e) => e.en);
@@ -119,7 +118,7 @@ ok(conHora.every((e, i) => i === 0 || new Date(e.en) >= new Date(conHora[i - 1].
 ok(c.eventos.every((e) => e.fecha !== undefined && e.actor !== undefined && e.etiqueta && e.tipo), 'todo evento trae tipo, etiqueta, fecha, hora y actor (null si no consta, nunca inventado)');
 const fila = c.reserva;
 ok(dia(fila.llegada_prevista) === AR(-3) && hhmmAR(fila.alta) === '15:00' && hhmmAR(fila.ingreso_real) === '15:40' && fila.ingreso_a_mano && fila.salio_en && fila.cerrada_en && fila.estado === 'salio' && fila.registro === 'cerrado', 'la fila de la reserva trae cada fecha por separado: llegada prevista, alta, ingreso real, ingreso a mano, salida y cierre; estado «salió» y registro «cerrado»');
-ok(fila.salio_en && fila.cerrada_en && dia(fila.salida) === AR(4), 'cierre del registro y salida efectiva son campos distintos aunque sus marcas de tiempo coincidan; la salida prevista es la del día 10 de la estadía contando la extensión');
+ok(fila.salio_en !== fila.cerrada_en && dia(fila.salida) === AR(4), 'cierre del registro y salida efectiva son cosas distintas; la salida prevista es la del día 10 de la estadía contando la extensión');
 // Recepción
 const cr = await crono('e', eRico, rec);
 ok(cr.ok === true && !tipos(cr).includes('eliminada') && !tipos(cr).includes('huesped_quitado') && tipos(cr).includes('ingreso_a_mano') && tipos(cr).includes('cobro_extension'), 'recepción ve la cronología de lo que ve (con cobros y la marca de cargado a mano)');
