@@ -126,3 +126,52 @@ end;
 $fixture$;
 SQL
 echo 'OK: ingreso bloqueado durante el período y después del fin anticipado hasta limpiar'
+
+# #51 is already populated. Preserve it while introducing the physical calendar.
+sql -q -f supabase/migrations/20261225010000_calendario_fisico.sql
+sql -q <<'SQL'
+insert into private.habitaciones_fisicas(habitacion,estado_operativo,estado_desde,estado_por)
+values ('81','lista',now(),'QA'),('82','fuera_servicio',now(),'QA');
+SQL
+new_stay="insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa)
+values ('81',1000,'ARS',2,$dated_date,'Fixture',1000,1,2,1,$dated_date)"
+PGAPPNAME=qa_hotfix_writer sql -q <<SQL &
+begin;
+$new_stay;
+select pg_sleep(3);
+commit;
+SQL
+writer=$!
+wait_activity
+if output="$(sql -c "$new_stay" 2>&1)"; then echo 'Dos altas tomaron la misma habitación'; exit 1; fi
+wait "$writer"
+[[ "$output" == *inventario_reserva_conflicto* ]] || { echo "$output"; exit 1; }
+expect "$(sql -c "select count(*) from private.estadias where habitacion='81' and calendario_habitacion_id is not null")" 1 'sólo una de dos altas simultáneas conserva las noches'
+sql -q <<'SQL'
+do $calendar$
+declare
+  h bigint:=(select id from private.habitaciones_fisicas where habitacion='81');
+  e bigint:=(select id from private.estadias where habitacion='81');
+  d date:=(now() at time zone 'America/Argentina/Buenos_Aires')::date;
+  r json;
+begin
+  if private.calendario_estado(h)<>'lista' then raise exception 'un código no entrega el cuarto'; end if;
+  insert into private.checkins(grupo,datos,consentimiento,habitacion,estadia_id) values (99991,'{}','{}','81',e);
+  if private.calendario_estado(h)<>'ocupada' then raise exception 'falta ingreso'; end if;
+  if private.calendario_conflicto(h,d+2,d+4,null,null,false)<>'ok' then raise exception 'no admite futuro'; end if;
+  if private.calendario_conflicto(h,d+2,d+4,null,null,true)='ok' then raise exception 'permite segundo ingreso'; end if;
+  if private.calendario_conflicto((select id from private.habitaciones_fisicas where habitacion='82'),d+5,d+6,null,null,false)<>'fuera_servicio' then raise exception 'permite asignar una bloqueada'; end if;
+  update private.estadias set salio_en=now() where id=e;
+  if private.calendario_estado(h)<>'falta_limpiar' then raise exception 'falta limpieza'; end if;
+  if private.calendario_conflicto(h,d+1,d+2,null,null,false)<>'ok' then raise exception 'limpieza bloqueó una reserva futura'; end if;
+  begin
+    insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,noche_operativa)
+      values ('81',1000,'ARS',2,d,'Fixture',1000,1,2,1,d);
+    raise exception 'entró sin limpiar';
+  exception when raise_exception then if sqlerrm<>'inventario_limpieza_pendiente' then raise; end if; end;
+  r:=public.admin_inventario_tablero_estado_guardar('admin-test-123',h,'lista','Ya limpié la habitación');
+  if r->>'ok' is distinct from 'true' or private.calendario_estado(h)<>'lista' then raise exception 'limpieza fallida %',r; end if;
+end;
+$calendar$;
+SQL
+echo 'OK: entrega, reserva futura, salida, limpieza y bloqueo físico con piloto apagado'
