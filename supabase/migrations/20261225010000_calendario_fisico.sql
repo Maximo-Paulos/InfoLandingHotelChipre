@@ -299,6 +299,8 @@ begin
     update private.inventario_ocupaciones_fechadas set terminada_en=now(),version=version+1
       where id=anterior.id returning * into nuevo;
   elsif p_accion='limpiar' then
+    if exists(select from private.estadias e where e.id=anterior.reserva_preparada_id and e.salio_en is null and e.anulada_en is null) then
+      return json_build_object('ok',false,'error','inventario_ocupacion_reserva_conservar'); end if;
     if anterior.terminada_en is null and now()<private.inventario_ocupacion_fin(anterior.hasta) then
       return json_build_object('ok',false,'error','inventario_ocupacion_no_vencida');
     end if;
@@ -515,6 +517,7 @@ begin
       'anterior',h.estado_operativo,'nuevo',p_estado,'motivo',btrim(p_motivo),'por',v_alias));
   return json_build_object('ok',true,'id',h.id,'estado',p_estado,'limpieza_registrada',v_limpieza_registrada);
 end;
+$$;
 
 create or replace function public.admin_inventario_tablero_config_guardar(
   p_clave text,p_cambios jsonb
@@ -706,4 +709,25 @@ $$;
 revoke all on function public.admin_inventario_tablero_config_guardar_checkins(text,jsonb) from public;
 grant execute on function public.admin_inventario_tablero_config_guardar_checkins(text,jsonb) to anon,authenticated;
 
+create or replace function public.admin_inventario_ocupaciones_fechadas(p_clave text)
+returns json language plpgsql security definer set search_path='' as $lectura$
+declare auth text;
+begin
+  auth:=private.comprobar_clave(p_clave);
+  if auth<>'ok' then return json_build_object('ok',false,'error',auth); end if;
+  if coalesce(private.actor(p_clave)->>'rol','')<>'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
+  return json_build_object('ok',true,'hoy',(now() at time zone 'America/Argentina/Buenos_Aires')::date,
+    'ocupaciones',(select coalesce(json_agg(json_build_object(
+      'id',o.id,'habitacion_id',o.habitacion_id,'desde',o.desde,'hasta',o.hasta,'version',o.version,
+      'reserva_preparada_id',(select e.id from private.estadias e where e.id=o.reserva_preparada_id and e.anulada_en is null),
+      'terminada_en',o.terminada_en,
+      'checkin_preparado',(select min(c.id) from private.checkins_activos c where c.estadia_id=o.reserva_preparada_id),
+      'reserva_preparada_abierta',exists(select 1 from private.estadias e
+        where e.id=o.reserva_preparada_id and e.anulada_en is null and e.salio_en is null),
+      'estado',case when o.terminada_en is not null then 'falta_limpiar'
+        else private.inventario_ocupacion_estado(o.desde,o.hasta,now()) end
+    ) order by o.desde,o.id),'[]'::json) from private.inventario_ocupaciones_fechadas o
+    where o.estadia_id is null and o.limpiada_en is null and o.anulada_en is null));
+end;
+$lectura$;
 commit;
