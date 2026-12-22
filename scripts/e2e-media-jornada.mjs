@@ -39,7 +39,7 @@ try {
   const ids = {};
   for (const hab of ['701','702','703','704','705']) ids[hab] = await habitacion(hab, hab==='704' ? f.obra : f.directo);
   await backend.sql(`insert into private.reservas_anotadas (cargado_por,titular,fecha_ingreso,noches,habitacion,categoria_id,canal_id,huespedes_esperados,precio_efectivo)
-    values ('Fixture','Entrada sintética',$1,1,'705',$2,$3,1,100000)`,[f.hoy,f.doble]);
+    values ('Fixture','Entrada sintética',$1,1,'705',$2,$3,1,100000)`,[f.hoy,f.doble,f.directo]);
 
   execFileSync('npx', ['vite','build','--outDir',dist,'--emptyOutDir'],{
     stdio:'inherit', env:{...process.env,VITE_SUPABASE_URL:backend.url,VITE_SUPABASE_KEY:'local-key'}
@@ -60,9 +60,12 @@ try {
   page.setDefaultTimeout(12000);
   const boton = (d,name) => d.getByRole('button',{name,exact:true});
   const card = hab => page.locator('.sal-card').filter({has:page.getByText('Hab. '+hab,{exact:true})});
-  await page.goto(origen+'/#/recepcion/salidas');
-  await page.locator('input[name=clave]').fill(CLAVE_RECEPCION);
-  await boton(page,'Entrar').click();
+  const entrar = async (pantalla, clave) => {
+    await pantalla.goto(origen+'/#/recepcion/salidas');
+    await pantalla.locator('input[name=clave]').fill(clave);
+    await boton(pantalla,'Entrar').click();
+  };
+  await entrar(page,CLAVE_RECEPCION);
 
   const abrir = async hab => {
     await boton(card(hab),'Extender estadía').click();
@@ -106,6 +109,7 @@ try {
     const c = card(hab);
     const detalles=c.locator('details.sal-ext');
     if (await detalles.getAttribute('open')===null) await detalles.locator('summary').click();
+    assert.equal(await boton(c,'Anular cobro').count(),0);
     await boton(c,'Registrar cobro').click();
     const modal=page.getByRole('dialog',{name:`Cobrar la extensión · Hab. ${hab}`});
     await modal.getByLabel('Cuánto se cobra ahora ('+moneda+')').fill(monto);
@@ -149,6 +153,17 @@ try {
   assert.equal((await caja(ids['705'])).length,0);
   assert.equal((await backend.sql('select habilitado from private.inventario_config where id=1'))[0].habilitado,false);
   console.log('OK conflicto próximo explícito, permisos y piloto de inventario apagado');
+
+  const owner = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'es-AR'});
+  await owner.route(/fonts[.]g(oogleapis|static)[.]com|translate[.]google/,r=>r.abort());
+  const pantallaDueno = await owner.newPage();
+  await entrar(pantallaDueno,CLAVE_ADMIN);
+  await pantallaDueno.getByRole('tab',{name:/Mañana/}).click();
+  const tarjetaDueno = pantallaDueno.locator('.sal-card').filter({has:pantallaDueno.getByText('Hab. 703',{exact:true})});
+  await tarjetaDueno.locator('details summary').click();
+  await boton(tarjetaDueno,'Anular cobro').first().waitFor();
+  console.log('OK Dueño conserva acceso al control de cobros en Salidas');
+  await owner.close();
 } finally {
   await browser?.close();
   if(server) await new Promise(r=>server.close(r));
