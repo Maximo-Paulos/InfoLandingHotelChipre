@@ -118,10 +118,11 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
                 {ext.map((x) => (
                   <li key={x.id} className={x.anulada ? 'deshecha' : ''}>
                     <span>
-                      <b>+{nochesTexto(x.noches)}</b>{` · ${COBERTURA[x.cobertura] ?? x.cobertura}`}
+                      <b>{x.tipo === 'media_jornada' ? `Media jornada hasta las ${String(x.salida_hora).slice(0, 5)}` : `+${nochesTexto(x.noches)}`}</b>{` · ${COBERTURA[x.cobertura] ?? x.cobertura}`}
                       {x.cobertura === 'cobro' && ` · ${plata(x.monto, x.moneda ?? s.moneda)}${Number(x.noches) > 1 ? ` (${plata(x.precio_noche, x.moneda ?? s.moneda)} por noche)` : ''}`}
                       <small>{` · salía ${fechaCorta(String(x.salida_anterior).slice(0, 10))}, ahora ${fechaCorta(String(x.salida_nueva).slice(0, 10))} · ${x.por ?? 'quién: sin dato'}, ${fechaHora(x.creado)}${x.nota ? ` · «${x.nota}»` : ''}`}</small>
-                      {x.cobertura === 'cobro' && !x.anulada && <small className={`sal-estado-cobro ${x.estado_cobro}`}>{` · ${ESTADO_COBRO[x.estado_cobro]}${x.estado_cobro === 'parcial' || x.estado_cobro === 'pendiente' ? `: falta ${plata(x.saldo, x.moneda ?? s.moneda)}` : ''}`}</small>}
+                      {x.cobertura === 'cobro' && !x.anulada && !x.reemplazada && <small className={`sal-estado-cobro ${x.estado_cobro}`}>{` · ${ESTADO_COBRO[x.estado_cobro]}${x.estado_cobro === 'parcial' || x.estado_cobro === 'pendiente' ? `: falta ${plata(x.saldo, x.moneda ?? s.moneda)}` : ''}`}</small>}
+                      {x.reemplazada && <small> · Convertida a noche completa.</small>}
                       {x.anulada && <small className="sal-deshecha"> · DESHECHA{x.anulada_por ? ` por ${x.anulada_por}` : ''}</small>}
                     </span>
                     {(x.cobros ?? []).length > 0 && (
@@ -133,14 +134,14 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
                               <small>{` · ${fechaHora(c.cobrado_en)} · ${c.por ?? 'quién: sin dato'}${c.nota ? ` · «${c.nota}»` : ''}`}</small>
                               {c.anulado && <small className="sal-deshecha"> · ANULADO{c.anulado_por ? ` por ${c.anulado_por}` : ''}</small>}
                             </span>
-                            {dueno && !x.anulada && <button type="button" className="btn mini claro" onClick={() => onAnularCobro(c, s, !c.anulado)} disabled={ocupado}>{c.anulado ? 'Volver a poner' : 'Anular cobro'}</button>}
+                            {dueno && !x.anulada && !x.reemplazada && <button type="button" className="btn mini claro" onClick={() => onAnularCobro(c, s, !c.anulado)} disabled={ocupado}>{c.anulado ? 'Volver a poner' : 'Anular cobro'}</button>}
                           </li>
                         ))}
                       </ul>
                     )}
                     <span className="sal-ext-acciones">
-                      {!x.anulada && x.cobertura === 'cobro' && Number(x.saldo) > 0 && <button type="button" className="btn mini" onClick={() => onCobrar(s, x)} disabled={ocupado}>Registrar cobro</button>}
-                      {dueno && <button type="button" className="btn mini claro" onClick={() => onDeshacer(x, s, !x.anulada)} disabled={ocupado}>{x.anulada ? 'Volver a poner' : 'Deshacer extensión'}</button>}
+                      {!x.anulada && !x.reemplazada && x.cobertura === 'cobro' && Number(x.saldo) > 0 && <button type="button" className="btn mini" onClick={() => onCobrar(s, x)} disabled={ocupado}>Registrar cobro</button>}
+                      {dueno && !x.reemplazada && <button type="button" className="btn mini claro" onClick={() => onDeshacer(x, s, !x.anulada)} disabled={ocupado}>{x.anulada ? 'Volver a poner' : 'Deshacer extensión'}</button>}
                     </span>
                   </li>
                 ))}
