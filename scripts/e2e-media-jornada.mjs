@@ -104,7 +104,7 @@ try {
     }
     return modal;
   }
-  const caja = id=>backend.sql(`select monto::text,moneda,medio_pago_id from private.estadia_cobros where estadia_id=$1 and anulada_en is null order by id`,[id]);
+  const caja = id=>backend.sql(`select monto::text,moneda,medio_pago_id from private.estadia_cobros where estadia_id=$1 and anulado_en is null order by id`,[id]);
   async function cobrar(hab,moneda,monto) {
     const c = card(hab);
     const detalles=c.locator('details.sal-ext');
