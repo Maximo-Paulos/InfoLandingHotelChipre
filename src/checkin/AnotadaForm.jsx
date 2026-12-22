@@ -54,11 +54,11 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
       setHabitacionesOpciones(null); setBuscandoHabitaciones(false); return () => { vigente = false; };
     }
     setBuscandoHabitaciones(true);
-    cargarHabitaciones(v.ingreso, Number(v.noches), inicial?.id ?? null).then(r => {
+    cargarHabitaciones(v.ingreso, Number(v.noches), repetir ? null : inicial?.id ?? null).then(r => {
       if (vigente) setHabitacionesOpciones(r?.ok ? r.habitaciones : []);
     }).catch(() => { if (vigente) setHabitacionesOpciones([]); }).finally(() => { if (vigente) setBuscandoHabitaciones(false); });
     return () => { vigente = false; };
-  }, [cargarHabitaciones, v.ingreso, v.noches, inicial?.id]);
+  }, [cargarHabitaciones, v.ingreso, v.noches, inicial?.id, repetir]);
   const habitacionSeleccionada = habitacionesOpciones?.find((h) => String(h.habitacion).replace(/\s+/g, ' ').trim().toLocaleUpperCase('es-AR') === v.habitacion.replace(/\s+/g, ' ').trim().toLocaleUpperCase('es-AR'));
   const campo = (k, etq, control, ayuda) => (
     <div className={`campo${errores[k] ? ' error' : ''}`}>
@@ -108,6 +108,9 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
       if (se == null || (ef != null && ef > 0 && se > Math.min(ef, tr ?? ef))) err.sena = MENSAJES.sena;
     }
     if (v.nota.length > 500) err.nota = MENSAJES.nota;
+    if (cargarHabitaciones && (buscandoHabitaciones || !habitacionSeleccionada?.disponible)) {
+      err.habitacion = 'Elegí una habitación disponible para esas noches.';
+    }
     if (Object.keys(err).length) { setErrores(err); setAviso('Revisá los campos marcados en rojo.'); enfocarPrimerError(form.current); return; }
     if (habitacionSeleccionada?.estado === 'falta_limpiar' && !window.confirm(`La Hab. ${hab} todavía falta limpiar. Podés anotar la reserva, pero no se podrá hacer el check-in ni entregar la habitación hasta que limpieza la marque como lista. ¿Querés continuar?`)) return;
     setEnviando(true);
@@ -132,17 +135,17 @@ export default function AnotadaForm({ inicial = null, repetir = false, ingresoIn
     <form onSubmit={enviar} noValidate ref={form} className="reserva-form">
       {campo('titular', 'A nombre de', <input {...p('titular', { maxLength: 60, placeholder: 'Ej. Juan Pérez', autoFocus: !inicial || repetir })} />, 'La persona que hizo la reserva: así la identifica recepción.')}
       {campo('ingreso', 'Fecha de ingreso', <input {...p('ingreso', { type: 'date', readOnly: ingresoFijo })} />)}
+      {campo('noches', 'Cantidad de noches', <input {...p('noches', { inputMode: 'numeric', maxLength: 3, placeholder: 'Ej. 4' })} />)}
       <div className="fila-monto">
         {campo('habitacion', 'Habitación', cargarHabitaciones ? <select {...p('habitacion')} required>
-          <option value="">{buscandoHabitaciones ? 'Buscando disponibilidad…' : 'Elegí una habitación'}</option>
+          <option value="">{buscandoHabitaciones ? 'Buscando disponibilidad…' : !habitacionesOpciones ? 'Primero indicá las noches' : 'Elegí una habitación'}</option>
           {(habitacionesOpciones || []).map(h => <option key={h.id} value={h.habitacion} disabled={!h.disponible}>
-            Hab. {h.habitacion}{h.categoria_referencia ? ` · ${h.categoria_referencia}` : ''}{h.disponible ? (h.estado === 'falta_limpiar' ? ' · Falta limpiar antes del check-in' : h.estado === 'ocupada' ? ' · Ocupada hoy, libre para esas fechas' : ' · Disponible') : ` · ${h.motivo === 'reserva_conflicto' ? 'Se cruza con una reserva' : h.motivo === 'mantenimiento' ? 'Bloqueada por mantenimiento' : 'No disponible'}`}
+            Hab. {h.habitacion}{h.categoria_referencia ? ` · ${h.categoria_referencia}` : ''}{h.disponible ? (h.estado === 'falta_limpiar' ? ' · Falta limpiar antes del check-in' : h.estado === 'ocupada' ? ' · Ocupada hoy, libre para esas fechas' : ' · Disponible') : ` · ${h.motivo === 'reserva_conflicto' ? 'Se cruza con una reserva' : ({fuera_servicio:'Bloqueada',ocupada_por_fechas:'Ocupada por fechas',estado_desconocido:'Por verificar',limpieza_pendiente:'En limpieza',estado_no_disponible:'Ocupada',mantenimiento:'Bloqueada por mantenimiento'})[h.motivo] || 'No disponible'}`}
           </option>)}
         </select> : <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107', readOnly: habitacionFija })} />)}
         {campo('huespedes', 'Huéspedes', <input {...p('huespedes', { inputMode: 'numeric', maxLength: 2, placeholder: 'Ej. 3' })} />)}
       </div>
       {opcionesCat.length > 0 && fichas('categoria', 'Categoría comercial vendida', opcionesCat, errores.categoria)}
-      {campo('noches', 'Cantidad de noches', <input {...p('noches', { inputMode: 'numeric', maxLength: 3, placeholder: 'Ej. 4' })} />)}
       {opcionesCanal.length > 1 && fichas('canal', 'Canal de venta', opcionesCanal, errores.canal)}
       {cobra ? (
         <>

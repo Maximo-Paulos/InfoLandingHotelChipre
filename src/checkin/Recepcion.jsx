@@ -102,6 +102,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const [resolucionExtension, setResolucionExtension] = useState(null);
   const [editandoMano, setEditandoMano] = useState(null); // un huésped cargado a mano al que el dueño le completa los datos
   const [fotos, setFotos] = useState(null);
+  const [calendario, setCalendario] = useState(false);
   const [inventarioActivo, setInventarioActivo] = useState(false);
   const [version, setVersion] = useState(0); // sube cuando algo cambia (se anotó, se hizo un check-in): la lista de próximas reservas se vuelve a pedir
   const ahora = useAhora(250);
@@ -112,10 +113,14 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   useEffect(() => {
     let viva=true;
     operacionesHabitaciones(clave).then(r=>{if(viva&&r?.ok)setInventarioActivo(Boolean(r.habilitado));}).catch(()=>{});
+    // El padrón por fechas es independiente de recambio, alertas y piloto.
+    inventarioSelectorHabitaciones(clave,hoyAR(),1).then(r => {
+      if (viva && r?.ok) setCalendario(r.calendario === true);
+    }).catch(() => {});
     return()=>{viva=false};
   },[clave]);
-  const cargarOpcionesHabitacion=useCallback((fecha,noches,excluirAnotada=null,reservaFutura=true,excluirEstadia=null)=>inventarioActivo
-    ?inventarioSelectorHabitaciones(clave,fecha,noches,excluirAnotada,excluirEstadia,reservaFutura):Promise.resolve(null),[clave,inventarioActivo]);
+  const cargarOpcionesHabitacion=useCallback((fecha,noches,excluirAnotada=null,reservaFutura=true,excluirEstadia=null)=>(inventarioActivo || calendario)
+    ?inventarioSelectorHabitaciones(clave,fecha,noches,excluirAnotada,excluirEstadia,reservaFutura):Promise.resolve(null),[clave,inventarioActivo,calendario]);
 
   useEffect(() => {
     if (!abrirRapida || estado?.activo == null) return;
@@ -189,6 +194,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   // Antes de abrir una reserva nueva (rápida, o anotada a nombre de alguien) se mira si esa habitación ya tiene una reserva anotada esperando: puede ser la misma persona y quedaría duplicada.
   // Se avisa una vez; si es otra persona, a la segunda vez se crea igual.
   const avisoDuplicada = (habitacion) => {
+    if (calendario) return null;
     const h = String(habitacion ?? '').trim().toLowerCase();
     if (!h || duplicadaAvisada.current === h) return null;
     const a = (estado?.llegadas ?? []).find((x) => String(x.habitacion).trim().toLowerCase() === h && x.estado === 'anotada');
@@ -208,7 +214,9 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     const nueva = anotando === 'nueva' || !!anotando?.repetir;
     if (!nueva && rol !== 'admin') return { ok: false, mensaje: 'Solo un dueño puede corregir reservas.' };
     if (nueva) { const dup = avisoDuplicada(r.habitacion); if (dup) return { ok: false, mensaje: dup }; }
-    const res = await recepcionAnotadaGuardar(clave, nueva ? null : anotando.id, r);
+    let res;
+    try { res = await recepcionAnotadaGuardar(clave, nueva ? null : anotando.id, r); }
+    catch (e) { if (e.codigo) return { ok:false, mensaje:textoCodigo(e.codigo) }; throw e; }
     if (!res.ok) {
       if (['anotada_ya_empezo', 'anotada_cancelada', 'llegada_fuera_de_fecha', 'no_existe'].includes(res.error)) { setAnotando(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); await refrescar(); }
       return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
@@ -329,7 +337,9 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const abrirReserva = async (r) => {
     const dup = avisoDuplicada(r.habitacion);
     if (dup) return { ok: false, mensaje: dup };
-    const res = await recepcionReservaNueva(clave, r);
+    let res;
+    try { res = await recepcionReservaNueva(clave, r); }
+    catch (e) { if (e.codigo) return { ok:false, mensaje:textoCodigo(e.codigo) }; throw e; }
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     setRapida(false);
     setVersion((v) => v + 1);
@@ -909,13 +919,13 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       {rapida && (
         <Modal titulo="Reserva rápida (sin nombre)" onCerrar={() => setRapida(false)}>
           <p className="aclara">Cargá la habitación, las noches, los huéspedes y lo que se cobró. Recién ahí aparece el código. Los huéspedes entran de a uno y la reserva queda abierta hasta que estén todos.</p>
-          <ReservaForm medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={abrirReserva} texto="Generar códigos" llegadaRapida alCancelar={() => setRapida(false)} />
+          <ReservaForm medios={estado?.medios_pago ?? []} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cargarHabitaciones={inventarioActivo || calendario ? cargarOpcionesHabitacion : null} onGuardar={abrirReserva} texto="Generar códigos" llegadaRapida alCancelar={() => setRapida(false)} />
         </Modal>
       )}
 
       {anotando && (
         <Modal titulo={anotando === 'nueva' ? 'Anotar una reserva' : anotando.repetir ? 'Repetir la reserva' : `Reserva de ${anotando.titular}`} onCerrar={() => setAnotando(null)}>
-          <AnotadaForm inicial={anotando === 'nueva' ? null : anotando} repetir={!!anotando?.repetir} ingresoInicial={hoyAR()} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cotizaciones={cotizaciones} cargarHabitaciones={inventarioActivo ? cargarOpcionesHabitacion : null} onGuardar={guardarAnotada} alCancelar={() => setAnotando(null)} />
+          <AnotadaForm inicial={anotando === 'nueva' ? null : anotando} repetir={!!anotando?.repetir} ingresoInicial={hoyAR()} canales={estado?.canales ?? []} categorias={estado?.categorias ?? []} cotizaciones={cotizaciones} cargarHabitaciones={inventarioActivo || calendario ? cargarOpcionesHabitacion : null} onGuardar={guardarAnotada} alCancelar={() => setAnotando(null)} />
         </Modal>
       )}
 

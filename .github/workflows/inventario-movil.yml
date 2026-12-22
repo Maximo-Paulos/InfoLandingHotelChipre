@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'src/admin/Inventario.jsx'
+      - 'src/checkin/**'
+      - 'scripts/e2e-calendario-fisico.mjs'
       - 'src/checkin/checkinApi.js'
       - 'scripts/e2e-inventario-tablero.mjs'
       - 'supabase/migrations/**'
@@ -21,15 +23,18 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium
-      - run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/e2e-inventario-tablero.mjs
+      - run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/e2e-calendario-fisico.mjs
       - uses: actions/checkout@v4
         with:
-          ref: 134e5661c039b952084b87621c2d7febe90cbfd4
+          ref: a47f79e465d24751d20c172a445c6013a3bedef4
           path: frontend-anterior
           persist-credentials: false
       - run: npm ci --no-audit --no-fund
         working-directory: frontend-anterior
-      - name: Verificar el frontend anterior contra la base ya migrada sin períodos
+      - name: Verificar también los 44 casos originales de #51 sobre su base original
+        working-directory: frontend-anterior
+        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/e2e-inventario-tablero.mjs
+      - name: Verificar el frontend anterior contra la base ya migrada con datos #51
         env:
           INVENTARIO_FRONTEND_ANTERIOR: ${{ github.workspace }}/frontend-anterior
-        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/e2e-inventario-tablero.mjs
+        run: CHROMIUM="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/e2e-calendario-fisico.mjs

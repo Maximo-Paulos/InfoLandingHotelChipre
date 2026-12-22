@@ -154,6 +154,9 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
     if (cobra && v.sena && v.fecha_sena && v.fecha && v.fecha_sena > v.fecha) err.fecha_sena = MENSAJES.fecha_sena;
     if (!v.fecha) err.fecha_cobro = MENSAJES.fecha_cobro;
     if (cobra && !opciones.some((m) => String(m.id) === v.medio_pago)) err.medio_pago = MENSAJES.medio_pago;
+    if (cargarHabitaciones && (buscandoHabitaciones || !habitacionSeleccionada?.disponible)) {
+      err.habitacion = 'Elegí una habitación disponible para esas noches.';
+    }
     if (Object.keys(err).length) { setErrores(err); setAviso('Revisá los campos marcados en rojo.'); enfocarPrimerError(form.current); return; }
     if (habitacionSeleccionada?.estado === 'falta_limpiar' && !window.confirm(`La Hab. ${hab} todavía falta limpiar. Podés guardar la reserva, pero no se podrá hacer el check-in ni entregar la habitación hasta que limpieza la marque como lista. ¿Querés continuar?`)) return;
     setEnviando(true);
@@ -206,14 +209,14 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
 
   return (
     <form onSubmit={enviar} noValidate ref={form} className="reserva-form">
+      {campo('noches', 'Cantidad de noches', <input {...p('noches', { inputMode: 'numeric', maxLength: 3, placeholder: 'Ej. 4' })} />, 'Cuántas noches se queda. Con eso se calcula lo que sale cada noche.')}
       {campo('habitacion', 'Habitación', cargarHabitaciones ? <select {...p('habitacion')} required>
-        <option value="">{buscandoHabitaciones ? 'Buscando disponibilidad…' : 'Elegí una habitación'}</option>
+        <option value="">{buscandoHabitaciones ? 'Buscando disponibilidad…' : !habitacionesOpciones ? 'Primero indicá las noches' : 'Elegí una habitación'}</option>
         {(habitacionesOpciones||[]).map(h=><option key={h.id} value={h.habitacion} disabled={!h.disponible}>
-          Hab. {h.habitacion}{h.categoria_referencia?` · ${h.categoria_referencia}`:''}{h.disponible?(h.estado==='falta_limpiar'?' · Falta limpiar antes del check-in':h.estado==='ocupada'?' · Ocupada hoy, libre para esas fechas':' · Disponible'):` · ${h.motivo==='reserva_conflicto'?'Se cruza con una reserva':h.motivo==='mantenimiento'?'Bloqueada por mantenimiento':'No disponible'}`}
+          Hab. {h.habitacion}{h.categoria_referencia?` · ${h.categoria_referencia}`:''}{h.disponible?(h.estado==='falta_limpiar'?' · Falta limpiar antes del check-in':h.estado==='ocupada'?' · Ocupada hoy, libre para esas fechas':' · Disponible'):` · ${h.motivo==='reserva_conflicto'?'Se cruza con una reserva':({fuera_servicio:'Bloqueada',ocupada_por_fechas:'Ocupada por fechas',estado_desconocido:'Por verificar',limpieza_pendiente:'En limpieza',estado_no_disponible:'Ocupada',mantenimiento:'Bloqueada por mantenimiento'})[h.motivo] || 'No disponible'}`}
         </option>)}
       </select> : <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107', autoFocus: !inicial && !prefill, enterKeyHint: 'next' })} />)}
       {opcionesCat.length > 0 && fichas('categoria', 'Categoría comercial vendida', opcionesCat, errores.categoria)}
-      {campo('noches', 'Cantidad de noches', <input {...p('noches', { inputMode: 'numeric', maxLength: 3, placeholder: 'Ej. 4' })} />, 'Cuántas noches se queda. Con eso se calcula lo que sale cada noche.')}
       {campo('huespedes', 'Cantidad de huéspedes', <input {...p('huespedes', { inputMode: 'numeric', maxLength: 2, placeholder: 'Ej. 3' })} />, inicial ? 'Cuántas personas van a hacer el check-in en esta habitación.' : 'Cuántas personas van a hacer el check-in en esta habitación. La reserva queda abierta hasta que entren todos, así pueden llegar a distinta hora.')}
       {llegadaRapida && campo('llegada_real', 'Llegada real (hora de Buenos Aires)', <input id={`${id}-llegada_real`} type="datetime-local" value={llegadaReal} max={ahoraLocalAR()} onChange={(e) => { setLlegadaReal(e.target.value); setErrores((x) => ({ ...x, llegada_real: undefined })); }} />, 'Empieza con la hora actual. Si el huésped llegó antes de que cargaras la reserva, ajustala aquí. Se guarda aparte del alta y del cobro.')}
       {opcionesCanal.length > 1 && fichas('canal', 'Canal de venta', opcionesCanal, errores.canal)}
