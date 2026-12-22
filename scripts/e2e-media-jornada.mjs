@@ -155,6 +155,8 @@ try {
   assert.equal(r.error,'jornada_reserva_conflicto');
   assert.match(await conflicto.getByRole('alert').innerText(),/se superpone/);
   assert.equal((await caja(ids['705'])).length,0);
+  await boton(conflicto,'Cancelar').click();
+  await conflicto.waitFor({state:'detached'});
   assert.equal((await backend.sql('select habilitado from private.inventario_config where id=1'))[0].habilitado,false);
   console.log('OK conflicto próximo explícito, permisos y piloto de inventario apagado');
 
