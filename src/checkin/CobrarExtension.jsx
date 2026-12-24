@@ -46,12 +46,12 @@ export default function CobrarExtension({ salida: s, extension: x, medios = [], 
   return (
     <Modal titulo={`Cobrar la extensión · Hab. ${s.habitacion}`} onCerrar={onCerrar}>
       <p className="ext-reserva">
-        {x.tipo === 'media_jornada' ? <b>Media jornada hasta las {String(x.salida_hora).slice(0, 5)}</b> : <>Extensión de <b>{x.noches} {Number(x.noches) === 1 ? 'noche' : 'noches'}</b></>} (sale {diaTexto(x.salida_nueva)}): {plata(x.monto, moneda)} · cobrado {plata(x.cobrado, moneda)} · <b>falta cobrar {plata(saldo, moneda)}</b>
+        Extensión de <b>{x.noches} {Number(x.noches) === 1 ? 'noche' : 'noches'}</b> (sale {diaTexto(x.salida_nueva)}): {plata(x.monto, moneda)} · cobrado {plata(x.cobrado, moneda)} · <b>falta cobrar {plata(saldo, moneda)}</b>
       </p>
       <div className={`campo${campos.includes('monto') ? ' error' : ''}`}>
         <label htmlFor="cob-monto">Cuánto se cobra ahora ({moneda})</label>
         <input id="cob-monto" type="text" inputMode="decimal" autoComplete="off" value={monto} onChange={(e) => { setMonto(e.target.value); setAviso(''); setCampos([]); }} />
-        <p className="ayuda">{m != null && m > saldo + 0.005 ? `No puede ser más de lo que falta (${plata(saldo, moneda)}).` : m != null && m < saldo ? `Queda un saldo de ${plata(saldo - m, moneda)} para cobrar después.` : 'Se cobra todo lo que falta.'}</p>
+        <p className="ayuda">{m != null && m > saldo + 0.005 ? `No puede ser más de lo que falta (${plata(saldo, s.moneda)}).` : m != null && m < saldo ? `Queda un saldo de ${plata(saldo - m, s.moneda)} para cobrar después.` : 'Se cobra todo lo que falta.'}</p>
       </div>
       <div className={`campo${campos.includes('medio_pago') ? ' error' : ''}`}>
         <label htmlFor="cob-medio">Cómo pagó</label>

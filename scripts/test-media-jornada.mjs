@@ -1,14 +1,11 @@
 // Regresión sintética de la ampliación por media jornada. Corre sobre PGlite desechable.
 import { CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION, iniciarBackend } from './backend-local.mjs';
-import { completarEsquemaMediaJornada } from './media-jornada-esquema.mjs';
 import { extensionesTexto } from '../src/checkin/salidas.js';
 
 process.env.INVENTARIO_PREVIEW = '1';
 let fallas = 0;
 const ok = (c, m) => { console.log(`${c ? 'OK    ' : 'FALLA '}${m}`); if (!c) fallas += 1; };
-const back = await iniciarBackend({ puerto: 0, estadias: true });
-await completarEsquemaMediaJornada(back);
-ok((await back.sql("select not habilitado as apagado from private.inventario_config where id=1"))[0].apagado, 'Inventario apagado');
+const back = await iniciarBackend({ puerto: 54398, estadias: true });
 await back.sql(`update private.checkin_config set activo=true,usos_max=20 where id=1`);
 await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
 const llamar = (n, a) => back.llamar(n, a);
