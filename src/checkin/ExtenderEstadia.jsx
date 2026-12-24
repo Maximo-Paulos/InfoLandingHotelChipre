@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Modal from './Modal.jsx';
 import { cuando, fechaCorta } from './Llegadas.jsx';
 import { numeroTexto } from './proximas.js';
 import { nochesTexto, leerMonto, plata } from './ReservaForm.jsx';
-import { recepcionMediaJornadaEstado } from './checkinApi.js';
-import { ahoraLocalAR } from './noches-operativas.js';
 import { cuentaExtension, extensionesTexto, precioNocheSugerido } from './salidas.js';
 
 // EXTENDER UNA ESTADÍA: el huésped se queda más noches. Se elige cuántas y el precio por noche de ESTAS noches (puede ser distinto del de la reserva: por ejemplo, un fin de semana
@@ -16,7 +14,7 @@ import { cuentaExtension, extensionesTexto, precioNocheSugerido } from './salida
 const TEXTO_ERROR = { noches: 'las noches (de 1 a 60)', monto: 'el monto (un cobro no puede ser de $0: para $0 elegí «sin cargo, ya cubierta»)', medio_pago: 'el medio de pago', nota: 'la nota (hasta 200 letras)', cobertura: 'cómo se cobra' };
 const miles = (n) => Number(n).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 
-export default function ExtenderEstadia({ salida: s, medios = [], clave, onGuardar, onGuardarMedia, onConvertirMedia, onCerrar }) {
+export default function ExtenderEstadia({ salida: s, medios = [], onGuardar, onCerrar }) {
   const cobra = s.canal_cobra !== false;
   const [moneda, setMoneda] = useState(s.moneda);
   const sugerido = precioNocheSugerido(s, moneda);
@@ -30,21 +28,6 @@ export default function ExtenderEstadia({ salida: s, medios = [], clave, onGuard
   const [aviso, setAviso] = useState('');
   const [campos, setCampos] = useState([]);
   const [guardando, setGuardando] = useState(false);
-
-  const [mediaHabilitada, setMediaHabilitada] = useState(false);
-  const [verMedia, setVerMedia] = useState(false);
-  const jornada = (s.extensiones ?? []).find(x =>
-    x.tipo === 'media_jornada' && !x.anulada && !x.reemplazada && x.salida_anterior === s.salida);
-  const disponible = !jornada && s.dias_para === 0;
-  const convertible = !!jornada && (s.dias_para === 0 || (s.dias_para === -1 && ahoraLocalAR().slice(11, 16) < '10:00'));
-  useEffect(() => {
-    if (!disponible || !clave) return;
-    let vigente = true;
-    recepcionMediaJornadaEstado(clave).then(r => {
-      if (vigente) setMediaHabilitada(r.ok && r.habilitada === true);
-    }).catch(() => {});
-    return () => { vigente = false; };
-  }, [clave, disponible]);
 
   const n = noches.trim() === '' ? NaN : Number(noches);
   const precioNum = leerMonto(precio);
@@ -101,17 +84,6 @@ export default function ExtenderEstadia({ salida: s, medios = [], clave, onGuard
         {` ${s.noches_total != null ? nochesTexto(s.noches_total) : 'noches sin cargar'}`}{cobra ? ` · cobro original ${plata(s.monto, s.moneda)}${extensionesTexto(s, plata) ? ` · ${extensionesTexto(s, plata)}` : ''}` : ''}
       </p>
 
-      {disponible && mediaHabilitada && <fieldset className="ext-forma">
-        <legend>Tipo de extensión</legend>
-        <label className="ext-op"><input type="radio" name="tipo-extension" checked={!verMedia} onChange={() => setVerMedia(false)} /> Noche completa</label>
-        <label className="ext-op"><input type="radio" name="tipo-extension" checked={verMedia} onChange={() => setVerMedia(true)} /> Media jornada</label>
-      </fieldset>}
-      {convertible || (disponible && mediaHabilitada && verMedia)
-        ? <MediaJornadaForm jornada={jornada} cobra={cobra} monedaInicial={s.moneda}
-            onGuardar={onGuardarMedia} onConvertir={onConvertirMedia} onCerrar={onCerrar} />
-        : jornada
-          ? <><p role="status">Venció el plazo para pasar a noche completa.</p><button type="button" className="btn claro" onClick={onCerrar}>Cerrar</button></>
-          : <>
       <div className={`campo${campos.includes('noches') ? ' error' : ''}`}>
         <label htmlFor="ext-noches">¿Cuántas noches más se quedan?</label>
         <div className="ext-pasos">
@@ -185,72 +157,6 @@ export default function ExtenderEstadia({ salida: s, medios = [], clave, onGuard
         <button type="button" className="btn" onClick={guardar} disabled={!listo || guardando}>{guardando ? 'Un momento…' : !cobra ? 'Extender (factura aparte)' : forma === 'ahora' ? 'Extender y registrar el cobro' : forma === 'pendiente' ? 'Extender, cobro pendiente' : 'Extender sin cargo'}</button>
         <button type="button" className="btn claro" onClick={onCerrar} disabled={guardando}>Cancelar</button>
       </div>
-      </>}
     </Modal>
   );
-}
-
-function MediaJornadaForm({ jornada, cobra, monedaInicial, onGuardar, onConvertir, onCerrar }) {
-  const [hora, setHora] = useState('16:00');
-  const [moneda, setMoneda] = useState(jornada?.moneda ?? monedaInicial ?? 'ARS');
-  const [tarifa, setTarifa] = useState('');
-  const [nota, setNota] = useState('');
-  const [mensaje, setMensaje] = useState('');
-  const [guardando, setGuardando] = useState(false);
-  const monto = cobra ? leerMonto(tarifa) : 0;
-  const pagado = Number(jornada?.cobrado ?? 0);
-  const salidaValida = jornada || (/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(hora) && hora > '10:00');
-  const importeValido = !cobra || (monto > 0 && monto >= pagado);
-
-  async function enviar(evento) {
-    evento.preventDefault();
-    if (guardando || !salidaValida || !importeValido) return;
-    setGuardando(true);
-    setMensaje('');
-    try {
-      const resultado = jornada
-        ? await onConvertir({ id: jornada.id, precio: cobra ? monto : null, moneda, nota: nota.trim() })
-        : await onGuardar({ hora, monto, moneda, nota: nota.trim() });
-      if (!resultado.ok) setMensaje(resultado.mensaje);
-    } catch {
-      setMensaje('No se pudo confirmar. Actualizá Salidas antes de volver a intentar.');
-    } finally {
-      setGuardando(false);
-    }
-  }
-
-  return <form className="reserva-form" onSubmit={enviar}>
-    {jornada
-      ? <p>Media jornada hasta las {String(jornada.salida_hora).slice(0, 5)}. Al pasar a noche completa, la salida queda a las 10:00 del día siguiente.</p>
-      : <div className="campo">
-          <label htmlFor="media-hora">Hora de salida</label>
-          <input id="media-hora" type="time" min="10:01" required value={hora} onChange={e => setHora(e.target.value)} />
-        </div>}
-    {cobra ? <>
-      {!jornada && <div className="campo">
-        <label htmlFor="media-moneda">Moneda</label>
-        <select id="media-moneda" value={moneda} onChange={e => setMoneda(e.target.value)}>
-          <option value="ARS">ARS</option><option value="USD">USD</option>
-        </select>
-      </div>}
-      <div className="campo">
-        <label htmlFor="media-tarifa">{jornada ? 'Tarifa de la noche completa' : 'Tarifa de media jornada'} ({moneda})</label>
-        <input id="media-tarifa" inputMode="decimal" required value={tarifa} onChange={e => setTarifa(e.target.value)} />
-      </div>
-      {jornada
-        ? <p>Pago acreditado {plata(pagado, moneda)} · {monto != null && monto < pagado ? 'La tarifa debe cubrir lo ya abonado.' : `Saldo pendiente ${plata((monto ?? pagado) - pagado, moneda)}`}</p>
-        : <p>El importe queda pendiente. Registrá el pago y elegí el medio desde Salidas.</p>}
-    </> : <p>Factura aparte, sin cobro.</p>}
-    <div className="campo">
-      <label htmlFor="media-nota">Nota (opcional)</label>
-      <input id="media-nota" value={nota} maxLength={200} onChange={e => setNota(e.target.value)} />
-    </div>
-    {mensaje && <p className="ed-error" role="alert">{mensaje}</p>}
-    <div className="btns modal-pie">
-      <button type="submit" className="btn" disabled={guardando || !salidaValida || !importeValido}>
-        {guardando ? 'Guardando…' : jornada ? 'Pasar a noche completa' : 'Anotar media jornada'}
-      </button>
-      <button type="button" className="btn claro" onClick={onCerrar} disabled={guardando}>Cancelar</button>
-    </div>
-  </form>;
 }

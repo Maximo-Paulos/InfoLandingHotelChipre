@@ -92,11 +92,6 @@ export const recepcionSalidas = (clave) => rpc('recepcion_salidas', { p_clave: c
 export const recepcionEstadiaExtender = (clave, id, noches, monto, medioPago = null, nota = null, { cobertura = 'cobro', cobrar = true, cobradoEn = null, moneda = 'ARS' } = {}) =>
   rpc('recepcion_estadia_extender_moneda', { p_clave: clave, p_id: id, p_noches: noches, p_monto: monto, p_medio_pago: medioPago, p_nota: nota || null, p_cobertura: cobertura, p_cobrar: cobrar, p_cobrado_en: cobradoEn, p_moneda: moneda });
 // Registra un cobro de una extensión (varios por extensión: de a partes, otro día, otro medio). Recepción solo «ahora»; el dueño puede indicar la fecha/hora real (ISO) de un cobro de antes.
-export const recepcionMediaJornadaEstado = (clave, id = null) => rpc('recepcion_media_jornada_estado', { p_clave: clave, p_id: id });
-export const recepcionMediaJornada = (clave, id, hora, monto, moneda, nota = null) =>
-  rpc('recepcion_media_jornada', { p_clave: clave, p_id: id, p_hora: hora, p_monto: monto, p_moneda: moneda, p_nota: nota || null });
-export const recepcionMediaJornadaNoche = (clave, jornada, precioNoche, moneda, nota = null) =>
-  rpc('recepcion_media_jornada_noche', { p_clave: clave, p_jornada_id: jornada, p_precio_noche: precioNoche, p_moneda: moneda, p_nota: nota || null });
 export const recepcionExtensionCobrar = (clave, extension, monto, medioPago, cobradoEn = null, nota = null) =>
   rpc('recepcion_extension_cobrar', { p_clave: clave, p_extension: extension, p_monto: monto, p_medio_pago: medioPago, p_cobrado_en: cobradoEn, p_nota: nota || null });
 // Anula un cobro de una extensión (o lo vuelve a poner): solo el dueño. No se borra.
@@ -149,16 +144,6 @@ export const adminFotoPermiso = (clave, id) => rpc('admin_foto_permiso', { p_cla
 export const adminFotoQuitar = (clave, fotoId, quitar = true) => rpc('admin_foto_quitar', { p_clave: clave, p_foto: fotoId, p_quitar: quitar });
 
 export const MENSAJES = {
-  media_jornada_apagada: 'La media jornada todavía no está habilitada para el equipo.',
-  media_jornada_ya_registrada: 'Ya hay una media jornada registrada para esta salida.',
-  media_jornada_no_activa: 'La media jornada cambió o ya no está activa. Actualizá Salidas.',
-  media_jornada_vencida: 'Ya pasó la hora de salida de la media jornada. Actualizá Salidas.',
-  media_jornada_convertida: 'Esta media jornada ya forma parte de una noche completa; revisá esa extensión antes de corregir el cobro.',
-  moneda_jornada_distinta: 'La noche completa debe conservar la moneda de la media jornada.',
-  jornada_solo_checkout_hoy: 'La media jornada solo se puede registrar para una salida prevista hoy en Buenos Aires.',
-  jornada_reserva_conflicto: 'El horario se superpone con otra reserva. No se guardó ningún cambio.',
-  jornada_fecha_desconocida: 'No se puede verificar el horario porque hay fechas de reserva sin confirmar.',
-  jornada_hora_invalida: 'Elegí una hora de salida válida, posterior a las 10:00.',
   clave_incorrecta: 'Clave incorrecta.',
   demasiados_intentos: 'Demasiados intentos. Esperá un minuto y probá de nuevo.',
   no_disponible: 'El check-in digital está apagado.',

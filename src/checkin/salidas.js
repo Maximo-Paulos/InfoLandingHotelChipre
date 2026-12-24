@@ -101,13 +101,13 @@ export function resumenSalidas(datos) {
 }
 
 // Las extensiones que valen (las que el dueño no deshizo).
-export const vigentes = (s) => (s?.extensiones ?? []).filter((x) => !x.anulada && !x.reemplazada);
+export const vigentes = (s) => (s?.extensiones ?? []).filter((x) => !x.anulada);
 
 // Cuánto cobrar por noche, de arranque: lo que costó la última extensión vigente que se cobra o, si no hay, la reserva ORIGINAL (su monto ÷ sus noches). null si la reserva no cobra (obra social), no
 // tiene noches o no se puede calcular. Siempre se puede cambiar: el precio de la extensión puede ser otro (fin de semana vs. día de semana).
 export function precioNocheSugerido(s, moneda = s?.moneda) {
   if (!s || s.canal_cobra === false) return null;
-  const ultima = vigentes(s).filter((x) => x.tipo !== 'media_jornada' && x.cobertura === 'cobro' && (x.moneda ?? s.moneda) === moneda).at(-1);
+  const ultima = vigentes(s).filter((x) => x.cobertura === 'cobro' && (x.moneda ?? s.moneda) === moneda).at(-1);
   if (ultima && Number(ultima.precio_noche) > 0) return Number(ultima.precio_noche);
   if (moneda !== s.moneda) return null;
   const base = Number(s.noches) > 0 ? Number(s.monto) / Number(s.noches) : null;
@@ -145,10 +145,7 @@ export function extensionesTexto(s, plata) {
   for (const x of v.filter((e) => e.cobertura === 'cobro')) { const moneda = x.moneda ?? s.moneda; montos.set(moneda, (montos.get(moneda) ?? 0) + Number(x.monto)); }
   const cubiertas = v.filter((x) => x.cobertura === 'cubierta').length;
   const aparte = v.filter((x) => x.cobertura === 'factura_aparte').length;
-  const medias = v.filter(x => x.tipo === 'media_jornada').length;
-  const partes = [];
-  if (noches) partes.push(`+${noches} ${noches === 1 ? 'noche' : 'noches'}`);
-  if (medias) partes.push(medias === 1 ? 'media jornada' : `${medias} medias jornadas`);
+  const partes = [`+${noches} ${noches === 1 ? 'noche' : 'noches'}`];
   for (const [moneda, monto] of montos) if (monto > 0) partes.push(plata(monto, moneda));
   if (cubiertas) partes.push(cubiertas === 1 ? 'una a $0 ya cubierta' : `${cubiertas} a $0 ya cubiertas`);
   if (aparte) partes.push('factura aparte');
