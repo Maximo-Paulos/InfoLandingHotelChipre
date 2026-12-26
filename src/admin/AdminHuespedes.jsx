@@ -2,7 +2,7 @@ import { confirmarHabitacion } from '../checkin/confirmarHabitacion.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
 import Icon from '../components/Icon.jsx';
-import { adminCatalogos, adminCheckinManual, adminCheckinManualEditar, adminEstadiaEditar, adminHuespedEditar, adminHuespedEstadia, adminHuespedQuitar, adminHuespedes, adminHuespedesQuitados, adminMediosPago, adminReservaAnular, textoCodigo } from '../checkin/checkinApi.js';
+import { adminBuscarTitularesAnotados, adminCatalogos, adminCheckinManual, adminCheckinManualEditar, adminEstadiaEditar, adminHuespedEditar, adminHuespedEstadia, adminHuespedQuitar, adminHuespedes, adminHuespedesQuitados, adminMediosPago, adminReservaAnular, textoCodigo } from '../checkin/checkinApi.js';
 import CheckinManual from '../checkin/CheckinManual.jsx';
 import EditarHuesped from '../checkin/EditarHuesped.jsx';
 import Modal from '../checkin/Modal.jsx';
@@ -25,6 +25,9 @@ export default function AdminHuespedes() {
 
 function Contenido({ clave, salir }) {
   const [filas, setFilas] = useState([]);
+  const [titulares, setTitulares] = useState([]);
+  const [errorTitulares, setErrorTitulares] = useState('');
+  const [versionTitulares, setVersionTitulares] = useState(0);
   const [hayMas, setHayMas] = useState(false);
   const [escrito, setEscrito] = useState('');
   const [busqueda, setBusqueda] = useState('');
@@ -80,6 +83,7 @@ function Contenido({ clave, salir }) {
       setFilas(lista);
       setHayMas(!!r.hay_mas);
       if (Array.isArray(r.reservas)) setDestinos(r.reservas);
+      if (modo === 'refrescar') setVersionTitulares((v) => v + 1);
     } catch {
       if (n === pedido.current) setError('No se pudo conectar. Revisá tu conexión.');
     } finally {
@@ -93,6 +97,20 @@ function Contenido({ clave, salir }) {
     const t = setTimeout(() => setBusqueda(escrito.trim()), 350);
     return () => clearTimeout(t);
   }, [escrito]);
+
+  // Resultado separado: no altera la paginación ni el cursor de la planilla.
+  useEffect(() => {
+    let vigente = true;
+    setTitulares([]);
+    setErrorTitulares('');
+    if (busqueda) adminBuscarTitularesAnotados(clave, busqueda).then((r) => {
+      if (!vigente) return;
+      if (r.ok) setTitulares(r.reservas);
+      else if (r.error === 'clave_incorrecta') salir();
+      else setErrorTitulares('No se pudo buscar en las reservas anotadas.');
+    }).catch(() => { if (vigente) setErrorTitulares('No se pudo buscar en las reservas anotadas.'); });
+    return () => { vigente = false; };
+  }, [clave, busqueda, salir, versionTitulares]);
 
   // Si la base todavía no tiene la lista de fotos de cada huésped, la planilla sigue andando sin el botón de fotos.
   const fotosListas = filas.some((f) => Array.isArray(f.fotos));
@@ -213,8 +231,21 @@ function Contenido({ clave, salir }) {
         </div>
         {aviso && <p className="ed-ok" role="status">{aviso}</p>}
         {error && <p className="ed-error" role="alert">{error}</p>}
+        {errorTitulares && <p className="ed-error" role="alert">{errorTitulares}</p>}
+        {titulares.length > 0 && <section aria-label="Reservas por titular anotado">
+          <h3>Reservas por titular anotado</h3>
+          {titulares.map((a) => <div className="reserva-caja" key={a.id}>
+            <div className="reserva-caja-cuerpo">
+              <b>{a.titular}</b>
+              <span className="pp-det">Hab. {a.habitacion}{a.numero != null ? ` · N.º ${a.numero}` : ''} · Llegada {a.fecha_ingreso.split('-').reverse().join('/')}</span>
+              {!a.huespedes.length && <span className="pp-det">Reserva anotada sin check-in</span>}
+            </div>
+            {a.huespedes.length > 0 && <Planilla filas={a.huespedes} onEditarReserva={setEditandoReserva} reservas={reservas} onAsignar={asignar} onEditar={(f) => { setAviso(''); if (f.origen === 'manual') setEditandoMano(f); else setEditando(f); }} onFotos={setFotosDe} />}
+          </div>)}
+        {titulares.length === 100 && <p className="ayuda">Se muestran hasta 100 reservas. Afiná la búsqueda para ver otras coincidencias.</p>}
+        </section>}
         {cargando && !filas.length ? <p className="intro" role="status">Cargando…</p> : (
-          <Planilla filas={filas} onEditarReserva={setEditandoReserva} reservas={reservas} onAsignar={asignar} onEditar={(f) => { setAviso(''); if (f.origen === 'manual') setEditandoMano(f); else setEditando(f); }} onAgregarMano={(e) => { setAviso(''); setCargandoMano({ tipo: 'estadia', ...e }); }} onFotos={fotosListas ? (f) => { setAviso(''); setFotosDe(f); } : undefined} vacio={busqueda ? 'No hay huéspedes que coincidan con la búsqueda.' : 'Todavía no hay huéspedes cargados.'} />
+          <Planilla filas={filas} onEditarReserva={setEditandoReserva} reservas={reservas} onAsignar={asignar} onEditar={(f) => { setAviso(''); if (f.origen === 'manual') setEditandoMano(f); else setEditando(f); }} onAgregarMano={(e) => { setAviso(''); setCargandoMano({ tipo: 'estadia', ...e }); }} onFotos={fotosListas ? (f) => { setAviso(''); setFotosDe(f); } : undefined} vacio={busqueda ? (titulares.length ? 'No hay otros huéspedes que coincidan con la búsqueda.' : 'No hay huéspedes que coincidan con la búsqueda.') : 'Todavía no hay huéspedes cargados.'} />
         )}
         {filas.length > 0 && <p className="ayuda" role="status">Mostrando {filas.length} {filas.length === 1 ? 'huésped' : 'huéspedes'}{hayMas ? '. Tocá «Cargar más» para ver a los anteriores.' : '.'}</p>}
         {hayMas && <div className="btns"><button type="button" className="btn claro" onClick={() => cargar('mas')} disabled={cargando}>{cargando ? 'Cargando…' : 'Cargar más'}</button></div>}

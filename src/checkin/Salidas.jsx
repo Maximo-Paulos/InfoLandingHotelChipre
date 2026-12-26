@@ -6,6 +6,7 @@ import { cobroLinea, nochesTexto, plata } from './ReservaForm.jsx';
 import { SECCIONES, clasificarSalidas, extensionesTexto, resumenSalidas, salidaRealEnArgentina, salidasPorPestana } from './salidas.js';
 import { fechaHora } from './util.js';
 import { COBERTURA } from './cronologia.js';
+import TarjetasHuespedes from './TarjetasHuespedes.jsx';
 
 const ESTADO_COBRO = { pendiente: 'pendiente de cobro', parcial: 'cobrada en parte', cobrada: 'cobrada', cubierta: 'a $0, ya cubierta', factura_aparte: 'factura aparte (sin cobro)' };
 
@@ -23,7 +24,7 @@ const reservas = (n) => `${n} ${n === 1 ? 'reserva' : 'reservas'}`;
 //   clave: la sesión · version: sube cuando algo cambió y la lista se vuelve a pedir · salir(): si la sesión ya no vale · dueno: puede deshacer/anular/completar
 //   onExtender(salida) · onMarcar(salida, salio) · onDeshacer(extension, salida, anular) · onCobrar(salida, extension) · onAnularCobro(cobro, salida, anular) · onCompletar(salida) · onCronologia({ tipo: 'e', id })
 //   trabajando: el id de la reserva a la que se le está haciendo algo
-export default function Salidas({ clave, version = 0, salir, dueno = false, trabajando = null, onExtender, onMarcar, onDeshacer, onCobrar, onAnularCobro, onCompletar, onCronologia }) {
+export default function Salidas({ clave, version = 0, salir, dueno = false, trabajando = null, onExtender, onMarcar, onDeshacer, onCobrar, onAnularCobro, onCompletar, onCronologia, huespedesDetalle, onFicha }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
@@ -108,7 +109,8 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           </span>
           <span className="pp-det">{[s.llegada ? `Llegada ${fechaCorta(s.llegada)}${s.llegada_fuente === 'real' ? ' (hora real registrada)' : s.llegada_fuente === 'alta' ? ' (según el alta)' : ' (anotada)'}` : null, s.noches_total != null ? `${nochesTexto(s.noches_total)}${Number(s.noches_extra) > 0 ? ` (${s.noches} + ${s.noches_extra} de extensión)` : ''}` : 'noches sin cargar', personas(s.con_checkin), s.categoria].filter(Boolean).join(' · ')}</span>
           {fuente && !sinFecha && <span className="pp-det sal-fuente">Salida calculada: {fuente}</span>}
-          {s.titular && nombres && <span className="pp-nombres">{nombres}</span>}
+          <TarjetasHuespedes fichas={s.huespedes_fichas} detalles={huespedesDetalle} onFicha={onFicha} dueno={dueno} />
+          {(s.titulares_anotados ?? []).filter((n) => n && n !== s.titular).map((n) => <span className="pp-det" key={n}>Titular anotado: {n}</span>)}
           <span className="pp-det sal-original"><b>Cobro original:</b> {cobroLinea(s)}</span>
           {resumenExt && <span className="sal-ext-resumen">{resumenExt}</span>}
           {ext.length > 0 && (

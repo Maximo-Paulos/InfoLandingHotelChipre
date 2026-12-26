@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { iniciarBackend, CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION } from './backend-local.mjs';
+import { sembrarRevision } from './fixtures/sembrar-revision.mjs';
+import { clasificarHub } from '../src/checkin/hub.js';
+import { clasificarSalidas } from '../src/checkin/salidas.js';
+
+const back = await iniciarBackend({ puerto: 0, estadias: true });
+const AR = (n = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(Date.now() + n * 864e5));
+try {
+  await back.exec(await readFile(new URL('../supabase/migrations/20261227010000_busqueda_titular_anotado.sql', import.meta.url), 'utf8'));
+  await back.exec(`create table private.reserva_habitacion_historica (id bigint generated always as identity primary key, estadia_id bigint, habitacion_nueva text);`);
+  await back.exec(await readFile(new URL('../supabase/migrations/20261227020000_historial_titular_anotado.sql', import.meta.url), 'utf8'));
+  await back.sql(`update private.checkin_config set activo = true, dias_recepcion = 5 where id = 1`);
+  await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
+  let ip = 0; const llamar = (n, a) => back.llamar(n, a, `198.51.100.${++ip}`);
+  const dueno = (await llamar('sesion_entrar', { p_clave: CLAVE_ADMIN })).token;
+  const recepcion = (await llamar('sesion_entrar', { p_clave: CLAVE_RECEPCION })).token;
+  const sem = await sembrarRevision({ back, llamar, dueno, AR });
+  await back.sql(`update private.reservas_anotadas set titular = 'Niña Álvarez' where id = $1`, [sem.s1.anotada]);
+  // La estadía conserva otro titular, y el check-in corresponde a otra persona.
+  const test = async (clave) => {
+    const base = await llamar('recepcion_proximas', { p_clave: clave });
+    const r = await llamar('recepcion_listas_con_titular', { p_clave: clave, p_lista: 'reservas' });
+    assert.deepEqual(r.estadias.map(x => x.id), base.estadias.map(x => x.id));
+    const e = r.estadias.find(x => x.id === sem.s1.id);
+    assert.deepEqual(e.titulares_anotados, ['Niña Álvarez']);
+    assert.ok(e.huespedes_fichas[0].id && e.huespedes_fichas[0].nombre.includes('Ana'));
+    assert.equal(clasificarHub(r, 'NINA ALVAREZ').enEstadia[0].id, e.id);
+    assert.ok(clasificarHub(r, e.habitacion).enEstadia.some(x => x.id === e.id));
+    assert.ok(clasificarHub(r, 'ana perez').enEstadia.some(x => x.id === e.id));
+    const anterior = await llamar('recepcion_salidas', { p_clave: clave });
+    const sal = await llamar('recepcion_listas_con_titular', { p_clave: clave, p_lista: 'salidas' });
+    assert.deepEqual(sal.salidas.map(x => x.id), anterior.salidas.map(x => x.id));
+    assert.deepEqual(sal.sin_fecha.map(x => x.id), anterior.sin_fecha.map(x => x.id));
+    assert.ok(Object.values(clasificarSalidas(sal, 'alvarez').conteo).some(x => x > 0));
+    assert.ok(![...sal.salidas, ...sal.sin_fecha].some(x => x.titulares_anotados.includes('Próxima Ramírez')));
+    assert.ok(!JSON.stringify(e.huespedes_fichas).includes('doc_numero'));
+  };
+  await test(dueno); await test(recepcion);
+  const historial = await llamar('admin_reservas_historial', { p_clave: dueno, p_buscar: 'nina alvarez' });
+  assert.ok(historial.reservas.some(x => x.id === sem.s1.id));
+  assert.equal((await llamar('admin_reservas_historial', { p_clave: recepcion, p_buscar: 'alvarez' })).ok, false);
+  const buscar = (clave, busqueda) => llamar('admin_buscar_titulares_anotados', { p_clave: clave, p_buscar: busqueda });
+  const paginaAntes = await llamar('admin_huespedes', { p_clave: dueno, p_buscar: 'ana', p_limite: 2, p_antes: null });
+  const r = await buscar(dueno, 'nina ALVAREZ');
+  const paginaDespues = await llamar('admin_huespedes', { p_clave: dueno, p_buscar: 'ana', p_limite: 2, p_antes: null });
+  assert.deepEqual(paginaDespues, paginaAntes);
+  const permisos = await back.sql(`select has_function_privilege('anon', 'public.recepcion_listas_con_titular(text,text)', 'execute') as publico, has_table_privilege('anon', 'private.checkins', 'select') as directo`);
+  assert.equal(permisos[0].publico, true); assert.equal(permisos[0].directo, false);
+  assert.equal(r.reservas[0].huespedes[0].datos.nombre, 'Ana');
+  const vacia = await buscar(dueno, 'proxima RAMIREZ');
+  assert.equal(vacia.reservas[0].huespedes.length, 0);
+  assert.equal((await buscar(recepcion, 'alvarez')).ok, false);
+  assert.equal((await buscar('incorrecta', 'alvarez')).ok, false);
+  const id = r.reservas[0].huespedes[0].id;
+  assert.equal((await llamar('admin_ficha_reserva', { p_clave: recepcion, p_id: id })).ok, false);
+  assert.equal((await llamar('admin_ficha_reserva', { p_clave: dueno, p_id: id })).ficha.id, id);
+  assert.equal((await llamar('recepcion_listas_con_titular', { p_clave: 'incorrecta', p_lista: 'reservas' })).ok, false);
+  console.log('Búsqueda por titular: roles, alcance, coincidencia, huéspedes y reserva sin check-in OK');
+} finally { await back.cerrar(); }

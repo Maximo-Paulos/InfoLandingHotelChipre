@@ -4,6 +4,7 @@ import { recepcionProximas, textoCodigo } from './checkinApi.js';
 import { diaTexto } from './cronologia.js';
 import { candidatasDe, cierreTexto, clasificarEstadiasActivas, clasificarHub, controlLlegadas, dudaTexto, indicadoresEstadia, motivosTexto, parecidaTexto, parecidas, pestanasPara, repetidas } from './hub.js';
 import Historial from './Historial.jsx';
+import TarjetasHuespedes from './TarjetasHuespedes.jsx';
 import CrearReservaMenu from './CrearReservaMenu.jsx';
 import CrearReservaRail from './CrearReservaRail.jsx';
 import { cuando, fechaCorta } from './Llegadas.jsx';
@@ -24,7 +25,7 @@ const personas = (n) => `${n} ${n === 1 ? 'huésped' : 'huéspedes'}`;
 //   clave · version (sube cuando algo cambió y la lista se vuelve a pedir) · salir() · dueno · apagado · trabajando (id de la reserva a la que se le está haciendo algo)
 //   onAbrir(anotada) · onAnotar() · onRapida() · onDarCodigo(estadiaId) · onCerrar(estadia) · onReabrir(estadia) · onCronologia({ tipo, id }) · onCheckinMano({ tipo, …reserva })
 //   solo el dueño: onEliminar({ tipo, …reserva }) · onRestaurar({ tipo, …lo eliminado }) · onUnificar(pareja) · onDescartar(pareja)
-export default function Reservas({ clave, version = 0, salir, dueno = false, apagado = false, trabajando = null, onAbrir, onAnotar, onRapida, onEditarAnotada, onDarCodigo, onCerrar, onReabrir, onEliminar, onRestaurar, onUnificar, onDescartar, onCheckinMano, onCronologia, onEditarReserva }) {
+export default function Reservas({ clave, version = 0, salir, dueno = false, apagado = false, trabajando = null, onAbrir, onAnotar, onRapida, onEditarAnotada, onDarCodigo, onCerrar, onReabrir, onEliminar, onRestaurar, onUnificar, onDescartar, onCheckinMano, onCronologia, onEditarReserva, huespedesDetalle, onFicha }) {
   const [datos, setDatos] = useState(null); // la última respuesta de la base
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
@@ -155,6 +156,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
         {cabeceraReserva(e, 'estadia', 'En estadía')}
         <div className="reserva-caja-cuerpo">
           <b className="reserva-caja-titular">{e.titular || 'Reserva rápida'}</b>
+          {(e.titulares_anotados ?? []).filter((n) => n && n !== e.titular).map((n) => <span className="pp-det" key={n}>Titular anotado: {n}</span>)}
           <span className="pp-det">{[nochesTexto(e.noches), personas(e.esperados), e.categoria].filter(Boolean).join(' · ')}</span>
           <span className="pp-ingreso nadie">Todavía no ingresó nadie</span>
           <span className="pp-det">{personas(e.esperados)} previstos · 0 ingresaron</span>
@@ -180,6 +182,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
         {cabeceraReserva(e, 'estadia', ind.faltaCerrar ? 'En estadía · falta cerrar' : 'En estadía')}
         <div className="reserva-caja-cuerpo">
           <b className="reserva-caja-titular">{e.titular || 'Reserva rápida'}</b>
+          {(e.titulares_anotados ?? []).filter((n) => n && n !== e.titular).map((n) => <span className="pp-det" key={n}>Titular anotado: {n}</span>)}
           <span className="pp-det">{[nochesTexto(e.noches != null ? e.noches + (e.noches_extra ?? 0) : null), personas(e.esperados), e.categoria].filter(Boolean).join(' · ')}</span>
           <span className="hist-chips">
             {ind.faltaCerrar && <span className="cro-chip registro-abierto">Falta cerrar</span>}
@@ -189,7 +192,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
           </span>
           <span className={`pp-ingreso ${ind.faltaCerrar ? 'faltan' : 'completa'}`}>{ind.faltaCerrar ? ingresoTexto(e) : cierreTexto(e)}</span>
           <span className="pp-det">{e.con_checkin ?? 0} de {e.esperados} huéspedes registrados{Math.max(0, Number(e.esperados ?? 0) - Number(e.con_checkin ?? 0)) > 0 ? ` · faltan ${Math.max(0, Number(e.esperados ?? 0) - Number(e.con_checkin ?? 0))}` : ''}</span>
-          {e.ingresaron?.length > 0 && <span className="pp-nombres" aria-label="Huéspedes que ya ingresaron">{e.ingresaron.join(', ')}</span>}
+          <TarjetasHuespedes fichas={e.huespedes_fichas} detalles={huespedesDetalle} onFicha={onFicha} dueno={dueno} />
           <span className={`pp-det sal-linea${atrasada ? ' atrasada' : ''}`}>
             {ind.salidaDesconocida ? 'Salida desconocida (reserva vieja sin noches)' : `${atrasada ? 'Salida no registrada · prevista' : 'Sale'} ${diaTexto(e.salida)} (${ind.salidaFuente === 'conocida' ? 'dato completado por el dueño' : 'calculada: llegada + noches'})`}
           </span>
