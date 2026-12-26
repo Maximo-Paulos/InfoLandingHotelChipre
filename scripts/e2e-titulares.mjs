@@ -10,7 +10,6 @@ const { sembrarRevision }=await import(root+'/scripts/fixtures/sembrar-revision.
 const AR=(n=0)=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date(Date.now()+n*864e5));
 const b=await iniciarBackend({puerto:0,estadias:true}); let vite, browser;
 try {
- await b.exec(await readFile(root+'/supabase/migrations/20261227010000_busqueda_titular_anotado.sql','utf8'));
  await b.sql('update private.checkin_config set activo=true, dias_recepcion=5 where id=1'); await b.sql(SQL_RECEPCION,[CLAVE_RECEPCION]);
  let ip=0; const call=(n,a)=>b.llamar(n,a,`198.51.100.${++ip}`); const token=(await call('sesion_entrar',{p_clave:CLAVE_ADMIN})).token;
  const sem=await sembrarRevision({back:b,llamar:call,dueno:token,AR});

@@ -8,7 +8,6 @@ import { clasificarSalidas } from '../src/checkin/salidas.js';
 const back = await iniciarBackend({ puerto: 0, estadias: true });
 const AR = (n = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(Date.now() + n * 864e5));
 try {
-  await back.exec(await readFile(new URL('../supabase/migrations/20261227010000_busqueda_titular_anotado.sql', import.meta.url), 'utf8'));
   await back.exec(`create table private.reserva_habitacion_historica (id bigint generated always as identity primary key, estadia_id bigint, habitacion_nueva text);`);
   await back.exec(await readFile(new URL('../supabase/migrations/20261227020000_historial_titular_anotado.sql', import.meta.url), 'utf8'));
   await back.sql(`update private.checkin_config set activo = true, dias_recepcion = 5 where id = 1`);
