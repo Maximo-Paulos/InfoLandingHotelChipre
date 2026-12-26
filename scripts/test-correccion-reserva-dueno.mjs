@@ -103,7 +103,8 @@ try {
   assert.equal(legado.llegada_real,null);
   assert.equal((await editar(mixto,{p_noches:4})).ok,true);
   assert.equal((await editar(mixto,{p_noches:null})).error,'datos_invalidos');
-  assert.equal((await one("select nullif(current_setting('app.correccion_dueno',true),'') as marca")).marca,null);
+  const sinMarcas = async () => assert.equal((await one('select count(*)::int n from private.correccion_dueno_en_curso')).n,0);
+  await sinMarcas();
   await assert.rejects(db.sql('update private.estadias set noches=6 where id=$1',[mixto]),/inventario_ocupada_por_fechas/);
   assert.equal((await estado(mixto)).noches,4);
   const anotada = {p_clave:CLAVE_RECEPCION,p_id:null,p_titular:'Prueba',p_ingreso:hoy,p_habitacion:'8',
@@ -113,6 +114,8 @@ try {
   const corregir = {...anotada,p_id:alta.id,p_habitacion:'112',p_noches:2};
   assert.equal((await db.llamar('recepcion_anotada_guardar',corregir)).error,'sin_permiso');
   assert.equal((await db.llamar('recepcion_anotada_guardar',{...corregir,p_clave:owner})).ok,true);
+  assert.equal((await db.llamar('admin_anotada_guardar',{...corregir,p_clave:CLAVE_ADMIN,p_noches:-1})).ok,false);
+  await sinMarcas();
   const vinculada = await db.llamar('recepcion_anotada_guardar',{...anotada,p_habitacion:'8',p_titular:'Vinculada'});
   const ajena = await db.llamar('recepcion_anotada_guardar',{...anotada,p_habitacion:'8',p_titular:'Ajena'});
   const asociada = await crear();
@@ -133,11 +136,14 @@ try {
   assert.deepEqual(await snapshot(),previo);
   console.log('Con ocupación fechada y pendiente se sincroniza solo la anotada vinculada, sin modificar extensión ni otra fila');
   assert.deepEqual(await stock(),inventario);
+  await sinMarcas();
   for (const rol of ['anon','authenticated']) {
     const {permitido} = await one(`select bool_or(has_function_privilege($1,p.oid,'execute')) permitido
       from pg_proc p where p.pronamespace='private'::regnamespace
-      and proname in ('estadia_editar','estadia_habitacion_corregir','correccion_dueno_iniciar')`, [rol]);
+      and proname in ('estadia_editar','estadia_habitacion_corregir','correccion_dueno_iniciar','correccion_dueno_activa','correccion_dueno_finalizar')`, [rol]);
     assert.equal(permitido,false);
+    assert.equal((await one(`select has_table_privilege($1,'private.correccion_dueno_en_curso',
+      'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') permitido`,[rol])).permitido,false);
   }
   console.log('Sin fechas, con vínculo y ocupación fechada, solo el editor autorizado corrige sin alterar inventario ni limpieza');
   assert.deepEqual(await flags(), {habilitado:false,habilitada:false});

@@ -38,43 +38,62 @@ end;
 $$;
 
 -- Las ocupaciones fechadas tienen controles independientes del piloto.
--- Acotar la excepción a la fila de una edición autorizada y solo con el
--- piloto apagado. SET en cada función restaura el valor al volver (incluso
--- en llamadas anidadas). Las altas, salidas y check-ins retienen sus reglas.
-create or replace function private.correccion_dueno_iniciar(p_tipo text, p_id bigint)
-returns void language plpgsql security definer set search_path = '' as $$
-begin
-  if p_id is not null and exists (
-    select 1 from private.inventario_config where id=1 and habilitado is false for share
-  ) then
-    perform set_config('app.correccion_dueno', p_tipo || p_id::text, true);
-  end if;
-end;
+-- Solo una RPC que ya verificó el rol Dueño abre este ámbito. Cada marca
+-- identifica una transacción y una sola reserva. No usa parámetros de sesión.
+-- Se retira al terminar la escritura, incluso si el resultado es un error JSON.
+-- Ante una excepción SQL, la misma transacción revierte tanto marca como edición.
+create table private.correccion_dueno_en_curso (
+  transaccion xid8 primary key,
+  tipo text not null check (tipo in ('e','a')),
+  reserva_id bigint not null
+);
+alter table private.correccion_dueno_en_curso enable row level security;
+revoke all on private.correccion_dueno_en_curso from public,anon,authenticated;
+
+create function private.correccion_dueno_iniciar(p_tipo text, p_id bigint)
+returns void language sql security invoker set search_path = '' as $$
+  insert into private.correccion_dueno_en_curso(transaccion,tipo,reserva_id)
+    select pg_current_xact_id(), p_tipo, p_id
+    from private.inventario_config where id=1 and habilitado is false for share;
 $$;
-revoke all on function private.correccion_dueno_iniciar(text,bigint) from public,anon,authenticated;
+
+create function private.correccion_dueno_activa(p_tipo text, p_id bigint)
+returns boolean language sql security invoker set search_path = '' as $$
+  select exists (select 1 from private.correccion_dueno_en_curso
+    where transaccion=pg_current_xact_id_if_assigned() and tipo=p_tipo and reserva_id=p_id);
+$$;
+
+create function private.correccion_dueno_finalizar(p_tipo text, p_id bigint)
+returns void language sql security invoker set search_path = '' as $$
+  delete from private.correccion_dueno_en_curso
+    where transaccion=pg_current_xact_id_if_assigned() and tipo=p_tipo and reserva_id=p_id;
+$$;
+revoke all on function private.correccion_dueno_iniciar(text,bigint),
+  private.correccion_dueno_activa(text,bigint), private.correccion_dueno_finalizar(text,bigint)
+  from public,anon,authenticated;
 
 create or replace trigger inventario_fechado_estadias
 before insert or update of habitacion,noche_operativa,llegada_real,noches,salida_conocida,salio_en,anulada_en on private.estadias
-for each row when (new.editado_en is distinct from now() or current_setting('app.correccion_dueno',true) is distinct from ('e'||new.id::text))
+for each row when (new.editado_en is distinct from now() or not private.correccion_dueno_activa('e',new.id))
 execute function private.inventario_ocupacion_validar_escritura();
 
 -- La anotada ya convertida solo se sincroniza con su propia estadía.
 -- Una pendiente se autoriza por su ID de anotada, nunca por el del destino.
 create or replace trigger inventario_fechado_anotadas
 before insert or update of habitacion,fecha_ingreso,noches,cancelada_en on private.reservas_anotadas
-for each row when (new.editado_en is distinct from now() or current_setting('app.correccion_dueno',true) is distinct from coalesce('e'||new.estadia_id::text,'a'||new.id::text))
+for each row when (new.editado_en is distinct from now() or not private.correccion_dueno_activa(case when new.estadia_id is null then 'a' else 'e' end, coalesce(new.estadia_id,new.id)))
 execute function private.inventario_ocupacion_validar_escritura();
 
 create or replace trigger anotadas_bloquear_reubicacion_pendiente
 before update of estadia_id,habitacion,fecha_ingreso,noches on private.reservas_anotadas
 for each row when (new.estadia_id is distinct from old.estadia_id or new.editado_en is distinct from now()
-  or current_setting('app.correccion_dueno',true) is distinct from coalesce('e'||new.estadia_id::text,'a'||new.id::text))
+  or not private.correccion_dueno_activa(case when new.estadia_id is null then 'a' else 'e' end, coalesce(new.estadia_id,new.id)))
 execute function private.inventario_anotada_bloquear_reubicacion();
 
 create or replace function public.recepcion_anotada_guardar(p_clave text, p_id bigint, p_titular text, p_ingreso date, p_habitacion text, p_noches int, p_categoria int, p_canal int, p_huespedes int,
                                                              p_efectivo numeric, p_transferencia numeric default null, p_usd numeric default null, p_sena numeric default 0, p_fecha_sena date default null, p_nota text default null)
-returns json language plpgsql security definer set search_path = '' set app.correccion_dueno = '' as $$
-declare r text;
+returns json language plpgsql security definer set search_path = '' as $$
+declare r text; resultado json;
 begin
   r := private.comprobar_recepcion(p_clave);
   if r <> 'ok' then
@@ -82,28 +101,32 @@ begin
   end if;
   if p_id is not null and coalesce(private.actor(p_clave)->>'rol','') <> 'admin' then return json_build_object('ok',false,'error','sin_permiso'); end if;
   if p_id is not null then perform private.correccion_dueno_iniciar('a',p_id); end if;
-  return private.anotada_guardar(private.actor(p_clave) ->> 'alias', (private.actor(p_clave) ->> 'rol' = 'admin'), p_id, p_titular, p_ingreso, p_habitacion, p_noches, p_categoria, p_canal, p_huespedes,
+  resultado := private.anotada_guardar(private.actor(p_clave) ->> 'alias', (private.actor(p_clave) ->> 'rol' = 'admin'), p_id, p_titular, p_ingreso, p_habitacion, p_noches, p_categoria, p_canal, p_huespedes,
                                  p_efectivo, p_transferencia, p_usd, p_sena, p_fecha_sena, p_nota);
+  if p_id is not null then perform private.correccion_dueno_finalizar('a',p_id); end if;
+  return resultado;
 end;
 $$;
 
 create or replace function public.admin_anotada_guardar(p_clave text, p_id bigint, p_titular text, p_ingreso date, p_habitacion text, p_noches int, p_categoria int, p_canal int, p_huespedes int,
                                                          p_efectivo numeric, p_transferencia numeric default null, p_usd numeric default null, p_sena numeric default 0, p_fecha_sena date default null, p_nota text default null)
-returns json language plpgsql security definer set search_path = '' set app.correccion_dueno = '' as $$
-declare r text;
+returns json language plpgsql security definer set search_path = '' as $$
+declare r text; resultado json;
 begin
   r := private.comprobar_clave(p_clave);
   if r <> 'ok' then
     return json_build_object('ok', false, 'error', r);
   end if;
   if p_id is not null then perform private.correccion_dueno_iniciar('a',p_id); end if;
-  return private.anotada_guardar(coalesce(private.actor(p_clave) ->> 'alias', 'Dueño'), true, p_id, p_titular, p_ingreso, p_habitacion, p_noches, p_categoria, p_canal, p_huespedes,
+  resultado := private.anotada_guardar(coalesce(private.actor(p_clave) ->> 'alias', 'Dueño'), true, p_id, p_titular, p_ingreso, p_habitacion, p_noches, p_categoria, p_canal, p_huespedes,
                                  p_efectivo, p_transferencia, p_usd, p_sena, p_fecha_sena, p_nota);
+  if p_id is not null then perform private.correccion_dueno_finalizar('a',p_id); end if;
+  return resultado;
 end;
 $$;
 
 create or replace function private.estadia_habitacion_corregir(p_quien text, p_dueno boolean, p_id bigint, p_habitacion text)
-returns json language plpgsql security definer set search_path = '' set app.correccion_dueno = '' as $$
+returns json language plpgsql security definer set search_path = '' as $$
 declare
   v_anterior text;
   v_inventario boolean;
@@ -163,6 +186,7 @@ begin
    where estadia_id = p_id and cancelada_en is null
      and private.habitacion_normal(habitacion) is distinct from v_habitacion;
   get diagnostics v_anotadas = row_count;
+  perform private.correccion_dueno_finalizar('e',p_id);
   perform private.auditar('admin', 'estadia_editar', null,
     jsonb_build_object('estadia', p_id, 'campos', jsonb_build_array('habitacion'),
       'habitacion_anterior', e.habitacion, 'habitacion_nueva', v_habitacion,
@@ -238,7 +262,7 @@ end;
 $$;
 
 create or replace function private.estadia_editar(p_quien text, p_dueno boolean, p_id bigint, p_habitacion text, p_monto numeric, p_moneda text, p_medio_pago int, p_fecha date, p_pago_hotel numeric default null, p_fecha_sena date default null, p_noches int default null, p_canal int default null, p_categoria int default null, p_huespedes int default null)
-returns json language plpgsql security definer set search_path = '' set app.correccion_dueno = '' as $$
+returns json language plpgsql security definer set search_path = '' as $$
 declare
   v_resultado json;
   e private.estadias;
@@ -278,6 +302,7 @@ begin
            noches = (v ->> 'noches')::int, canal_id = (v ->> 'canal')::int, categoria_id = (v ->> 'categoria')::int,
            huespedes_esperados = (v ->> 'huespedes')::int,
            editado_en = now(), editado_por = p_quien where id = p_id;
+    perform private.correccion_dueno_finalizar('e',p_id);
     -- No reemplazar el medio propio de un check-in histórico o retirado.
     if (v ->> 'medio')::int is distinct from e.medio_pago_id then
       update private.checkins set medio_pago_id = (v ->> 'medio')::int where estadia_id = p_id
