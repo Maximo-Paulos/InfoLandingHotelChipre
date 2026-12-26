@@ -104,9 +104,9 @@ async function huespedPorApi(datos = {}, { conFoto = false } = {}) {
   if (!env.ok) throw new Error('no se pudo cargar el huésped: ' + JSON.stringify(env));
 }
 const menuVisible = (page) => page.getByRole('link', { name: 'Realizar check-in' }).isVisible().catch(() => false);
-async function entrarAdmin(page, destino = '#/admin') {
+async function entrarAdmin(page, destino = '#/admin', clave = CLAVE_ADMIN) {
   await page.goto(BASE + destino);
-  await page.locator('input[name=clave]').fill(CLAVE_ADMIN);
+  await page.locator('input[name=clave]').fill(clave);
   await page.getByRole('button', { name: 'Entrar' }).click();
 }
 async function configurar(cambios) {
@@ -1808,7 +1808,7 @@ await seccion('19. Continuar el check-in tardío en la misma reserva', async () 
   await recep.ctx.close();
 });
 
-await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async () => {
+async function reiniciarConEditor() {
   const previo = process.env.INVENTARIO_PREVIEW;
   process.env.INVENTARIO_PREVIEW = '1';
   try { await reiniciar(); } finally {
@@ -1817,6 +1817,10 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   }
   await esquemaAnterior(back);
   await migrarEditor(back);
+}
+
+await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async () => {
+  await reiniciarConEditor();
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
   await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
   const canal = (await sql1(`select id from private.catalogo where tipo = 'canal' and nombre = 'Directo'`)).id;
@@ -1838,8 +1842,22 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
       (select array_agg(c.id order by c.id)::text from private.checkins c where c.estadia_id=e.id) as checkins
     from private.estadias e where e.id=$1`, [origen.id]);
 
+  const recActiva = await contexto({ isMobile: true, hasTouch: true });
+  await recepcionLogin(recActiva.page);
+  await recActiva.page.getByRole('tab', { name: /En estadía/ }).tap();
+  await recActiva.page.locator('.pp-card', { hasText: `N.º ${numeroOrigen}` }).getByRole('button', { name: 'Corregir reserva' }).tap();
+  const dialogoRec = recActiva.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
+  await dialogoRec.getByLabel('Habitación', { exact: true }).fill('112');
+  await dialogoRec.getByRole('button', { name: 'Guardar solo habitación' }).tap();
+  await dialogoRec.getByText('Esto lo puede hacer solamente el dueño.').waitFor();
+  ok((await sql1('select habitacion from private.estadias where id=$1',[origen.id])).habitacion === '9',
+    'Recepción queda rechazada por el servidor incluso dentro de los diez minutos');
+  await recActiva.ctx.close();
+
+  const otraClave = 'equipo-dueno-qa';
+  await back.sql("insert into private.usuarios(alias,rol,hash_clave) values('Otra persona','admin',extensions.crypt($1,extensions.gen_salt('bf')))", [otraClave]);
   const dueno = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await entrarAdmin(dueno.page, '#/recepcion');
+  await entrarAdmin(dueno.page, '#/recepcion', otraClave);
   await dueno.page.getByRole('heading', { name: 'Reservas' }).waitFor();
   await dueno.page.getByRole('tab', { name: /En estadía/ }).tap();
   const fila = dueno.page.locator('.pp-card', { hasText: `N.º ${numeroOrigen}` });
@@ -1996,6 +2014,24 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
     'Historial muestra la habitación corregida sin modificar cuarto operativo ni salida');
   ok(hist.errores.length === 0, 'historial sin errores de interfaz');
   await hist.ctx.close();
+
+  const alta = await contexto({ isMobile: true, hasTouch: true });
+  await entrarAdmin(alta.page, '#/recepcion');
+  let avisoAlta = '';
+  alta.page.on('dialog', async d => { avisoAlta = d.message(); await d.accept(); });
+  await alta.page.getByRole('button', { name: 'Crear reserva' }).tap();
+  await alta.page.getByRole('button', { name: /Reserva rápida/ }).tap();
+  const rapida = alta.page.getByRole('dialog');
+  await rapida.getByLabel('Habitación', { exact: true }).fill('112');
+  await rapida.getByRole('radio', { name: 'Doble', exact: true }).tap();
+  await rapida.getByLabel('Cantidad de noches').fill('1');
+  await rapida.getByLabel('Cantidad de huéspedes').fill('1');
+  await rapida.getByLabel('Valor total de la habitación').fill('8900');
+  await rapida.getByRole('button', { name: 'Generar códigos' }).tap();
+  await alta.page.locator('.codigo-panel').getByText('Hab. 112', { exact: true }).waitFor();
+  ok(avisoAlta === mensaje && !!(await sql1("select llegada_real from private.estadias where habitacion='112' and monto=8900")).llegada_real,
+    'el aviso de limpieza permite generar el código de una rápida con hora real');
+  await alta.ctx.close();
 });
 
 await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creación (solo fixtures)', async () => {
@@ -2051,7 +2087,7 @@ await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creaci�
 });
 
 await seccion('22. Geometría móvil de reservas y acciones (fixtures sintéticos)', async () => {
-  await reiniciar();
+  await reiniciarConEditor();
   await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
   const canal = (await sql1(`select id from private.catalogo where tipo = 'canal' and nombre = 'Directo'`)).id;
