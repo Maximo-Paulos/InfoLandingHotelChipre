@@ -15,6 +15,8 @@ on:
       - 'src/App.jsx'
       - 'src/admin/AdminInicio.jsx'
       - 'src/styles.css'
+      - 'scripts/backend-local.mjs'
+      - 'supabase/migrations/20261227010000_busqueda_titular_anotado.sql'
       - 'scripts/e2e-checkin.mjs'
       - 'scripts/test-hub.mjs'
       - 'scripts/test-salidas.mjs'

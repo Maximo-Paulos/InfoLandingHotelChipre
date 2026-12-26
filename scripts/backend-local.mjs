@@ -66,6 +66,8 @@ async function crearBase(conEstadias) {
       'supabase/migrations/20261223020000_inventario_tablero_configuracion_atomica.sql'
     ]) await db.exec(fs.readFileSync(raiz(archivo), 'utf8'));
   }
+  // Las RPC de lectura actuales se cargan después de las migraciones opcionales; la base legacy sin estadías queda intacta.
+  if (conEstadias) await db.exec(fs.readFileSync(raiz('supabase/migrations/20261227010000_busqueda_titular_anotado.sql'), 'utf8'));
   await db.query(`insert into private.admin (id, hash) values (1, extensions.crypt($1, extensions.gen_salt('bf')))`, [CLAVE_ADMIN]);
   // CONTENIDO_JSON=archivo.json arranca con el contenido de la guía real (sin los bloques nuevos), para probar con datos de verdad.
   const contenido = process.env.CONTENIDO_JSON ? JSON.parse(fs.readFileSync(process.env.CONTENIDO_JSON, 'utf8')) : hotel;

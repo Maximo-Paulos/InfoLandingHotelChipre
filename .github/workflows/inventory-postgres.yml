@@ -37,3 +37,4 @@ jobs:
       - run: bash scripts/test-inventario-concurrencia-postgres.sh
       - run: createdb chipre_inventory_hotfix_qa
       - run: PGDATABASE=chipre_inventory_hotfix_qa bash scripts/test-inventario-hotfix-postgres.sh
+      - run: PGDATABASE=chipre_inventory_hotfix_qa bash scripts/test-titulares-postgres.sh

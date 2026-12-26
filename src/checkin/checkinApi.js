@@ -47,7 +47,7 @@ export const adminAnotadaGuardar = (clave, id, r) => rpc('admin_anotada_guardar'
 // Recepción también anota y corrige (por ejemplo, al que llega de la calle sin reserva: a su nombre, con el monto, y sigue con el check-in). Cancelar es solo del dueño.
 export const recepcionAnotadaGuardar = (clave, id, r) => rpc('recepcion_anotada_guardar', { p_clave: clave, p_id: id, ...deAnotada(r) });
 // «Próximas reservas» de recepción: todas las anotadas que esperan al huésped (cerca o lejos), cada una con si ya se puede hacer su check-in.
-export const recepcionProximas = (clave) => rpc('recepcion_proximas', { p_clave: clave });
+export const recepcionProximas = (clave) => rpc('recepcion_listas_con_titular', { p_clave: clave, p_lista: 'reservas' });
 // Cierra a mano una reserva a la que ya ingresó al menos un huésped y el resto no va a venir. Reabrirla es solo del dueño.
 export const recepcionEstadiaCerrar = (clave, id) => rpc('recepcion_estadia_cerrar', { p_clave: clave, p_id: id });
 export const adminEstadiaReabrir = (clave, id) => rpc('admin_estadia_reabrir', { p_clave: clave, p_id: id });
@@ -86,7 +86,7 @@ export const pushEstado = (clave, endpoint) => rpc('push_estado', { p_clave: cla
 export const pushPrueba = (clave, endpoint) => rpc('push_prueba', { p_clave: clave, p_endpoint: endpoint });
 export const adminPushConfig = (clave, nombre = null, checkinRecepcion = null) => rpc('admin_push_config', { p_clave: clave, p_nombre: nombre, p_checkin_recepcion: checkinRecepcion });
 // Salidas: las reservas con gente adentro y cuándo salen (llegada + noches), con sus extensiones. Recepción ve los días que fija el dueño; el dueño, 60 días para cada lado.
-export const recepcionSalidas = (clave) => rpc('recepcion_salidas', { p_clave: clave });
+export const recepcionSalidas = (clave) => rpc('recepcion_listas_con_titular', { p_clave: clave, p_lista: 'salidas' });
 // Extiende una estadía: suma `noches` y corre la salida. NO toca el pago original de la reserva: la plata de la extensión son COBROS propios de la extensión.
 //   monto: lo que cuesta la extensión (con el precio por noche que sea: puede ser distinto del de la reserva) · opciones: { cobertura: 'cobro' | 'cubierta' (a $0, ya cubierta), cobrar: true (registrar enseguida
 //   el cobro) | false (queda pendiente), cobradoEn: fecha/hora real del cobro (solo el dueño; recepción solo «ahora») }. En obra social (canal sin cobro) la base la deja como «factura aparte» y no genera cobros.
@@ -206,3 +206,6 @@ export const MENSAJES = {
 
 export const textoError = (e) => (e?.codigo ? MENSAJES[e.codigo] ?? e.codigo : 'No se pudo conectar. Revisá tu conexión e intentá de nuevo.');
 export const textoCodigo = (codigo) => MENSAJES[codigo] ?? 'No se pudo completar. Intentá de nuevo.';
+
+export const adminBuscarTitularesAnotados = (clave, buscar) => rpc('admin_buscar_titulares_anotados', { p_clave: clave, p_buscar: buscar });
+export const adminFichaReserva = (clave, id) => rpc('admin_ficha_reserva', { p_clave: clave, p_id: id });

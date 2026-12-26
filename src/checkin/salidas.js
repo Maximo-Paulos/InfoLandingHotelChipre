@@ -44,7 +44,7 @@ const personas = (lista) => lista.reduce((s, x) => s + (Number(x.con_checkin) ||
 // Reparte las salidas en secciones. buscar: cada palabra tiene que estar (nombre, habitación, N.º de reserva, quienes están, canal).
 export function clasificarSalidas(datos, buscar = '') {
   const palabras = normalizar(buscar).split(' ').filter(Boolean);
-  const coincide = (s) => !palabras.length || palabras.every((p) => normalizar([s.titular, s.habitacion, s.numero, s.canal, s.categoria, ...(s.ingresaron ?? [])].filter((x) => x != null && x !== '').join(' ')).includes(p));
+  const coincide = (s) => !palabras.length || palabras.every((p) => normalizar([s.titular, ...(s.titulares_anotados ?? []), s.habitacion, s.numero, s.canal, s.categoria, ...(s.ingresaron ?? [])].filter((x) => x != null && x !== '').join(' ')).includes(p));
   const c = { atrasadas: [], hoy: [], salidasHoy: [], manana: [], pasado: [], proximas: [], sinfecha: [], salieron: [] };
   for (const s of datos?.sin_fecha ?? []) if (coincide(s) && !s.salio_en) c.sinfecha.push(s);
   for (const s of datos?.salidas ?? []) {

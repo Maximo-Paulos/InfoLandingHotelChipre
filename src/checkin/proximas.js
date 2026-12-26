@@ -12,7 +12,7 @@ export function filtrarProximas(reservas, consulta) {
   const palabras = normalizar(consulta).split(' ').filter(Boolean);
   if (!palabras.length) return reservas;
   return reservas.filter((a) => {
-    const texto = normalizar([a.titular, a.habitacion, a.nota, a.canal, a.categoria, a.numero, ...(a.ingresaron ?? [])].filter((x) => x != null && x !== '').join(' '));
+    const texto = normalizar([a.titular, ...(a.titulares_anotados ?? []), a.habitacion, a.nota, a.canal, a.categoria, a.numero, ...(a.ingresaron ?? [])].filter((x) => x != null && x !== '').join(' '));
     return palabras.every((p) => texto.includes(p));
   });
 }

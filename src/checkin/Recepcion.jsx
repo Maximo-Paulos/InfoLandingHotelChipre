@@ -7,7 +7,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaReabrir, adminExtensionAnular, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminFichaReserva, adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaReabrir, adminExtensionAnular, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -20,6 +20,7 @@ import { ventaDeHoy } from './Llegadas.jsx';
 import Modal from './Modal.jsx';
 import CrearReservaMenu from './CrearReservaMenu.jsx';
 import Planilla from './Planilla.jsx';
+import { Ficha } from './ListaHuespedes.jsx';
 import ReservaForm, { cobroLinea, detalleTexto, hoyAR, huespedesTexto, plata } from './ReservaForm.jsx';
 import { paraUnir } from './hub.js';
 import Unificar from './Unificar.jsx';
@@ -82,6 +83,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const [estado, setEstado] = useState(null); // la última respuesta + { recibido }
   const [error, setError] = useState('');
   const [editando, setEditando] = useState(null);
+  const [fichaReserva, setFichaReserva] = useState(null);
   const [nuevo, setNuevo] = useState(false);
   const [rapida, setRapida] = useState(false); // la ventana de «Reserva rápida (sin nombre)»
   const [trabajando, setTrabajando] = useState(null); // la reserva de la lista a la que se le está dando código o que se está anulando
@@ -570,6 +572,14 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
 
   const activo = estado?.activo;
   const huespedes = estado?.huespedes ?? [];
+  const abrirFichaReserva = async (f) => {
+    if (f.datos) { setFichaReserva(f); return; }
+    try {
+      const r = await adminFichaReserva(clave, f.id);
+      if (r.ok && r.ficha) setFichaReserva(r.ficha);
+      else setError('No se pudo abrir la ficha del huésped.');
+    } catch { setError('No se pudo abrir la ficha del huésped.'); }
+  };
   const venta = ventaDeHoy(cotizaciones);
   const pideDolar = !!anotando || vista === 'reservas' || !!haciendoCheckin;
   useEffect(() => {
@@ -637,14 +647,14 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
               onAbrir={(a) => { setAviso(''); setHaciendoCheckin(a); }} onAnotar={() => { setAviso(''); duplicadaAvisada.current = ''; setAnotando('nueva'); }} onRapida={() => { setAviso(''); duplicadaAvisada.current = ''; setRapida(true); }}
               onEditarAnotada={(a) => { setAviso(''); setAnotando(a); }}
               onDarCodigo={darCodigo} onCerrar={cerrarEstadia} onReabrir={reabrirEstadia} onEliminar={eliminarReserva} onRestaurar={restaurarReserva} onUnificar={setUnificando} onDescartar={descartarPar}
-              onCheckinMano={(x) => { setAviso(''); setCargandoMano(x); }} onCronologia={setCronologia} onEditarReserva={abrirEditorReserva} />
+              onCheckinMano={(x) => { setAviso(''); setCargandoMano(x); }} onCronologia={setCronologia} onEditarReserva={abrirEditorReserva} huespedesDetalle={huespedes} onFicha={abrirFichaReserva} />
           </>
         )}
 
         {vista === 'salidas' && (
           <Salidas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} trabajando={trabajando}
             onExtender={(s) => { setAviso(''); setExtendiendo(s); }} onMarcar={marcarSalida} onDeshacer={deshacerExtension} onCobrar={(s, extension) => { setAviso(''); setCobrando({ salida: s, extension }); }}
-            onAnularCobro={anularCobro} onCompletar={(s) => { setAviso(''); setCompletando(s); }} onCronologia={setCronologia} />
+            onAnularCobro={anularCobro} onCompletar={(s) => { setAviso(''); setCompletando(s); }} onCronologia={setCronologia} huespedesDetalle={huespedes} onFicha={abrirFichaReserva} />
         )}
 
         {estado && vista === 'huespedes' && (
@@ -727,6 +737,8 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
         </Modal>
       )}
 
+
+      {fichaReserva && <Ficha fila={fichaReserva} onCerrar={() => setFichaReserva(null)} />}
 
       {editando && (
         <EditarHuesped

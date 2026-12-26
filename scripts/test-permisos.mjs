@@ -77,6 +77,7 @@ const permitidas = {
   recepcion_fotos: 've y agrega fotos del documento (no las quita)',
   recepcion_llegada_iniciar: 'hace el check-in de una reserva anotada',
   recepcion_proximas: 'lee las reservas de los días permitidos',
+  recepcion_listas_con_titular: 'enriquece únicamente las listas autorizadas sin modificar datos',
   recepcion_reserva_abrir: 'le vuelve a dar código a una reserva abierta',
   recepcion_reserva_anular: 'SOLO el dueño: elimina (anula) una reserva',
   recepcion_reserva_cerrar: 'apaga o extiende el código que se ve',

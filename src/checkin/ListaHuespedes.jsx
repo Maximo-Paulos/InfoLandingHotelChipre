@@ -84,7 +84,7 @@ function Dato({ etiqueta, children }) {
 }
 
 // La ficha de una persona (una hoja que sube desde abajo).
-function Ficha({ fila, puedeEditar, onCerrar, onEditar, onFotos, reservas, onAsignar, onEditarReserva, reservaEditable }) {
+export function Ficha({ fila, puedeEditar, onCerrar, onEditar, onFotos, reservas, onAsignar, onEditarReserva, reservaEditable }) {
   const d = fila.datos ?? {};
   const habitacion = fila.estadia?.habitacion_historica ?? fila.habitacion;
   const fotos = fotosDe(fila);
