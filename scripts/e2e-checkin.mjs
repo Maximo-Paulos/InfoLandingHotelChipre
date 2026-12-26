@@ -1845,13 +1845,16 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   const recActiva = await contexto({ isMobile: true, hasTouch: true });
   await recepcionLogin(recActiva.page);
   await recActiva.page.getByRole('tab', { name: /En estadía/ }).tap();
-  await recActiva.page.locator('.pp-card', { hasText: `N.º ${numeroOrigen}` }).getByRole('button', { name: 'Corregir reserva' }).tap();
-  const dialogoRec = recActiva.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
-  await dialogoRec.getByLabel('Habitación', { exact: true }).fill('112');
-  await dialogoRec.getByRole('button', { name: 'Guardar solo habitación' }).tap();
-  await dialogoRec.getByText('Esto lo puede hacer solamente el dueño.').waitFor();
-  ok((await sql1('select habitacion from private.estadias where id=$1',[origen.id])).habitacion === '9',
-    'Recepción queda rechazada por el servidor incluso dentro de los diez minutos');
+  const botonRec = recActiva.page.locator('.pp-card', { hasText: `N.º ${numeroOrigen}` }).getByRole('button', { name: 'Corregir reserva' });
+  const intento = await back.llamar('recepcion_estadia_habitacion_corregir', { p_clave: CLAVE_RECEPCION, p_id: origen.id, p_habitacion: '112' });
+  ok(await botonRec.isDisabled() && intento.error === 'sin_permiso' &&
+    (await sql1('select habitacion from private.estadias where id=$1',[origen.id])).habitacion === '9',
+    'Recepción no puede corregir la reserva en pantalla ni por RPC, incluso dentro de los diez minutos');
+  await recActiva.page.goto(BASE + '#/recepcion/huespedes');
+  await recActiva.page.getByRole('button', { name: /Ver a .*QA-Origen/ }).tap();
+  const fichaRec = recActiva.page.getByRole('dialog');
+  ok(await fichaRec.getByRole('button', { name: 'Corregir reserva' }).count() === 0 && await fichaRec.getByRole('button', { name: /Editar/ }).count() > 0,
+    'Recepción conserva la edición del huésped sin acceso a la reserva');
   await recActiva.ctx.close();
 
   const otraClave = 'equipo-dueno-qa';
@@ -1986,9 +1989,9 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   const filaRecep = rec.page.locator('.pp-card', { hasText: '112' });
   await filaRecep.waitFor();
   const corregirRecep = filaRecep.getByRole('button', { name: 'Corregir reserva' });
-  ok(await corregirRecep.isDisabled() && /Pasaron los 10 minutos para recepción/.test(await corregirRecep.getAttribute('title') ?? '')
+  ok(await corregirRecep.isDisabled() && /Solo el dueño/.test(await corregirRecep.getAttribute('title') ?? '')
     && await filaRecep.getByRole('button', { name: 'Corregir habitación' }).count() === 0,
-    'recepción conserva su límite de 10 minutos y no ve una segunda acción');
+    'recepción tampoco edita la reserva fuera de la ventana de datos de huésped');
   ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '112', 'el bloqueo de recepción no modifica la reserva');
   ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
   await rec.ctx.close();
@@ -2012,6 +2015,21 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   const actual = await sql1('select habitacion, noches, salio_en from private.estadias where id=$1', [origen.id]);
   ok(actual.habitacion === '112' && actual.noches === 6 && cierre.salio_en && String(actual.salio_en) === String(cierre.salio_en),
     'Historial muestra la habitación corregida sin modificar cuarto operativo ni salida');
+  await hist.page.goto(BASE + '#/recepcion/huespedes');
+  const grupoCerrado = hist.page.getByRole('region', { name: 'Reserva de habitación 118' });
+  await grupoCerrado.getByRole('button', { name: /Ver a .*QA-Origen/ }).tap();
+  const fichaCerrada = hist.page.getByRole('dialog');
+  await fichaCerrada.getByText('Hab. 118', { exact: true }).waitFor();
+  await fichaCerrada.getByRole('button', { name: 'Corregir reserva' }).tap();
+  await modal.getByText(/Esta estadía ya terminó/).waitFor();
+  ok(await modal.getByLabel('Habitación', { exact: true }).inputValue() === '118', 'la ficha del huésped y su editor muestran la misma corrección histórica');
+  await modal.getByLabel('Habitación', { exact: true }).fill('119');
+  await modal.getByRole('button', { name: 'Guardar solo habitación' }).tap();
+  await modal.getByText(/Habitación guardada/).waitFor();
+  await modal.getByRole('button', { name: 'Cerrar' }).tap();
+  await hist.page.getByRole('region', { name: 'Reserva de habitación 119' }).waitFor();
+  const fichaBase = await sql1('select habitacion from private.checkins where estadia_id=$1', [origen.id]);
+  ok(fichaBase.habitacion === '112', 'corregir desde la ficha actualiza la etiqueta y conserva el cuarto operativo');
   ok(hist.errores.length === 0, 'historial sin errores de interfaz');
   await hist.ctx.close();
 
@@ -2290,7 +2308,7 @@ await seccion('22. Geometría móvil de reservas y acciones (fixtures sintético
   await rec.page.getByRole('tab', { name: /Falta llegar/ }).tap();
   const cardRec = rec.page.locator('.pp-item', { hasText: 'QA-Falta-1' });
   await cardRec.waitFor();
-  ok(await cardRec.getByRole('button', { name: 'Corregir reserva' }).isVisible(), 'recepción conserva la acción dentro de su ventana autorizada');
+  ok(await cardRec.getByRole('button', { name: 'Corregir reserva' }).isDisabled(), 'recepción no ve habilitada una corrección de anotada que el servidor deniega');
   await layout(rec.page, 390, cardRec, 'Falta llegar con rol recepción');
   await rec.ctx.close();
 });

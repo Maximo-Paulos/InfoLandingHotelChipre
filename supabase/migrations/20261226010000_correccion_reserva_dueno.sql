@@ -58,15 +58,17 @@ before insert or update of habitacion,noche_operativa,llegada_real,noches,salida
 for each row when (new.editado_en is distinct from now() or current_setting('app.correccion_dueno',true) is distinct from ('e'||new.id::text))
 execute function private.inventario_ocupacion_validar_escritura();
 
+-- La anotada ya convertida solo se sincroniza con su propia estadía.
+-- Una pendiente se autoriza por su ID de anotada, nunca por el del destino.
 create or replace trigger inventario_fechado_anotadas
 before insert or update of habitacion,fecha_ingreso,noches,cancelada_en on private.reservas_anotadas
-for each row when (new.editado_en is distinct from now() or current_setting('app.correccion_dueno',true) is distinct from ('a'||new.id::text))
+for each row when (new.editado_en is distinct from now() or current_setting('app.correccion_dueno',true) is distinct from coalesce('e'||new.estadia_id::text,'a'||new.id::text))
 execute function private.inventario_ocupacion_validar_escritura();
 
 create or replace trigger anotadas_bloquear_reubicacion_pendiente
 before update of estadia_id,habitacion,fecha_ingreso,noches on private.reservas_anotadas
 for each row when (new.estadia_id is distinct from old.estadia_id or new.editado_en is distinct from now()
-  or current_setting('app.correccion_dueno',true) is distinct from ('a'||new.id::text))
+  or current_setting('app.correccion_dueno',true) is distinct from coalesce('e'||new.estadia_id::text,'a'||new.id::text))
 execute function private.inventario_anotada_bloquear_reubicacion();
 
 create or replace function public.recepcion_anotada_guardar(p_clave text, p_id bigint, p_titular text, p_ingreso date, p_habitacion text, p_noches int, p_categoria int, p_canal int, p_huespedes int,
@@ -293,6 +295,34 @@ begin
   return json_build_object('ok', true);
 end;
 $$;
+
+-- Tanto admin_huespedes como recepcion_estado entregan esta reserva
+-- dentro de la ficha. El registro de check-in conserva el cuarto original.
+create or replace function private.estadia_json(p_id bigint, p_edicion_min int default null)
+returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object(
+    'id', e.id, 'numero', e.numero, 'habitacion', coalesce(h.habitacion_nueva,e.habitacion),
+    'habitacion_operativa', e.habitacion, 'habitacion_historica', h.habitacion_nueva, 'salio_en', e.salio_en,
+    'monto', e.monto, 'moneda', e.moneda, 'pago_hotel', e.pago_hotel, 'fecha_sena', e.fecha_sena,
+    'noches', e.noches, 'noches_extra', private.estadia_noches_extra(e.id), 'noches_total', case when e.noches is null then null else e.noches + private.estadia_noches_extra(e.id) end,
+    'llegada_real', e.llegada_real, 'llegada_real_por', e.cargado_por, 'noche_operativa', e.noche_operativa,
+    'salida', private.estadia_salida(e.id), 'canal_id', e.canal_id, 'canal', ca.nombre, 'canal_cobra', ca.cobra, 'categoria_id', e.categoria_id, 'categoria', cg.nombre,
+    'medio_pago_id', e.medio_pago_id, 'medio_pago', m.nombre, 'fecha_cobro', e.fecha_cobro,
+    'esperados', e.huespedes_esperados, 'con_checkin', (select count(*)::int from private.checkins_activos c where c.estadia_id = e.id), 'anulada', e.anulada_en is not null,
+    'cargado_por', e.cargado_por, 'creado', e.creado, 'titular', e.titular, 'nota', e.nota,
+    'editable_seg', case when p_edicion_min is null then null
+                         else greatest(0, floor(extract(epoch from (e.creado + make_interval(mins => p_edicion_min) - now()))))::int end)
+    from private.estadias e
+    join private.medios_pago m on m.id = e.medio_pago_id
+    join private.catalogo ca on ca.id = e.canal_id
+    left join private.catalogo cg on cg.id = e.categoria_id
+    left join lateral (
+      select h.habitacion_nueva from private.reserva_habitacion_historica h
+      where e.salio_en is not null and h.estadia_id=e.id order by h.id desc limit 1
+    ) h on true
+   where e.id = p_id;
+$$;
+revoke all on function private.estadia_json(bigint,int) from public,anon,authenticated;
 
 revoke all on function private.estadia_habitacion_corregir(text,boolean,bigint,text) from public,anon,authenticated;
 revoke all on function private.estadia_editar(text,boolean,bigint,text,numeric,text,int,date,numeric,date,int,int,int,int) from public,anon,authenticated;

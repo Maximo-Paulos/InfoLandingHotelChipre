@@ -24,7 +24,7 @@ const personas = (n) => `${n} ${n === 1 ? 'huésped' : 'huéspedes'}`;
 //   clave · version (sube cuando algo cambió y la lista se vuelve a pedir) · salir() · dueno · apagado · trabajando (id de la reserva a la que se le está haciendo algo)
 //   onAbrir(anotada) · onAnotar() · onRapida() · onDarCodigo(estadiaId) · onCerrar(estadia) · onReabrir(estadia) · onCronologia({ tipo, id }) · onCheckinMano({ tipo, …reserva })
 //   solo el dueño: onEliminar({ tipo, …reserva }) · onRestaurar({ tipo, …lo eliminado }) · onUnificar(pareja) · onDescartar(pareja)
-export default function Reservas({ clave, version = 0, salir, dueno = false, edicionActiva = false, edicionMin = 10, apagado = false, trabajando = null, onAbrir, onAnotar, onRapida, onEditarAnotada, onDarCodigo, onCerrar, onReabrir, onEliminar, onRestaurar, onUnificar, onDescartar, onCheckinMano, onCronologia, onEditarReserva }) {
+export default function Reservas({ clave, version = 0, salir, dueno = false, apagado = false, trabajando = null, onAbrir, onAnotar, onRapida, onEditarAnotada, onDarCodigo, onCerrar, onReabrir, onEliminar, onRestaurar, onUnificar, onDescartar, onCheckinMano, onCronologia, onEditarReserva }) {
   const [datos, setDatos] = useState(null); // la última respuesta de la base
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
@@ -88,25 +88,11 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, edi
   };
 
   // Acciones secundarias conservan la cronología y eliminación recuperable; la edición queda a la vista en la tarjeta.
-  const puedeCorregirHabitacion = (x) => dueno || (edicionActiva && x.creado && Date.now() <= Date.parse(x.creado) + edicionMin * 60_000);
-  const motivoBloqueoHabitacion = (x) => dueno ? '' : !edicionActiva
-    ? 'La edición está desactivada para recepción; solo el dueño puede corregir.'
-    : !x.creado
-      ? 'No hay una fecha de alta confiable; solo el dueño puede corregir.'
-      : `Pasaron los ${edicionMin} minutos para recepción; solo el dueño puede corregir.`;
-  const puedeEditarReserva = (x) => dueno || (edicionActiva && x.creado && Number.isFinite(Date.parse(x.creado)) && Date.now() <= Date.parse(x.creado) + edicionMin * 60_000);
-  const motivoBloqueoReserva = (x) => dueno ? '' : !edicionActiva
-    ? 'La edición está desactivada para recepción; solo el dueño puede corregir.'
-    : !x.creado || !Number.isFinite(Date.parse(x.creado))
-      ? 'No hay una fecha de alta confiable; solo el dueño puede corregir.'
-      : `Pasaron los ${edicionMin} minutos para recepción; solo el dueño puede corregir.`;
   const botonEdicion = (x, tipo) => {
-    const habilitado = puedeEditarReserva(x);
-    const motivo = motivoBloqueoReserva(x);
     const editar = tipo === 'anotada' ? onEditarAnotada : onEditarReserva;
     return (
       <button type="button" className="reserva-icono reserva-editar" aria-label="Corregir reserva"
-        title={!habilitado ? motivo : 'Corregir reserva'} onClick={() => editar?.(x)} disabled={!editar || !habilitado || trabajando === (tipo === 'anotada' ? `a${x.id}` : x.id)}>
+        title={dueno ? 'Corregir reserva' : 'Solo el dueño puede corregir la reserva.'} onClick={() => editar?.(x)} disabled={!editar || !dueno || trabajando === (tipo === 'anotada' ? `a${x.id}` : x.id)}>
         <Icon name="lapiz" size={22} sw={1.9} />
       </button>
     );

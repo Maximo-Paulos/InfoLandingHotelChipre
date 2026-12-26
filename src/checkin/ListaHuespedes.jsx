@@ -86,6 +86,7 @@ function Dato({ etiqueta, children }) {
 // La ficha de una persona (una hoja que sube desde abajo).
 function Ficha({ fila, puedeEditar, onCerrar, onEditar, onFotos, reservas, onAsignar, onEditarReserva, reservaEditable }) {
   const d = fila.datos ?? {};
+  const habitacion = fila.estadia?.habitacion_historica ?? fila.habitacion;
   const fotos = fotosDe(fila);
   const tel = d.telefono ? String(d.telefono) : '';
   const wa = tel.replace(/\D/g, '');
@@ -98,7 +99,7 @@ function Ficha({ fila, puedeEditar, onCerrar, onEditar, onFotos, reservas, onAsi
         </p>
       )}
       <dl className="ficha">
-        <Dato etiqueta="Habitación">{fila.habitacion ? `Hab. ${fila.habitacion}` : 'Sin asignar'}</Dato>
+        <Dato etiqueta="Habitación">{habitacion ? `Hab. ${habitacion}` : 'Sin asignar'}</Dato>
         {fila.estadia && <Dato etiqueta="Reserva">{detalleTexto(fila.estadia)}</Dato>}
         {fila.estadia && <Dato etiqueta="Cobro de la habitación">{cobroLinea(fila.estadia)}</Dato>}
         {!fila.estadia && fila.medio_pago && <Dato etiqueta="Medio de pago">{fila.medio_pago}</Dato>}

@@ -76,6 +76,11 @@ try {
   for (const [k,v] of Object.entries({ monto:140, moneda:'USD', medio_pago_id:medio, pago_hotel:120, fecha_sena:hoy,
     fecha_cobro:hoy, categoria_id:categoria2, canal_id:canal2, huespedes_esperados:2, noches:3 })) assert.equal(corregida[k],v,k);
   assert.equal((await one('select habitacion_nueva from private.reserva_habitacion_historica where estadia_id=$1 order by id desc limit 1',[viejo])).habitacion_nueva,'114');
+  const datosAdmin = await db.llamar('admin_huespedes',{p_clave:CLAVE_ADMIN});
+  const visible = datosAdmin.huespedes.find(h => h.estadia?.id===viejo);
+  assert.equal(visible.estadia.habitacion,'114');
+  assert.equal(visible.estadia.habitacion_historica,'114');
+  assert.equal(visible.habitacion,original.datos.habitacion);
   console.log('Una cerrada admite todos los campos del editor y conserva la ficha, el checkout y las fechas reales');
 
   const mixto = await crear();
@@ -108,6 +113,25 @@ try {
   const corregir = {...anotada,p_id:alta.id,p_habitacion:'112',p_noches:2};
   assert.equal((await db.llamar('recepcion_anotada_guardar',corregir)).error,'sin_permiso');
   assert.equal((await db.llamar('recepcion_anotada_guardar',{...corregir,p_clave:owner})).ok,true);
+  const vinculada = await db.llamar('recepcion_anotada_guardar',{...anotada,p_habitacion:'8',p_titular:'Vinculada'});
+  const ajena = await db.llamar('recepcion_anotada_guardar',{...anotada,p_habitacion:'8',p_titular:'Ajena'});
+  const asociada = await crear();
+  await db.sql('update private.reservas_anotadas set estadia_id=$1 where id=$2',[asociada,vinculada.id]);
+  const extension = await one(`insert into private.estadia_extensiones(estadia_id,noches,monto,moneda,cargado_por)
+    values($1,1,150,'ARS','Fixture') returning id`,[asociada]);
+  await db.sql(`insert into private.inventario_reubicaciones_pendientes
+    (reserva_anotada_id,estadia_id,extension_id,habitacion_origen,fecha_ingreso,noches)
+    values ($1,$2,$3,'8',$4,1)`,[vinculada.id,asociada,extension.id,hoy]);
+  const snapshot = () => one(`select to_jsonb(a) ajena, to_jsonb(x) extension, to_jsonb(p) pendiente
+    from private.reservas_anotadas a, private.estadia_extensiones x, private.inventario_reubicaciones_pendientes p
+    where a.id=$1 and x.id=$2 and p.extension_id=x.id`, [ajena.id,extension.id]);
+  const previo = await snapshot();
+  assert.equal((await mover(asociada)).ok,true);
+  assert.equal((await one('select habitacion from private.reservas_anotadas where id=$1',[vinculada.id])).habitacion,'112');
+  assert.deepEqual(await snapshot(),previo);
+  await assert.rejects(db.sql("update private.reservas_anotadas set habitacion='112' where id=$1",[ajena.id]),/inventario_ocupada_por_fechas/);
+  assert.deepEqual(await snapshot(),previo);
+  console.log('Con ocupación fechada y pendiente se sincroniza solo la anotada vinculada, sin modificar extensión ni otra fila');
   assert.deepEqual(await stock(),inventario);
   for (const rol of ['anon','authenticated']) {
     const {permitido} = await one(`select bool_or(has_function_privilege($1,p.oid,'execute')) permitido
