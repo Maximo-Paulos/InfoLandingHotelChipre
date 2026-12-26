@@ -71,6 +71,7 @@ export const adminHuespedQuitar = (clave, id, quitar = true, motivo = null) => r
 export const adminHuespedesQuitados = (clave) => rpc('admin_huespedes_quitados', { p_clave: clave });
 const deReservaEdicion = (r) => { const { p_llegada_real, ...campos } = deReserva(r); return campos; };
 // La llegada real pertenece al alta rápida; el RPC de edición no acepta ese campo y nunca debe sobrescribirlo.
+export const adminHabitacionSalidaHoy = (clave, habitacion) => rpc('admin_habitacion_salida_hoy', { p_clave: clave, p_habitacion: habitacion });
 export const recepcionEstadiaEditar = (clave, id, r) => rpc('recepcion_estadia_editar', { p_clave: clave, p_id: id, ...deReservaEdicion(r) });
 export const adminEstadiaEditar = (clave, id, r) => rpc('admin_estadia_editar', { p_clave: clave, p_id: id, ...deReservaEdicion(r) });
 // Corrección de habitación de una estadía: operación del servidor que no recibe ni escribe otros campos.
@@ -187,6 +188,9 @@ export const MENSAJES = {
   misma_reserva: 'Elegiste la misma reserva dos veces.',
   demasiados_huespedes: 'Una reserva puede tener hasta 12 huéspedes. Con esos ya se pasa.',
   ya_salio: 'Esa reserva ya está marcada como salida. Si se queda, destildá «Ya salió» y extendela.',
+  inventario_reserva_conflicto: 'El inventario indica otra reserva en esas fechas. No se guardaron los cambios.',
+  inventario_vinculo_activo_revisar: 'Hay un vínculo activo con una habitación. Revisá la asignación antes de mover la reserva.',
+  inventario_movimiento_requiere_operacion_owner: 'Con el inventario activo, el cambio de habitación se hace desde Salidas.',
   habitacion_estadia_salio: 'La reserva tiene una salida efectiva; no se cambió la habitación.',
   habitacion_ocupada: 'No se puede guardar: las fechas se superponen con otra reserva o una estadía anterior no tiene salida efectiva confirmada. Revisá Próximas y Salidas; no se guardó ningún cambio.',
   disponibilidad_desconocida: 'No se puede confirmar que esté libre: faltan fechas o una salida efectiva. No se guardó ningún cambio.',

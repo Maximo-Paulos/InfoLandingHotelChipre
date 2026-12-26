@@ -6,7 +6,7 @@ import { useNoIndexar } from '../personal.js';
 import { cerrarSesion, entrarConClave, leerSesion } from '../sesion.js';
 import { cargarCotizaciones } from '../admin/cotizaciones.js';
 import { AvisosBanner } from '../components/Avisos.jsx';
-import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaReabrir, adminExtensionAnular, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
+import { adminAnotadaCancelar, adminCheckinManual, adminCheckinManualAnotada, adminCheckinManualEditar, adminCobroAnular, adminEstadiaCompletar, adminEstadiaReabrir, adminExtensionAnular, adminHabitacionSalidaHoy, adminRepetidaDescartar, adminReservaAnular, adminReservasUnificar, recepcionAnotadaGuardar, recepcionCodigoNuevo, recepcionEditar, recepcionEstadiaCerrar, recepcionEstadiaEditar, recepcionEstadiaHabitacionCorregir, recepcionEstadiaExtender, recepcionExtensionCobrar, recepcionEstado, recepcionLlegadaIniciar, recepcionReservaAbrir, recepcionReservaCerrar, recepcionReservaNueva, recepcionSalidaMarcar, textoCodigo } from './checkinApi.js';
 import AnotadaForm from './AnotadaForm.jsx';
 import CheckinManual from './CheckinManual.jsx';
 import CobrarExtension from './CobrarExtension.jsx';
@@ -218,8 +218,21 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     window.scrollTo({ top: 0, behavior: 'auto' });
   });
 
+  // Solo es un aviso de limpieza: no confirma ni modifica el estado del cuarto.
+  const confirmarHabitacion = async (habitacion) => {
+    if (rol !== 'admin') return null;
+    const r = await adminHabitacionSalidaHoy(clave, habitacion);
+    if (!r.ok) return { ok: false, mensaje: textoCodigo(r.error) };
+    if (r.salida_hoy && !window.confirm(`Verificá que la habitación ${habitacion} esté limpia antes de ingresar al huésped, ya que hubo una salida registrada hoy.`)) {
+      return { ok: false, cancelado: true };
+    }
+    return null;
+  };
+
   // Hace el check-in de una llegada anotada con el cobro elegido: arma la reserva y deja el código a la vista.
   const iniciarLlegada = async (r) => {
+    const avisoSalida = await confirmarHabitacion(haciendoCheckin.habitacion);
+    if (avisoSalida) return avisoSalida;
     const res = await recepcionLlegadaIniciar(clave, haciendoCheckin.id, r);
     if (!res.ok) {
       if (['anotada_ya_empezo', 'anotada_cancelada', 'llegada_fuera_de_fecha', 'no_existe'].includes(res.error)) { setHaciendoCheckin(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); await refrescar(); }
@@ -236,6 +249,8 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const abrirReserva = async (r) => {
     const dup = avisoDuplicada(r.habitacion);
     if (dup) return { ok: false, mensaje: dup };
+    const avisoSalida = await confirmarHabitacion(r.habitacion);
+    if (avisoSalida) return avisoSalida;
     const res = await recepcionReservaNueva(clave, r);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     setRapida(false);
@@ -516,7 +531,8 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       ...(estado?.huespedes ?? []).map((h) => h.estadia),
       ...(estado?.reservas_abiertas ?? []).map((x) => x.estadia)
     ].filter(Boolean);
-    const completa = detalladas.find((e) => Number(e.id) === id) ?? reserva;
+    // Historial trae la etiqueta corregida, que puede diferir del cuarto operativo.
+    const completa = reserva.habitacion_operativa != null ? reserva : detalladas.find((e) => Number(e.id) === id) ?? reserva;
     const camposNecesarios = ['habitacion', 'monto', 'moneda', 'medio_pago_id', 'fecha_cobro', 'pago_hotel', 'fecha_sena', 'noches', 'canal_id', 'categoria_id', 'esperados'];
     const tieneDatosCompletos = camposNecesarios.every((k) => Object.prototype.hasOwnProperty.call(completa ?? {}, k));
     if (!tieneDatosCompletos) {
@@ -528,24 +544,20 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   };
 
   const guardarReserva = async (r) => {
-    if (cambioHabitacion(r)) {
-      if (cambioOtrosCampos(r)) {
-        return { ok: false, mensaje: 'Cambiaste la habitación y otros datos. Para evitar un guardado parcial, primero elegí «Guardar solo habitación». Los demás cambios siguen en el formulario.' };
-      }
-      const res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, r.habitacion);
-      if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
-      setEditandoReserva(null);
-      setVersion((v) => v + 1);
-      await refrescar();
-      return { ok: true };
-    }
-    const res = await recepcionEstadiaEditar(clave, editandoReserva.id, r);
+    const avisoSalida = cambioHabitacion(r) && await confirmarHabitacion(r.habitacion);
+    if (avisoSalida) return avisoSalida;
+    const res = cambioHabitacion(r) && !cambioOtrosCampos(r)
+      ? await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, r.habitacion)
+      : await recepcionEstadiaEditar(clave, editandoReserva.id, r);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
+    setVersion((v) => v + 1);
     setEditandoReserva(null);
     await refrescar();
     return { ok: true };
   };
   const guardarSoloHabitacion = async ({ habitacion }) => {
+    const avisoSalida = await confirmarHabitacion(habitacion);
+    if (avisoSalida) return avisoSalida;
     const res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, habitacion);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
     setEditandoReserva((anterior) => anterior ? { ...anterior, habitacion: res.habitacion ?? habitacion } : anterior);

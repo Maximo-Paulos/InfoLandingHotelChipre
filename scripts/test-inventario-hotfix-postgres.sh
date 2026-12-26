@@ -22,7 +22,8 @@ for f in \
   supabase/migrations/20261223030000_inventario_tablero_historial_checkins.sql \
   supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql \
   supabase/migrations/20261223060000_inventario_corregir_vinculo_activo.sql \
-  supabase/migrations/20261224010000_inventario_ocupaciones_fechadas.sql; do
+  supabase/migrations/20261224010000_inventario_ocupaciones_fechadas.sql \
+  supabase/migrations/20261226010000_correccion_reserva_dueno.sql; do
   sql -q -f "$f"
 done
 sql -q <<'SQL'

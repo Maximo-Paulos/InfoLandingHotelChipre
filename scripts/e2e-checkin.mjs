@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { CLAVE_ADMIN, CLAVE_RECEPCION, SQL_RECEPCION, iniciarBackend } from './backend-local.mjs';
+import { esquemaAnterior, migrarEditor, historialDestino } from './fixture-edicion-reservas.mjs';
 import { infoJpeg } from '../src/checkin/jpegReducido.js';
 import { ESQUINAS_EXIF, conOrientacion, esquinasDe, jpegGrande } from './fotos-ayuda.mjs';
 
@@ -1808,7 +1809,14 @@ await seccion('19. Continuar el check-in tardío en la misma reserva', async () 
 });
 
 await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async () => {
-  await reiniciar();
+  const previo = process.env.INVENTARIO_PREVIEW;
+  process.env.INVENTARIO_PREVIEW = '1';
+  try { await reiniciar(); } finally {
+    if (previo === undefined) delete process.env.INVENTARIO_PREVIEW;
+    else process.env.INVENTARIO_PREVIEW = previo;
+  }
+  await esquemaAnterior(back);
+  await migrarEditor(back);
   await back.sql(SQL_RECEPCION, [CLAVE_RECEPCION]);
   await configurar({ activo: true, edicion_activa: true, edicion_min: 10, dias_recepcion: 5, usos_max: 20 });
   const canal = (await sql1(`select id from private.catalogo where tipo = 'canal' and nombre = 'Directo'`)).id;
@@ -1818,10 +1826,11 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
     p_clave: CLAVE_RECEPCION, p_habitacion: habitacion, p_monto: 100000, p_moneda: 'ARS', p_medio_pago: 2,
     p_fecha: hoy, p_noches: 2, p_canal: canal, p_categoria: categoria, p_huespedes: 1
   });
+  await historialDestino(back, canal, categoria, hoy);
   const destino = await crear('106');
   ok(destino.ok === true, 'se prepara un destino sintético ocupado');
   await huespedPorApi({ nombre: 'QA-Destino', apellido: 'Prueba', email: 'qa-destino@example.test', doc_numero: '30123460', anio_nac: 1990 });
-  const origen = await crear('105');
+  const origen = await crear('9');
   ok(origen.ok === true, 'se prepara una reserva sintética con check-in');
   await huespedPorApi({ nombre: 'QA-Origen', apellido: 'Prueba', email: 'qa-origen@example.test', doc_numero: '30123461', anio_nac: 1990 });
   const numeroOrigen = (await sql1(`select numero from private.estadias where id=$1`, [origen.id])).numero;
@@ -1833,7 +1842,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   await entrarAdmin(dueno.page, '#/recepcion');
   await dueno.page.getByRole('heading', { name: 'Reservas' }).waitFor();
   await dueno.page.getByRole('tab', { name: /En estadía/ }).tap();
-  const fila = dueno.page.locator('.pp-card', { hasText: '105' });
+  const fila = dueno.page.locator('.pp-card', { hasText: `N.º ${numeroOrigen}` });
   await fila.waitFor();
   ok(await fila.getByRole('button', { name: 'Corregir reserva' }).count() === 1
     && await fila.getByRole('button', { name: 'Corregir habitación' }).count() === 0, 'Reservas muestra una sola acción de corrección');
@@ -1850,11 +1859,25 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
     if (response.url().includes('/rpc/recepcion_estadia_editar')) editStatus = response.status();
   };
   dueno.page.on('response', capturarEstado);
-  await editor.getByLabel('Habitación', { exact: true }).fill('106');
+  const avisos = [];
+  let aceptar = false;
+  const mensaje = 'Verificá que la habitación 112 esté limpia antes de ingresar al huésped, ya que hubo una salida registrada hoy.';
+  dueno.page.on('dialog', async d => {
+    avisos.push({ tipo: d.type(), mensaje: d.message() });
+    if (aceptar) await d.accept(); else await d.dismiss();
+  });
+  await editor.getByLabel('Habitación', { exact: true }).fill('112');
+  await editor.getByRole('button', { name: 'Guardar solo habitación' }).tap();
+  await editor.getByRole('button', { name: 'Guardar cambios' }).waitFor();
+  ok(avisos.length === 1 && avisos[0].tipo === 'confirm' && avisos[0].mensaje === mensaje &&
+    (await sql1('select habitacion from private.estadias where id=$1',[origen.id])).habitacion === '9',
+    'cancelar el aviso de salida local de hoy deja el cuarto original');
+  aceptar = true;
   await editor.getByRole('button', { name: 'Guardar solo habitación' }).tap();
   await editor.getByRole('alert').filter({ hasText: 'Los demás cambios siguen sin guardar' }).waitFor();
+  ok(avisos.length === 2 && avisos[1].mensaje === mensaje, 'aceptar el aviso permite guardar solo habitación');
   let estado = await sql1(`select habitacion, noches from private.estadias where id=$1`, [origen.id]);
-  ok(estado.habitacion === '106' && estado.noches === 2, 'la corrección deja guardar un destino ya asignado sin modificar noches');
+  ok(estado.habitacion === '112' && estado.noches === 2, '9 → 112 con padrón, inventario apagado y cuatro salidas tardías conserva noches');
   await editor.getByLabel('Cantidad de noches').fill('3');
   await editor.getByRole('button', { name: 'Guardar cambios' }).tap();
   const resultadoGuardado = await editor.waitFor({ state: 'detached', timeout: 5000 }).then(() => 'cerrado').catch(async () => {
@@ -1863,7 +1886,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   });
   if (resultadoGuardado !== 'cerrado') throw new Error(`guardado general no cerró el editor: ${resultadoGuardado}`);
   estado = await sql1(`select habitacion, noches from private.estadias where id=$1`, [origen.id]);
-  ok(estado.habitacion === '106' && estado.noches === 3 && editStatus === 200, 'el guardado general responde 200 y aplica el cambio no financiero');
+  ok(estado.habitacion === '112' && estado.noches === 3 && editStatus === 200, 'el guardado general responde 200 y aplica el cambio no financiero');
   ok(editPayload && !Object.hasOwn(editPayload, 'p_llegada_real'), 'el RPC de edición no recibe el argumento exclusivo de llegada rápida que causaba el 404 en PostgREST');
   dueno.page.off('response', capturarEstado);
   await dueno.page.unroute('**/rpc/recepcion_estadia_editar*');
@@ -1873,32 +1896,39 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   await editor.waitFor();
   await editor.getByLabel('Habitación', { exact: true }).fill('107');
   await editor.getByLabel('Cantidad de noches').fill('4');
-  await editor.getByRole('button', { name: 'Guardar cambios' }).tap();
-  await editor.getByRole('alert').filter({ hasText: 'Para evitar un guardado parcial' }).waitFor();
-  estado = await sql1(`select habitacion, noches from private.estadias where id=$1`, [origen.id]);
-  ok(estado.habitacion === '106' && estado.noches === 3, 'habitación + otro campo se rechazan sin escrituras parciales');
+  await captura(dueno.page, 'reservas-editor');
   await editor.getByRole('button', { name: 'Guardar solo habitación' }).tap();
   await editor.getByRole('alert').filter({ hasText: 'Los demás cambios siguen sin guardar' }).waitFor();
   estado = await sql1(`select habitacion, noches from private.estadias where id=$1`, [origen.id]);
+  ok(avisos.length === 2, 'sin salida hoy ni cambio de habitación no se muestra un aviso falso');
   ok(estado.habitacion === '107' && estado.noches === 3, 'la operación dedicada guarda solo habitación y preserva el otro cambio en el formulario');
   await dueno.page.route('**/rpc/recepcion_estadia_editar*', (route) => route.fulfill({
     status: 503, contentType: 'application/json', body: '{"message":"synthetic unavailable"}'
   }));
+  ok(await editor.getByLabel('Cantidad de noches').inputValue() === '4', 'solo habitación deja las noches en el formulario');
   await editor.getByLabel('Cantidad de noches').fill('5');
   await editor.getByRole('button', { name: 'Guardar cambios' }).tap();
   await editor.getByRole('alert').filter({ hasText: 'El servidor respondió HTTP 503' }).waitFor();
   estado = await sql1(`select habitacion, noches from private.estadias where id=$1`, [origen.id]);
   ok(estado.habitacion === '107' && estado.noches === 3, 'el fallo HTTP simulado no cambia datos y no se presenta como error de conexión');
   await dueno.page.unroute('**/rpc/recepcion_estadia_editar*');
+  await editor.getByLabel('Habitación', { exact: true }).fill('112');
+  aceptar = false;
+  await editor.getByRole('button', { name: 'Guardar cambios' }).tap();
+  await editor.getByRole('button', { name: 'Guardar cambios' }).waitFor();
+  estado = await sql1('select habitacion,noches from private.estadias where id=$1',[origen.id]);
+  ok(avisos.length === 3 && avisos[2].mensaje === mensaje && estado.habitacion === '107' && estado.noches === 3,
+    'cancelar Guardar cambios mantiene habitación y noches');
+  aceptar = true;
   await editor.getByRole('button', { name: 'Guardar cambios' }).tap();
   await editor.waitFor({ state: 'detached' });
   estado = await sql1(`select habitacion, noches from private.estadias where id=$1`, [origen.id]);
-  ok(estado.habitacion === '107' && estado.noches === 5, 'el reintento desde un estado fresco aplica el cambio general');
+  ok(avisos.length === 4 && avisos[3].mensaje === mensaje && estado.habitacion === '112' && estado.noches === 5, 'Guardar cambios aplica habitación y noches en una sola operación');
   await back.sql(`update private.estadias set creado=now()-interval '11 minutes' where id=$1`, [origen.id]);
 
   await dueno.page.goto(BASE + '#/recepcion/huespedes');
   await dueno.page.getByRole('heading', { name: 'Huéspedes cargados' }).waitFor();
-  const grupo = dueno.page.locator('.rg').filter({ hasText: '107' }).first();
+  const grupo = dueno.page.locator('.rg').filter({ hasText: '112' }).first();
   await grupo.waitFor();
   ok(await grupo.getByRole('button', { name: /Corregir la reserva/ }).count() === 1
     && await grupo.getByRole('button', { name: 'Corregir habitación' }).count() === 0, 'el bloque de reserva en Huéspedes expone una sola acción antes de abrir la ficha');
@@ -1923,7 +1953,7 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
       (select array_agg(c.id order by c.id)::text from private.checkins c where c.estadia_id=e.id) as checkins,
       (select count(*)::int from private.checkin_auditoria a where a.accion='estadia_editar' and a.detalle->>'estadia'=$1::text) as auditoria
     from private.estadias e where e.id=$1::bigint`, [origen.id]);
-  ok(despues.habitacion === '107' && antes.id === origen.id
+  ok(despues.habitacion === '112' && antes.id === origen.id
     && ['monto','medio_pago_id','fecha_cobro','checkins'].every((k) => String(despues[k]) === String(antes[k])),
     'las dos operaciones conservan identidad, pago y check-ins de la reserva');
   ok(despues.auditoria >= 2, 'los cambios quedan auditados sin crear otra reserva');
@@ -1935,15 +1965,37 @@ await seccion('20. Editor único de reserva desde Reservas y Huéspedes', async 
   const rec = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await recepcionLogin(rec.page);
   await rec.page.getByRole('tab', { name: /En estadía/ }).tap();
-  const filaRecep = rec.page.locator('.pp-card', { hasText: '107' });
+  const filaRecep = rec.page.locator('.pp-card', { hasText: '112' });
   await filaRecep.waitFor();
   const corregirRecep = filaRecep.getByRole('button', { name: 'Corregir reserva' });
   ok(await corregirRecep.isDisabled() && /Pasaron los 10 minutos para recepción/.test(await corregirRecep.getAttribute('title') ?? '')
     && await filaRecep.getByRole('button', { name: 'Corregir habitación' }).count() === 0,
     'recepción conserva su límite de 10 minutos y no ve una segunda acción');
-  ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '107', 'el bloqueo de recepción no modifica la reserva');
+  ok((await sql1(`select habitacion from private.estadias where id=$1`, [origen.id])).habitacion === '112', 'el bloqueo de recepción no modifica la reserva');
   ok(rec.errores.length === 0, 'la vista de recepción no genera errores de interfaz');
   await rec.ctx.close();
+
+  const salida = await back.llamar('recepcion_salida_corregir', { p_clave: CLAVE_RECEPCION, p_id: origen.id, p_salio: true, p_motivo: null });
+  ok(salida.ok, 'Recepción registra la salida de la estadía corregida');
+  const cierre = await sql1('select salio_en from private.estadias where id=$1', [origen.id]);
+  const hist = await contexto({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await entrarAdmin(hist.page, '#/recepcion');
+  await hist.page.getByRole('tab', { name: /Historial/ }).tap();
+  const fichaHist = hist.page.locator('.hist-fila', { hasText: `N.º ${numeroOrigen}` });
+  await fichaHist.getByRole('button', { name: 'Corregir reserva' }).tap();
+  const modal = hist.page.getByRole('dialog').filter({ hasText: 'Corregir la reserva' });
+  await modal.getByText(/Esta estadía ya terminó/).waitFor();
+  await modal.getByLabel('Habitación', { exact: true }).fill('118');
+  await modal.getByLabel('Cantidad de noches').fill('6');
+  await modal.getByRole('button', { name: 'Guardar cambios' }).tap();
+  await modal.waitFor({ state: 'detached' });
+  await fichaHist.getByText('Hab. 118', { exact: true }).waitFor();
+  await captura(hist.page, 'reservas-historial');
+  const actual = await sql1('select habitacion, noches, salio_en from private.estadias where id=$1', [origen.id]);
+  ok(actual.habitacion === '112' && actual.noches === 6 && cierre.salio_en && String(actual.salio_en) === String(cierre.salio_en),
+    'Historial muestra la habitación corregida sin modificar cuarto operativo ni salida');
+  ok(hist.errores.length === 0, 'historial sin errores de interfaz');
+  await hist.ctx.close();
 });
 
 await seccion('21. Navegación reorganizada: reservas, salidas y hoja de creación (solo fixtures)', async () => {
