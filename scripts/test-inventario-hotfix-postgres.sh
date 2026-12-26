@@ -14,17 +14,32 @@ wait_activity() {
   echo 'FALLA: no se observó la escritura concurrente'; exit 1
 }
 sql -c 'create schema extensions; create extension pgcrypto with schema extensions; grant usage on schema extensions to anon, authenticated;'
+# Con el mismo propietario sin SUPERUSER para el esquema anterior y la actualización.
+sql -q <<'SQL'
+create role chipre_qa_migrador nologin nosuperuser nobypassrls;
+grant create on database chipre_inventory_hotfix_qa to chipre_qa_migrador;
+grant usage,create on schema public to chipre_qa_migrador;
+grant usage on schema extensions to chipre_qa_migrador;
+SQL
+export PGOPTIONS='-c role=chipre_qa_migrador'
+expect "$(sql -c "select (current_user='chipre_qa_migrador' and not rolsuper and not rolbypassrls)::text from pg_roles where rolname=current_user")" true 'migrador sin SUPERUSER ni BYPASSRLS'
 for f in supabase/schema.sql supabase/checkin.sql supabase/estadias.sql; do sql -q -f "$f"; done
 while read -r f; do sql -q -f "$f"; done < <(grep -oE "supabase/migrations/[0-9]+_[A-Za-z0-9_]+\\.sql" scripts/backend-local.mjs)
+# PostgreSQL local puede admitir opciones personalizadas que Supabase rechaza.
+if grep -Eiq 'set[[:space:]]+app[.]|set_config[[:space:]]*[(]|current_setting[[:space:]]*[(]' supabase/migrations/20261226010000_correccion_reserva_dueno.sql; then
+  echo 'FALLA: el editor no debe depender de parámetros de sesión'; exit 1
+fi
 # Apply the new migrations in the proposed release order.
 for f in \
   supabase/migrations/20261223050000_reservas_correccion_historica.sql \
   supabase/migrations/20261223030000_inventario_tablero_historial_checkins.sql \
   supabase/migrations/20261223040000_reservas_edicion_solo_dueno.sql \
   supabase/migrations/20261223060000_inventario_corregir_vinculo_activo.sql \
-  supabase/migrations/20261224010000_inventario_ocupaciones_fechadas.sql; do
+  supabase/migrations/20261224010000_inventario_ocupaciones_fechadas.sql \
+  supabase/migrations/20261226010000_correccion_reserva_dueno.sql; do
   sql -q -f "$f"
 done
+unset PGOPTIONS
 sql -q <<'SQL'
 insert into private.admin(id,hash) values(1,extensions.crypt('admin-test-123',extensions.gen_salt('bf')));
 insert into private.habitaciones_fisicas(habitacion) values('5'),('11'),('104');
@@ -126,3 +141,34 @@ end;
 $fixture$;
 SQL
 echo 'OK: ingreso bloqueado durante el período y después del fin anticipado hasta limpiar'
+
+# La RPC entra como anon y autentica al Dueño de prueba. La siguiente escritura
+# en la misma transacción ya no tiene autorización, aunque sea la misma fila.
+sql -q <<'SQL'
+begin;
+insert into private.habitaciones_fisicas(habitacion) values ('9'),('112');
+insert into private.inventario_ocupaciones_fechadas(habitacion_id,desde,hasta)
+  select id,current_date-2,current_date+3 from private.habitaciones_fisicas where habitacion='112';
+insert into private.estadias(habitacion,monto,moneda,medio_pago_id,fecha_cobro,cargado_por,pago_hotel,huespedes_esperados,noches,canal_id,categoria_id,noche_operativa)
+  values ('9',1000,'ARS',2,current_date,'Fixture',1000,1,1,1,6,current_date) returning id as prueba_id \gset
+set local role anon;
+select public.admin_estadia_editar('admin-test-123',:prueba_id,'112',1200,'ARS',2,current_date,1200,null,2,1,6,1);
+reset role;
+set local role chipre_qa_migrador;
+do $test$
+begin
+  if not exists (select 1 from private.estadias where habitacion='112' and monto=1200 and noches=2)
+    or exists (select 1 from private.correccion_dueno_en_curso) then
+    raise exception 'No se completó la edición o quedó una autorización activa';
+  end if;
+  begin
+    update private.estadias set noches=3,editado_en=now() where habitacion='112';
+    raise exception 'Se reutilizó una autorización de edición';
+  exception when raise_exception then
+    if sqlerrm<>'inventario_ocupada_por_fechas' then raise; end if;
+  end;
+end;
+$test$;
+rollback;
+SQL
+echo 'OK: edición aislada por reserva y llamada, sin privilegios de superusuario'

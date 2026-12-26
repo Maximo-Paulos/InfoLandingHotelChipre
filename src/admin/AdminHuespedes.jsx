@@ -1,3 +1,4 @@
+import { confirmarHabitacion } from '../checkin/confirmarHabitacion.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BarraPersonal from '../BarraPersonal.jsx';
 import Icon from '../components/Icon.jsx';
@@ -126,6 +127,10 @@ function Contenido({ clave, salir }) {
     } catch { /* la lista queda como estaba */ }
   };
   const guardarReserva = async (r) => {
+    if (r.habitacion !== editandoReserva.habitacion) {
+      const avisoSalida = await confirmarHabitacion(clave, r.habitacion);
+      if (avisoSalida) return avisoSalida;
+    }
     const res = await adminEstadiaEditar(clave, editandoReserva.id, r);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     setEditandoReserva(null);

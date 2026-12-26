@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/test-reservas-edicion-dueno.mjs'
       - 'scripts/backend-local.mjs'
+      - 'scripts/test-correccion-reserva-dueno.mjs'
+      - 'scripts/fixture-edicion-reservas.mjs'
       - 'supabase/migrations/**'
       - '.github/workflows/reservas-edicion-dueno.yml'
 permissions:
@@ -19,3 +21,4 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: node scripts/test-reservas-edicion-dueno.mjs
+      - run: node scripts/test-correccion-reserva-dueno.mjs

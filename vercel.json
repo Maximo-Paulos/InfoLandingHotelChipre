@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/edicion-reservas-dueno": false,
       "feat/inventario-tablero-estados-limpio": false,
       "codex/inventario-estados-simple-qa": false,
       "codex/inventario-historial-checkins-hotfix": false,

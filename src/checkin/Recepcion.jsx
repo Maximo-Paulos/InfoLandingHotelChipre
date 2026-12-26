@@ -1,3 +1,4 @@
+import { confirmarHabitacion } from './confirmarHabitacion.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import FotosHuesped from '../admin/FotosHuesped.jsx';
@@ -218,8 +219,12 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     window.scrollTo({ top: 0, behavior: 'auto' });
   });
 
+  const confirmarDestino = (habitacion) => rol === 'admin' ? confirmarHabitacion(clave, habitacion) : null;
+
   // Hace el check-in de una llegada anotada con el cobro elegido: arma la reserva y deja el código a la vista.
   const iniciarLlegada = async (r) => {
+    const avisoSalida = await confirmarDestino(haciendoCheckin.habitacion);
+    if (avisoSalida) return avisoSalida;
     const res = await recepcionLlegadaIniciar(clave, haciendoCheckin.id, r);
     if (!res.ok) {
       if (['anotada_ya_empezo', 'anotada_cancelada', 'llegada_fuera_de_fecha', 'no_existe'].includes(res.error)) { setHaciendoCheckin(null); setError(textoCodigo(res.error)); setVersion((v) => v + 1); await refrescar(); }
@@ -236,6 +241,8 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   const abrirReserva = async (r) => {
     const dup = avisoDuplicada(r.habitacion);
     if (dup) return { ok: false, mensaje: dup };
+    const avisoSalida = await confirmarDestino(r.habitacion);
+    if (avisoSalida) return avisoSalida;
     const res = await recepcionReservaNueva(clave, r);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
     setRapida(false);
@@ -516,7 +523,8 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       ...(estado?.huespedes ?? []).map((h) => h.estadia),
       ...(estado?.reservas_abiertas ?? []).map((x) => x.estadia)
     ].filter(Boolean);
-    const completa = detalladas.find((e) => Number(e.id) === id) ?? reserva;
+    // Historial trae la etiqueta corregida, que puede diferir del cuarto operativo.
+    const completa = reserva.habitacion_operativa != null ? reserva : detalladas.find((e) => Number(e.id) === id) ?? reserva;
     const camposNecesarios = ['habitacion', 'monto', 'moneda', 'medio_pago_id', 'fecha_cobro', 'pago_hotel', 'fecha_sena', 'noches', 'canal_id', 'categoria_id', 'esperados'];
     const tieneDatosCompletos = camposNecesarios.every((k) => Object.prototype.hasOwnProperty.call(completa ?? {}, k));
     if (!tieneDatosCompletos) {
@@ -528,24 +536,20 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
   };
 
   const guardarReserva = async (r) => {
-    if (cambioHabitacion(r)) {
-      if (cambioOtrosCampos(r)) {
-        return { ok: false, mensaje: 'Cambiaste la habitación y otros datos. Para evitar un guardado parcial, primero elegí «Guardar solo habitación». Los demás cambios siguen en el formulario.' };
-      }
-      const res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, r.habitacion);
-      if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
-      setEditandoReserva(null);
-      setVersion((v) => v + 1);
-      await refrescar();
-      return { ok: true };
-    }
-    const res = await recepcionEstadiaEditar(clave, editandoReserva.id, r);
+    const avisoSalida = cambioHabitacion(r) && await confirmarDestino(r.habitacion);
+    if (avisoSalida) return avisoSalida;
+    const res = cambioHabitacion(r) && !cambioOtrosCampos(r)
+      ? await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, r.habitacion)
+      : await recepcionEstadiaEditar(clave, editandoReserva.id, r);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error), campos: res.campos };
+    setVersion((v) => v + 1);
     setEditandoReserva(null);
     await refrescar();
     return { ok: true };
   };
   const guardarSoloHabitacion = async ({ habitacion }) => {
+    const avisoSalida = await confirmarDestino(habitacion);
+    if (avisoSalida) return avisoSalida;
     const res = await recepcionEstadiaHabitacionCorregir(clave, editandoReserva.id, habitacion);
     if (!res.ok) return { ok: false, mensaje: textoCodigo(res.error) };
     setEditandoReserva((anterior) => anterior ? { ...anterior, habitacion: res.habitacion ?? habitacion } : anterior);
@@ -574,7 +578,6 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
     cargarCotizaciones().then((c) => { if (vivo) setCotizaciones(c); }).catch(() => { /* sin dólar oficial: se avisa en cada llegada */ });
     return () => { vivo = false; };
   }, [pideDolar]);
-  const segundosReserva = (e) => (e.editable_seg == null ? Infinity : Math.max(0, e.editable_seg - (ahora - estado.recibido) / 1000));
   const pct = Math.max(0, Math.min(100, (restanteCodigo / duracion) * 100));
 
   return (
@@ -620,17 +623,17 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
               <div className="btns reserva-btns">
                 <button type="button" className="btn mini claro" onClick={codigoNuevo} disabled={nuevo}><Icon name="refrescar" size={18} sw={1.8} /> {nuevo ? 'Generando…' : 'Código nuevo ahora'}</button>
                 <button type="button" className="btn mini claro" onClick={() => cerrarReserva(true)}>Dar {estado.config.reserva_min} min más</button>
-                {segundosReserva(estado.reserva.estadia) > 0 && <button type="button" className="btn mini claro" onClick={() => setEditandoReserva(estado.reserva.estadia)}>Corregir reserva</button>}
+                {rol === 'admin' && <button type="button" className="btn mini claro" onClick={() => setEditandoReserva(estado.reserva.estadia)}>Corregir reserva</button>}
                 <button type="button" className="btn mini claro" onClick={() => cerrarReserva(false)}>Ocultar el código</button>
                 {estado.reserva.huespedes.length > 0 && estado.reserva.huespedes.length < estado.reserva.estadia.esperados && <button type="button" className="btn mini claro" onClick={() => cerrarEstadia(estado.reserva.estadia)} disabled={trabajando === estado.reserva.estadia.id}>Cerrar reserva</button>}
                 {rol === 'admin' && <button type="button" className="btn mini claro" onClick={() => eliminarReserva({ tipo: 'estadia', ...estado.reserva.estadia, con_checkin: estado.reserva.huespedes.length })} disabled={trabajando === estado.reserva.estadia.id}>Eliminar reserva</button>}
                 <button type="button" className="btn mini" onClick={() => setRapida(true)}>Otra reserva rápida</button>
               </div>
-              {segundosReserva(estado.reserva.estadia) <= 0 && <p className="codigo-quien">Para corregir esta reserva, avisale al dueño.</p>}
+              {rol !== 'admin' && <p className="codigo-quien">Para corregir esta reserva, avisale al dueño.</p>}
               {estado.quien && <p className="codigo-quien">Es tu código: los check-ins que se hagan con él quedan a nombre de <b>{estado.quien}</b>.</p>}
               </section>
             )}
-            <Reservas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} edicionActiva={Boolean(estado?.config?.edicion_activa)} edicionMin={estado?.config?.edicion_min ?? 10} apagado={!activo} trabajando={trabajando}
+            <Reservas clave={clave} version={version} salir={salir} dueno={rol === 'admin'} apagado={!activo} trabajando={trabajando}
               onAbrir={(a) => { setAviso(''); setHaciendoCheckin(a); }} onAnotar={() => { setAviso(''); duplicadaAvisada.current = ''; setAnotando('nueva'); }} onRapida={() => { setAviso(''); duplicadaAvisada.current = ''; setRapida(true); }}
               onEditarAnotada={(a) => { setAviso(''); setAnotando(a); }}
               onDarCodigo={darCodigo} onCerrar={cerrarEstadia} onReabrir={reabrirEstadia} onEliminar={eliminarReserva} onRestaurar={restaurarReserva} onUnificar={setUnificando} onDescartar={descartarPar}
@@ -651,10 +654,10 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
             </div>
             <p className="aclara">
               {estado.config.edicion_activa
-                ? `Podés corregir los datos y la reserva durante ${estado.config.edicion_min} minutos desde que el huésped envía el formulario.`
+                ? `Podés corregir los datos del huésped durante ${estado.config.edicion_min} minutos desde que el huésped envía el formulario.`
                 : 'Por ahora recepción no puede editar los datos. Si hay que corregir algo, avisale al administrador.'}
             </p>
-            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={abrirEditorReserva} reservaEditable={(e) => rol === 'admin' || (estado.config.edicion_activa && Number.isFinite(e.editable_seg) && Math.max(0, e.editable_seg - (ahora - estado.recibido) / 1000) > 0)} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
+            <Planilla filas={huespedes} restante={estado.config.edicion_activa ? restanteDe : (f) => (f.origen === 'manual' && rol === 'admin' ? null : 0)} onEditar={(f) => (f.origen === 'manual' ? setEditandoMano(f) : setEditando({ ...f, venceEn: estado.recibido + f.editable_seg * 1000 }))} onEditarReserva={abrirEditorReserva} reservaEditable={() => rol === 'admin'} onFotos={setFotos} vacio="Todavía no hay huéspedes cargados en estos días." />
           </>
         )}
       </main>
@@ -693,7 +696,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
 
       {haciendoCheckin && (
         <CobroLlegada a={haciendoCheckin} venta={venta} medios={estado?.medios_pago ?? []} apagado={estado?.activo === false} dueno={rol === 'admin'}
-          onIniciar={iniciarLlegada} onEditar={(a) => { setHaciendoCheckin(null); setAviso(''); setAnotando(a); }} onUnir={(a, e) => { setHaciendoCheckin(null); setUnificando(paraUnir(a, e)); return { ok: true }; }} onCerrar={() => setHaciendoCheckin(null)} />
+          onIniciar={iniciarLlegada} onEditar={rol === 'admin' ? (a) => { setHaciendoCheckin(null); setAviso(''); setAnotando(a); } : null} onUnir={(a, e) => { setHaciendoCheckin(null); setUnificando(paraUnir(a, e)); return { ok: true }; }} onCerrar={() => setHaciendoCheckin(null)} />
       )}
 
       {cargandoMano && rol === 'admin' && (
@@ -728,6 +731,7 @@ function Panel({ clave, rol, vista, salir, abrirRapida = false }) {
       {editando && (
         <EditarHuesped
           fila={editando}
+          soloDatos={rol !== 'admin'}
           venceEn={editando.venceEn}
           medios={estado?.medios_pago ?? null}
           onGuardar={guardar}

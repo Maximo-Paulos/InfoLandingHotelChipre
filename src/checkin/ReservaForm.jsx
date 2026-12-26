@@ -130,7 +130,7 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
     if (llegadaRapida && (!llegadaRealISO || Date.parse(llegadaRealISO) > Date.now() + 60000)) err.llegada_real = MENSAJES.llegada_real;
     if (!/^[\p{L}\p{N}][\p{L}\p{N} ._/-]{0,11}$/u.test(hab)) err.habitacion = MENSAJES.habitacion;
     if (pideCategoria && !opcionesCat.some((c) => String(c.id) === v.categoria)) err.categoria = MENSAJES.categoria;
-    if (nochesLeidas === null) err.noches = MENSAJES.noches;
+    if (nochesLeidas === null && !(inicial?.noches === null && !v.noches.trim())) err.noches = MENSAJES.noches;
     if (huespedesLeidos === null) err.huespedes = MENSAJES.huespedes;
     if (!canalElegido) err.canal = MENSAJES.canal;
     if (monto === null) err.monto = MENSAJES.monto;
@@ -149,7 +149,7 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
         noches: nochesLeidas, canal: Number(v.canal), categoria: v.categoria ? Number(v.categoria) : null, huespedes: huespedesLeidos,
         llegadaReal: llegadaRealISO
       });
-      if (r.ok) return;
+      if (r.ok || r.cancelado) return;
       if (r.campos?.length) setErrores(Object.fromEntries(r.campos.map((c) => [c, MENSAJES[c] ?? 'Revisalo.'])));
       setAviso(r.mensaje || 'No se pudo guardar.');
       enfocarPrimerError(form.current);
@@ -179,6 +179,7 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
     setAviso('');
     try {
       const r = await onGuardarSoloHabitacion({ habitacion });
+      if (r.cancelado) return;
       if (!r.ok) setAviso(r.mensaje || 'No se pudo guardar la habitación.');
       else setAviso(r.mensaje || 'Habitación guardada. Los demás cambios siguen sin guardar.');
     } catch (e) {
@@ -190,6 +191,7 @@ export default function ReservaForm({ inicial = null, prefill = null, medios, ca
 
   return (
     <form onSubmit={enviar} noValidate ref={form} className="reserva-form">
+      {inicial?.salio_en && <p className="aclara">Esta estadía ya terminó. La habitación se corrige en el historial y se conserva la salida registrada.</p>}
       {campo('habitacion', 'Habitación', <input {...p('habitacion', { maxLength: 12, placeholder: 'Ej. 107', autoFocus: !inicial && !prefill, enterKeyHint: 'next' })} />)}
       {opcionesCat.length > 0 && fichas('categoria', 'Categoría de la habitación', opcionesCat, errores.categoria)}
       {campo('noches', 'Cantidad de noches', <input {...p('noches', { inputMode: 'numeric', maxLength: 3, placeholder: 'Ej. 4' })} />, 'Cuántas noches se queda. Con eso se calcula lo que sale cada noche.')}

@@ -80,19 +80,20 @@ export default function Planilla({ filas, onEditar, onFotos, onEditarReserva, on
               </tr>
               {g.filas.map((f) => {
             const d = f.datos ?? {};
+            const habitacion = f.estadia?.habitacion_historica ?? f.habitacion;
             const fotos = fotosDe(f);
             const seg = restante ? restante(f) : null;
             const puede = seg === null || seg > 0;
             return (
-              <tr key={f.id} role="row" className={f.habitacion ? '' : 'sin-hab'}>
+              <tr key={f.id} role="row" className={habitacion ? '' : 'sin-hab'}>
                 <th className="fija" scope="row" role="rowheader">
                   {/* La habitación es lo primero que carga recepción: tocarla abre la edición sin tener que deslizar hasta el final. */}
                   {onEditar && puede ? (
                     <button type="button" className="hab-boton" onClick={() => onEditar(f)} aria-label={`Editar a ${nombreCompleto(f)}`}>
-                      {f.habitacion ? <b>{f.habitacion}</b> : <span className="pendiente">Sin asignar</span>}
+                      {habitacion ? <b>{habitacion}</b> : <span className="pendiente">Sin asignar</span>}
                       <Icon name="lapiz" size={14} sw={1.8} />
                     </button>
-                  ) : (f.habitacion ? <b>{f.habitacion}</b> : <span className="pendiente">Sin asignar</span>)}
+                  ) : (habitacion ? <b>{habitacion}</b> : <span className="pendiente">Sin asignar</span>)}
                 </th>
                 <td role="cell" className="c-pago" data-label="Pago">{f.medio_pago ? <span className="pago">{f.medio_pago}</span> : <span className="muted">—</span>}</td>
                 <td role="cell" className="c-cargado" data-label="Cargado">{fechaHora(f.creado)}</td>
