@@ -192,7 +192,7 @@ export default function Reservas({ clave, version = 0, salir, dueno = false, apa
           </span>
           <span className={`pp-ingreso ${ind.faltaCerrar ? 'faltan' : 'completa'}`}>{ind.faltaCerrar ? ingresoTexto(e) : cierreTexto(e)}</span>
           <span className="pp-det">{e.con_checkin ?? 0} de {e.esperados} huéspedes registrados{Math.max(0, Number(e.esperados ?? 0) - Number(e.con_checkin ?? 0)) > 0 ? ` · faltan ${Math.max(0, Number(e.esperados ?? 0) - Number(e.con_checkin ?? 0))}` : ''}</span>
-          <TarjetasHuespedes fichas={e.huespedes_fichas} detalles={huespedesDetalle} onFicha={onFicha} dueno={dueno} />
+          <TarjetasHuespedes fichas={e.huespedes_fichas} nombres={e.ingresaron} detalles={huespedesDetalle} onFicha={onFicha} dueno={dueno} />
           <span className={`pp-det sal-linea${atrasada ? ' atrasada' : ''}`}>
             {ind.salidaDesconocida ? 'Salida desconocida (reserva vieja sin noches)' : `${atrasada ? 'Salida no registrada · prevista' : 'Sale'} ${diaTexto(e.salida)} (${ind.salidaFuente === 'conocida' ? 'dato completado por el dueño' : 'calculada: llegada + noches'})`}
           </span>

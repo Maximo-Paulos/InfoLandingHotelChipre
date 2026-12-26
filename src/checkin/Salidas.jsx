@@ -109,7 +109,7 @@ export default function Salidas({ clave, version = 0, salir, dueno = false, trab
           </span>
           <span className="pp-det">{[s.llegada ? `Llegada ${fechaCorta(s.llegada)}${s.llegada_fuente === 'real' ? ' (hora real registrada)' : s.llegada_fuente === 'alta' ? ' (según el alta)' : ' (anotada)'}` : null, s.noches_total != null ? `${nochesTexto(s.noches_total)}${Number(s.noches_extra) > 0 ? ` (${s.noches} + ${s.noches_extra} de extensión)` : ''}` : 'noches sin cargar', personas(s.con_checkin), s.categoria].filter(Boolean).join(' · ')}</span>
           {fuente && !sinFecha && <span className="pp-det sal-fuente">Salida calculada: {fuente}</span>}
-          <TarjetasHuespedes fichas={s.huespedes_fichas} detalles={huespedesDetalle} onFicha={onFicha} dueno={dueno} />
+          <TarjetasHuespedes fichas={s.huespedes_fichas} nombres={s.ingresaron} detalles={huespedesDetalle} onFicha={onFicha} dueno={dueno} />
           {(s.titulares_anotados ?? []).filter((n) => n && n !== s.titular).map((n) => <span className="pp-det" key={n}>Titular anotado: {n}</span>)}
           <span className="pp-det sal-original"><b>Cobro original:</b> {cobroLinea(s)}</span>
           {resumenExt && <span className="sal-ext-resumen">{resumenExt}</span>}

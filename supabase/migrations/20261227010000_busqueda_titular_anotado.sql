@@ -2,12 +2,16 @@
 begin;
 create or replace function public.recepcion_listas_con_titular(p_clave text, p_lista text)
 returns json language plpgsql security definer set search_path = '' as $$
-declare base jsonb; campo text; enriquecidas jsonb;
+declare base jsonb; campo text; enriquecidas jsonb; v_dueno boolean; v_visibles jsonb;
 begin
   if p_lista = 'reservas' then base := public.recepcion_proximas(p_clave)::jsonb;
   elsif p_lista = 'salidas' then base := public.recepcion_salidas(p_clave)::jsonb;
   else return json_build_object('ok', false, 'error', 'datos_invalidos'); end if;
   if not coalesce((base->>'ok')::boolean, false) then return base::json; end if;
+  v_dueno := coalesce((private.actor(p_clave)->>'dueno')::boolean, false);
+  if not v_dueno then
+    v_visibles := coalesce(public.recepcion_estado(p_clave)::jsonb->'huespedes', '[]'::jsonb);
+  end if;
   foreach campo in array case when p_lista = 'reservas' then array['estadias'] else array['salidas','sin_fecha'] end loop
     select coalesce(jsonb_agg(x.item || jsonb_build_object(
       'titulares_anotados', coalesce(a.nombres, '[]'::jsonb),
@@ -18,7 +22,8 @@ begin
         where r.estadia_id = (x.item->>'id')::bigint and r.cancelada_en is null) a on true
       left join lateral (select jsonb_agg(jsonb_build_object('id', c.id, 'nombre',
         coalesce(nullif(btrim(concat_ws(' ', c.datos->>'nombre', c.datos->>'apellido')), ''), 'Sin nombre')) order by c.id) nombres
-        from private.checkins_activos c where c.estadia_id = (x.item->>'id')::bigint) h on true;
+        from private.checkins_activos c where c.estadia_id = (x.item->>'id')::bigint
+          and (v_dueno or exists (select 1 from jsonb_array_elements(v_visibles) v where (v->>'id')::bigint = c.id))) h on true;
     base := jsonb_set(base, array[campo], enriquecidas);
   end loop;
   return base::json;
@@ -33,7 +38,7 @@ declare r text; q text; resultado json;
 begin
   r := private.comprobar_clave(p_clave);
   if r <> 'ok' then return json_build_object('ok',false,'error',r); end if;
-  q := translate(lower(left(btrim(coalesce(p_buscar,'')),60)), 'áàâãäéèêëíìîïóòôõöúùûüñç', 'aaaaaeeeeiiiiooooouuuunc');
+  q := translate(lower(left(btrim(regexp_replace(coalesce(p_buscar,''), '\s+', ' ', 'g')),60)), 'áàâãäéèêëíìîïóòôõöúùûüñç', 'aaaaaeeeeiiiiooooouuuunc');
   if q = '' then return json_build_object('ok',true,'reservas','[]'::json); end if;
   select coalesce(json_agg(row_to_json(t) order by t.id desc), '[]'::json) into resultado from (
     select a.id, a.numero, a.titular, a.habitacion, a.fecha_ingreso, a.estadia_id,
@@ -47,7 +52,7 @@ begin
     from private.reservas_anotadas a left join private.estadias e on e.id = a.estadia_id
     where a.cancelada_en is null and (a.estadia_id is null or e.anulada_en is null and e.id is not null)
       and not exists (select 1 from pg_catalog.regexp_split_to_table(q, '\s+') palabra
-        where position(palabra in translate(lower(a.titular), 'áàâãäéèêëíìîïóòôõöúùûüñç', 'aaaaaeeeeiiiiooooouuuunc')) = 0)
+        where position(palabra in translate(lower(coalesce(a.titular,'')), 'áàâãäéèêëíìîïóòôõöúùûüñç', 'aaaaaeeeeiiiiooooouuuunc')) = 0)
     order by a.id desc limit 100
   ) t;
   return json_build_object('ok',true,'reservas',resultado);
